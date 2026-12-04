@@ -8,7 +8,7 @@ try { process.loadEnvFile(path.join(ROOT, '.env')) } catch {}
 const env = (key: string, fallback = ''): string => process.env[key] || fallback
 const list = (text: string) => text.split(',').map(s => s.trim()).filter(Boolean)
 
-// Base de datos de siempre (MongoDB Atlas). Si defines MONGO_URI en el .env, esa tiene prioridad.
+// Base de datos de siempre (MongoDB Atlas). Se usa siempre esta; el .env no la cambia.
 const MONGO_URI_DEFAULT = 'mongodb+srv://jg0455748_db_user:ByDuvalincitoMC@cluster0.27mrbg5.mongodb.net/?appName=Cluster0'
 
 // Dueños (rango más alto). Pueden ser número (@s.whatsapp.net) o ID interno (@lid).
@@ -60,7 +60,7 @@ export const config: Config = {
   version: '2.0',
   owners: [...OWNERS, ...list(env('OWNERS_EXTRA'))],
 
-  mongoUri: env('MONGO_URI', MONGO_URI_DEFAULT),
+  mongoUri: MONGO_URI_DEFAULT, // siempre la del código (ignora MONGO_URI del .env)
   dbName: env('DB_NAME', 'whatsappbot'), // la base de siempre
   pairingNumber: env('NUMERO_BOT').replace(/\D/g, ''),
   authDir: path.join(ROOT, 'auth_info'),
