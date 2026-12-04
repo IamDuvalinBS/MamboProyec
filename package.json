@@ -5,8 +5,9 @@
   "type": "module",
   "main": "index.ts",
   "scripts": {
-    "start": "tsx index.ts",
+    "start": "tsx supervisor.ts",
     "dev": "HOT_RELOAD=true tsx index.ts",
+    "directo": "tsx index.ts",
     "typecheck": "tsc --noEmit"
   },
   "engines": {

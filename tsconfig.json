@@ -10,5 +10,5 @@
     "resolveJsonModule": true,
     "types": ["node"]
   },
-  "include": ["index.ts", "core/**/*.ts", "src/**/*.ts", "shims.d.ts"]
+  "include": ["index.ts", "supervisor.ts", "core/**/*.ts", "src/**/*.ts", "shims.d.ts"]
 }
