@@ -1,0 +1,472 @@
+// Descargas de YouTube: .mp4 / .video (video) · .mp4doc (video como documento) · .mp3 / .play (audio) · .mp3doc (audio como documento)
+//
+// Sin mensajes extra: el bot solo reacciona al mensaje del comando (🔎 → ⏳ → ✅ / ❌) y al terminar manda el archivo con su info.
+// Todo vive en este archivo y NO usa yt-dlp. Orden de intentos para descargar:
+//   1) Vreden (@vreden/youtube_scraper)
+//   2) APIs externas (editables con YT_API_AUDIO / YT_API_VIDEO: plantillas con {url} separadas por coma)
+//   3) Motor local youtubei.js (respaldo final)
+// ffmpeg es opcional: si está instalado (Termux: pkg install ffmpeg) se convierte el audio a mp3 y se arregla el video para WhatsApp.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import { formatTime, fmt } from '../../core/utils.js'
+import { log, errMsg } from '../../core/logger.js'
+import type { Plugin, Sock, Msg } from '../../core/types.js'
+
+const MB = 1024 * 1024
+const UPLOAD_MAX_MS = 10 * 60 * 1000
+const VIDEO_LIMIT_MB = Number(process.env.VIDEO_LIMIT_MB) || 64 // hasta aquí se manda como video; más pesado, como documento
+const DOC_LIMIT_MB = Number(process.env.DOC_LIMIT_MB) || 100 // más pesado que esto ya no se envía
+const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+
+const VIDEO_QUALITIES = [720, 480, 360]
+const LOCAL_CLIENTS = ['TV', 'WEB_EMBEDDED', 'MWEB', 'WEB']
+
+const apiList = (env: string | undefined, fallback: string) => (env || fallback).split(',').map(x => x.trim()).filter(Boolean)
+const AUDIO_APIS = apiList(
+  process.env.YT_API_AUDIO,
+  'https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=mp3,https://api.delirius.store/download/ytmp3?url={url},https://api-faa.my.id/faa/ytmp3?url={url}'
+)
+const VIDEO_APIS = apiList(
+  process.env.YT_API_VIDEO,
+  'https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=videos,https://api.delirius.store/download/ytmp4?url={url},https://api-faa.my.id/faa/ytmp4?url={url}'
+)
+
+type Kind = 'audio' | 'video'
+
+interface VideoInfo {
+  title: string
+  seconds: number
+  views: string
+  channel: string
+  date: string
+  link: string
+  thumbnail: string
+}
+
+// ═════════ Utilidades ═════════
+
+const remove = (file?: string | null) => { try { if (file && fs.existsSync(file)) fs.unlinkSync(file) } catch {} }
+const firstLine = (e: unknown) => errMsg(e).split('\n')[0]
+const videoId = (link: string) => link.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([a-zA-Z0-9_-]{11})/)?.[1] || null
+const safeName = (text: string, fallback: string) => (String(text || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || fallback)
+
+function withTimeout<T>(promise: Promise<T>, ms: number, name = 'el servicio'): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${name} no respondió en ${Math.round(ms / 1000)}s`)), ms)
+  })
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer))
+}
+
+async function react(sock: Sock, from: string, msg: Msg, emoji: string) {
+  try { await sock.sendMessage(from, { react: { text: emoji, key: msg.key } }) } catch {}
+}
+
+function ffmpeg(args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('ffmpeg', ['-y', '-loglevel', 'error', ...args], { stdio: 'ignore' })
+    child.on('error', reject)
+    child.on('exit', code => (code === 0 ? resolve() : reject(new Error(`ffmpeg salió con código ${code}`))))
+  })
+}
+
+const tmpFile = (ext: string) => path.join(os.tmpdir(), `play_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`)
+
+const longDuration = (seconds: number) => (seconds > 0 ? formatTime(seconds * 1000) : 'En vivo')
+const shortDate = (date: string) => {
+  const d = new Date(date)
+  return Number.isNaN(d.getTime()) ? date : d.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+// ═════════ YouTube: buscar y obtener información (youtubei.js) ═════════
+
+let clientPromise: Promise<any> | null = null
+function getClient(): Promise<any> {
+  if (!clientPromise) {
+    clientPromise = import('youtubei.js')
+      .then(({ Innertube }) => Innertube.create())
+      .catch(err => { clientPromise = null; throw err })
+  }
+  return clientPromise
+}
+
+// Enlace de YouTube a partir de un enlace o de una búsqueda por nombre
+async function resolveLink(query: string): Promise<string> {
+  const id = videoId(query)
+  if (id) return `https://www.youtube.com/watch?v=${id}`
+  const yt = await getClient()
+  const res = await yt.search(query, { type: 'video' })
+  const first = (res.results || []).find((r: any) => (r.video_id || r.id) && /video/i.test(String(r.type)))
+  const found = first?.video_id || first?.id
+  if (!found) throw new Error('sin resultados')
+  return `https://www.youtube.com/watch?v=${found}`
+}
+
+async function getInfo(link: string): Promise<VideoInfo> {
+  const id = videoId(link)!
+  const base = { link, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` }
+  try {
+    const yt = await getClient()
+    const info = await yt.getBasicInfo(id)
+    const b = info.basic_info || {}
+    const published = b.start_timestamp ? new Date(b.start_timestamp).toISOString() : String(info.primary_info?.published?.text || '')
+    return {
+      ...base,
+      title: b.title || 'Sin título',
+      seconds: Number(b.duration) || 0,
+      views: b.view_count != null ? fmt(Number(b.view_count)) : '—',
+      channel: b.author || b.channel?.name || '—',
+      date: published
+    }
+  } catch (err) {
+    log.warn('[play] getBasicInfo falló, uso oEmbed:', firstLine(err))
+    const res = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(link)}`, { signal: AbortSignal.timeout(15_000) })
+    if (!res.ok) throw new Error(`oEmbed HTTP ${res.status}`)
+    const data: any = await res.json()
+    return { ...base, title: data.title || 'Sin título', seconds: 0, views: '—', channel: data.author_name || '—', date: '' }
+  }
+}
+
+// ═════════ Descarga ═════════
+
+// Baja una URL a un archivo temporal. Quien reciba la ruta debe borrarla.
+async function downloadToTemp(url: string, ext: string): Promise<string> {
+  const file = tmpFile(ext)
+  const controller = new AbortController()
+  let timer = setTimeout(() => controller.abort(), 120_000) // 2 min para que empiece a responder
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, redirect: 'follow', signal: controller.signal })
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
+    clearTimeout(timer)
+    timer = setTimeout(() => controller.abort(), UPLOAD_MAX_MS) // y 10 min máximo para bajar todo
+    await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(file))
+    if (fs.statSync(file).size < 10 * 1024) throw new Error('el archivo descargado está vacío o es inválido')
+    return file
+  } catch (err) {
+    remove(file)
+    throw err
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+// Saca los enlaces de descarga de cualquier respuesta JSON (cada API usa nombres distintos).
+const PRIORITY_KEYS = ['download', 'downloadUrl', 'download_url', 'dl', 'url', 'link', 'mp3', 'mp4', 'audio', 'video', 'media']
+function linksFromResponse(node: unknown, out: string[] = [], depth = 0): string[] {
+  if (node == null || depth > 6) return out
+  if (typeof node === 'string') {
+    if (/^https?:\/\//i.test(node) && !/\.(jpe?g|png|webp|gif)(\?|$)/i.test(node)) out.push(node)
+    return out
+  }
+  if (Array.isArray(node)) {
+    node.forEach(x => linksFromResponse(x, out, depth + 1))
+    return out
+  }
+  if (typeof node === 'object') {
+    const order = (k: string) => { const i = PRIORITY_KEYS.indexOf(k); return i === -1 ? PRIORITY_KEYS.length : i }
+    const obj = node as Record<string, unknown>
+    for (const k of Object.keys(obj).sort((a, b) => order(a) - order(b))) {
+      if (/thumb|cover|image|poster|avatar/i.test(k)) continue
+      linksFromResponse(obj[k], out, depth + 1)
+    }
+  }
+  return out
+}
+
+// 1) Vreden
+async function viaVreden(link: string, kind: Kind): Promise<string> {
+  const { ytmp3, ytmp4 } = await import('@vreden/youtube_scraper')
+  const attempt = async (call: () => Promise<any>, ms: number): Promise<string | null> => {
+    const d = await withTimeout(call(), ms, 'Vreden')
+    return d?.status && d?.download?.url ? d.download.url : null
+  }
+
+  if (kind === 'audio') {
+    const url = await attempt(() => ytmp3(link), 30_000)
+    if (!url) throw new Error('no devolvió enlace')
+    return downloadToTemp(url, 'mp3')
+  }
+
+  let last: unknown = new Error('no devolvió enlace')
+  for (const quality of VIDEO_QUALITIES) {
+    try {
+      const url = await attempt(() => ytmp4(link, quality), quality >= 720 ? 45_000 : 30_000)
+      if (!url) throw new Error('no devolvió enlace')
+      return await downloadToTemp(url, 'mp4')
+    } catch (err) {
+      last = err
+      if (/no respondió en/.test(errMsg(err))) break // servicio caído: no tiene caso probar más calidades
+    }
+  }
+  throw last
+}
+
+// 2) APIs externas
+async function viaApis(link: string, kind: Kind): Promise<string> {
+  let last: unknown = new Error('no hay APIs configuradas')
+  for (const template of kind === 'audio' ? AUDIO_APIS : VIDEO_APIS) {
+    const name = template.replace(/^https?:\/\//, '').split('/')[0]
+    try {
+      const res = await fetch(template.replace('{url}', encodeURIComponent(link)), { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(45_000) })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data: any = await res.json()
+      if (data?.status === false || data?.success === false) throw new Error(data?.message || data?.msg || 'la API respondió con error')
+      const links = [...new Set(linksFromResponse(data))].slice(0, 3)
+      if (!links.length) throw new Error('la API no devolvió enlace de descarga')
+      for (const url of links) {
+        try {
+          return await downloadToTemp(url, kind === 'audio' ? 'mp3' : 'mp4')
+        } catch (err) {
+          last = err
+        }
+      }
+    } catch (err) {
+      last = new Error(`${name}: ${firstLine(err)}`)
+      log.warn(`[play] API ${name} falló: ${firstLine(last)}`)
+    }
+  }
+  throw last
+}
+
+// 3) Motor local (youtubei.js): formato con video+audio. Para audio se prefiere un formato solo-audio.
+async function viaLocalEngine(link: string, kind: Kind): Promise<string> {
+  const id = videoId(link)
+  if (!id) throw new Error('enlace de YouTube inválido')
+  const yt = await getClient()
+  let last: unknown = new Error('YouTube no entregó formatos descargables')
+
+  for (const client of LOCAL_CLIENTS) {
+    try {
+      const info = await yt.getInfo(id, { client })
+      const data = info.streaming_data || {}
+      let candidates: any[]
+      if (kind === 'audio') {
+        const audioOnly = (data.adaptive_formats || []).filter((f: any) => f.has_audio && !f.has_video)
+        const progressive = (data.formats || []).filter((f: any) => f.has_audio && f.has_video)
+        candidates = [...audioOnly, ...progressive].sort((a, b) => (a.has_video ? 1 : 0) - (b.has_video ? 1 : 0) || (b.bitrate || 0) - (a.bitrate || 0))
+      } else {
+        candidates = (data.formats || []).filter((f: any) => f.has_audio && f.has_video).sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0))
+      }
+      for (const format of candidates) {
+        try {
+          const url = format.url ?? (await format.decipher(yt.session.player))
+          return await downloadToTemp(url, kind === 'audio' ? 'm4a' : 'mp4')
+        } catch (err) {
+          last = err
+        }
+      }
+    } catch (err) {
+      last = err
+    }
+  }
+  throw last
+}
+
+// Devuelve la ruta del archivo descargado (quien la reciba debe borrarla).
+async function download(link: string, kind: Kind): Promise<string> {
+  const providers: [string, (link: string, kind: Kind) => Promise<string>][] = [
+    ['Vreden', viaVreden],
+    ['APIs externas', viaApis],
+    ['Motor local', viaLocalEngine]
+  ]
+  for (const [name, fn] of providers) {
+    try {
+      const file = await fn(link, kind)
+      log.ok(`[play] ${kind} descargado con ${name}`)
+      return file
+    } catch (err) {
+      log.warn(`[play] ${name} falló: ${firstLine(err)}`)
+    }
+  }
+  throw new Error('Ningún servicio de descarga respondió.')
+}
+
+// ═════════ Envío ═════════
+
+function infoText(info: VideoInfo): string {
+  return [
+    `📺 *${info.title}*`,
+    '',
+    `⏳ ${longDuration(info.seconds)}`,
+    `👁️ ${info.views}`,
+    `📚 ${info.channel}`,
+    ...(info.date ? [`📆 ${shortDate(info.date)}`] : []),
+    `🔗 ${info.link}`
+  ].join('\n')
+}
+
+async function thumbnailOf(info: VideoInfo): Promise<Buffer | null> {
+  try {
+    const res = await fetch(info.thumbnail, { signal: AbortSignal.timeout(15_000) })
+    return res.ok ? Buffer.from(await res.arrayBuffer()) : null
+  } catch {
+    return null
+  }
+}
+
+interface SendArgs { sock: Sock; from: string; msg: Msg; link: string; info: VideoInfo; asDocument: boolean }
+
+async function sendVideo({ sock, from, msg, link, info, asDocument }: SendArgs) {
+  const send = (content: Record<string, any>) => sock.sendMessage(from, content, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_MAX_MS })
+  const caption = infoText(info)
+  const fileName = `${safeName(info.title, 'video')}.mp4`
+
+  let file = await download(link, 'video')
+
+  // Se arregla el mp4 para que WhatsApp lo reproduzca al instante (si no hay ffmpeg, se manda tal cual).
+  const fixed = tmpFile('mp4')
+  try {
+    await ffmpeg(['-i', file, '-c', 'copy', '-movflags', '+faststart', fixed])
+    remove(file)
+    file = fixed
+  } catch (err) {
+    remove(fixed)
+    log.warn(`[play] No se pudo preparar el video (${firstLine(err)}); se envía tal cual`)
+  }
+
+  try {
+    const sizeMB = fs.statSync(file).size / MB
+    if (sizeMB > DOC_LIMIT_MB) throw new Error(`El video pesa ${sizeMB.toFixed(0)} MB y el límite es ${DOC_LIMIT_MB} MB.`)
+
+    if (!asDocument && sizeMB <= VIDEO_LIMIT_MB) {
+      try {
+        return await send({ video: { url: file }, mimetype: 'video/mp4', caption })
+      } catch (err) {
+        log.warn(`[play] No subió como video (${firstLine(err)}); se prueba como documento`)
+      }
+    }
+    return await send({ document: { url: file }, mimetype: 'video/mp4', fileName, caption })
+  } finally {
+    remove(file)
+  }
+}
+
+async function sendAudio({ sock, from, msg, link, info, asDocument }: SendArgs) {
+  const send = (content: Record<string, any>) => sock.sendMessage(from, content, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_MAX_MS })
+  const file = await download(link, 'audio')
+
+  // WhatsApp reproduce mp3 en cualquier teléfono: se convierte si hay ffmpeg (si no, se manda tal cual).
+  let audio: Buffer
+  let mimetype = 'audio/mpeg'
+  let ext = 'mp3'
+  try {
+    if (path.extname(file) === '.mp3') {
+      audio = fs.readFileSync(file)
+    } else {
+      const converted = tmpFile('mp3')
+      try {
+        await ffmpeg(['-i', file, '-vn', '-c:a', 'libmp3lame', '-b:a', '128k', '-metadata', `title=${info.title}`, '-metadata', `artist=${info.channel}`, converted])
+        audio = fs.readFileSync(converted)
+      } catch (err) {
+        log.warn(`[play] No se pudo convertir el audio (${firstLine(err)}); se envía tal cual`)
+        audio = fs.readFileSync(file)
+        mimetype = 'audio/mp4'
+        ext = 'm4a'
+      } finally {
+        remove(converted)
+      }
+    }
+  } finally {
+    remove(file)
+  }
+
+  const thumbnail = await thumbnailOf(info)
+  const sizeMB = audio.length / MB
+  const fileName = `${safeName(info.title, 'audio')}.${ext}`
+
+  if (asDocument || sizeMB > VIDEO_LIMIT_MB) {
+    return send({ document: audio, mimetype, fileName, caption: infoText(info), ...(thumbnail ? { jpegThumbnail: thumbnail } : {}) })
+  }
+
+  // Un audio no admite pie de foto: la información va en la tarjeta que WhatsApp muestra sobre el audio.
+  const base = { audio, mimetype, ptt: false, fileName, seconds: Math.round(info.seconds) || undefined }
+  try {
+    return await send({
+      ...base,
+      contextInfo: {
+        externalAdReply: {
+          title: info.title,
+          body: `${info.channel} • ${longDuration(info.seconds)}`,
+          mediaType: 1,
+          sourceUrl: info.link,
+          showAdAttribution: false,
+          renderLargerThumbnail: true,
+          ...(thumbnail ? { thumbnail } : {})
+        }
+      }
+    })
+  } catch (err) {
+    log.warn(`[play] No se pudo enviar con tarjeta (${firstLine(err)}); se envía el audio solo`)
+    return send(base)
+  }
+}
+
+// ═════════ Caché en memoria: si alguien pide lo mismo otra vez, se reenvía sin volver a descargar ═════════
+
+const sentCache = new Map<string, any>()
+const CACHE_MAX = 50
+
+async function resendCached(sock: Sock, from: string, key: string, msg: Msg): Promise<boolean> {
+  const cached = sentCache.get(key)
+  if (!cached) return false
+  try {
+    await sock.sendMessage(from, { forward: cached }, { quoted: msg })
+    return true
+  } catch {
+    sentCache.delete(key)
+    return false
+  }
+}
+
+function remember(key: string, sent: any) {
+  if (!sent?.message) return
+  sentCache.set(key, sent)
+  if (sentCache.size > CACHE_MAX) sentCache.delete(sentCache.keys().next().value!)
+}
+
+// ═════════ Comandos ═════════
+
+interface CommandOptions { name: string; aliases?: string[]; description: string; kind: Kind; asDocument: boolean }
+
+function makeCommand({ name, aliases, description, kind, asDocument }: CommandOptions): Plugin {
+  return {
+    name,
+    aliases,
+    description,
+    usage: '<nombre o enlace>',
+    async run({ sock, from, msg, text }) {
+      const query = text.trim()
+      if (!query) return react(sock, from, msg, '❌')
+
+      await react(sock, from, msg, '🔎')
+      try {
+        const link = await resolveLink(query)
+        const info = await getInfo(link)
+
+        const cacheKey = `${kind}${asDocument ? 'doc' : ''}:${link}`
+        if (await resendCached(sock, from, cacheKey, msg)) return react(sock, from, msg, '✅')
+
+        await react(sock, from, msg, '⏳')
+        const args = { sock, from, msg, link, info, asDocument }
+        const sent = kind === 'audio' ? await sendAudio(args) : await sendVideo(args)
+
+        remember(cacheKey, sent)
+        await react(sock, from, msg, '✅')
+      } catch (err) {
+        log.error(`[play] ${name} falló:`, err instanceof Error ? err.stack || err.message : String(err))
+        await react(sock, from, msg, '❌')
+      }
+    }
+  }
+}
+
+export default [
+  makeCommand({ name: 'mp4', aliases: ['video'], description: 'Manda el video de YouTube de un enlace o búsqueda', kind: 'video', asDocument: false }),
+  makeCommand({ name: 'mp4doc', description: 'Manda el video de YouTube como documento', kind: 'video', asDocument: true }),
+  makeCommand({ name: 'mp3', aliases: ['play'], description: 'Manda el audio de YouTube de un enlace o búsqueda', kind: 'audio', asDocument: false }),
+  makeCommand({ name: 'mp3doc', description: 'Manda el audio de YouTube como documento', kind: 'audio', asDocument: true })
+] satisfies Plugin[]
