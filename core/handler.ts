@@ -69,12 +69,17 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
 
   if (fromMe && !cmd) return
 
-  const reply: Ctx['reply'] = (content, extra = {}) =>
-    sock.sendMessage(
+  const reply: Ctx['reply'] = (content, extra = {}) => {
+    const ts = Date.now()
+    if (DEBUG) log.info('[PASO] enviando mensaje...')
+    const timer = setTimeout(() => log.warn('[PASO] sendMessage lleva 15s sin responder (envío trabado)'), 15_000)
+    return sock.sendMessage(
       from,
       typeof content === 'string' ? { text: content, ...extra } : { ...content, ...extra },
       { quoted: msg }
-    )
+    ).then((r: any) => { if (DEBUG) log.info(`[PASO] mensaje enviado en ${Date.now() - ts} ms`); return r })
+      .finally(() => clearTimeout(timer))
+  }
 
   const ctx = {
     sock, msg, from, sender, number: number(sender), body, isGroup, reply, config,
@@ -93,6 +98,8 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
     }
   }
 
+  const step = (n: string) => { if (DEBUG) log.info(`[PASO] ${n} (+${Date.now() - t0} ms)`) }
+  step('befores terminados')
   if (!cmd) { if (DEBUG && command) log.info(`[DEBUG] "${command}" no es un comando registrado`); return }
 
   // Bot apagado en este grupo (.mambo off): solo responde a .mambo
@@ -118,7 +125,9 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
     if (cmd.botAdmin && !ctx.isBotAdmin) return reply(denied('Necesito ser admin para hacer esto.'))
   }
 
+  step('banderas ok, cargando cuenta')
   ctx.account = await getAccount(sender)
+  step('cuenta cargada')
   if (!fromMe) rememberName(sender, msg.pushName).catch(() => {})
   ctx.save = () => saveAccount(sender)
 
@@ -126,6 +135,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
     sock.sendPresenceUpdate('composing', from).then(() => sleep(800)).then(() => sock.sendPresenceUpdate('paused', from)).catch(() => {})
   }
 
+  step('ejecutando comando')
   const states = registry.hooks.map(p => safe(() => p.hooks?.beforeCommand?.(ctx)))
   try {
     await cmd.run?.(ctx)
