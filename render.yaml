@@ -1,0 +1,19 @@
+# Render: sube el proyecto a GitHub -> New + -> Blueprint -> elige el repo.
+services:
+  - type: web
+    name: mambo-bot
+    runtime: node
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: TZ
+        value: America/Mexico_City
+      - key: ESPEJO_SESION_MONGO # la sesión de WhatsApp se guarda en Mongo (el disco de Render se borra en cada deploy)
+        value: "1"
+      - key: NUMERO_BOT # número del bot con código de país, sin +
+        sync: false
+      - key: MONGO_URI # opcional: si no la pones se usa la de core/config.ts
+        sync: false
