@@ -137,7 +137,6 @@ export async function connect(): Promise<Sock | undefined> {
   const failures = new Map<string, number[]>()
   let lastRepair = 0
   sock.ev.on('messages.upsert', async ({ messages, type }: { messages: any[]; type: string }) => {
-    log.info(`[DEBUG] upsert tipo=${type} mensajes=${messages.length}`)
     // 'append' = mensajes recientes que llegan sin avisar (p. ej. los que mandas tú desde el cel vinculado)
     if (type !== 'notify' && type !== 'append') return
     for (const msg of messages) {
@@ -169,4 +168,4 @@ export async function connect(): Promise<Sock | undefined> {
   })
 
   return sock
-  }
+}

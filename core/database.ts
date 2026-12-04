@@ -175,7 +175,7 @@ export async function topAccounts(limit = 10): Promise<{ _id: string; total: num
     { $match: { total: { $gt: 0 } } },
     { $sort: { total: -1 } },
     { $limit: limit }
-  ]).toArray()
+  ], { allowDiskUse: true, maxTimeMS: 30000 }).toArray()
   return rows as unknown as { _id: string; total: number }[]
 }
 
