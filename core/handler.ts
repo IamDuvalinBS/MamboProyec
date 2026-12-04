@@ -40,14 +40,14 @@ const prefixesOf = (list: string[]) => {
 const msgAgeSec = (msg: Msg) => (msg.messageTimestamp ? Date.now() / 1000 - Number(msg.messageTimestamp) : 0)
 
 export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
-  if (!msg.message) return
+  if (!msg.message) { log.info(`[DEBUG] sin contenido (stub ${msg.messageStubType ?? '-'})`); return }
   msg.message = unwrapMessage(msg.message)
 
   const from = msg.key.remoteJid
   if (!from || from === 'status@broadcast' || from.endsWith('@newsletter')) return
   if (msg.key.id && isRepeated(`${from}:${msg.key.id}`)) return
   // WhatsApp reenvía mensajes viejos al reconectar: no se ejecutan comandos de hace rato
-  if (msgAgeSec(msg) > config.maxMessageAgeSec) return
+  if (msgAgeSec(msg) > config.maxMessageAgeSec) { log.info(`[DEBUG] descartado por antiguo: ${Math.round(msgAgeSec(msg))}s (revisa la hora del cel)`); return }
 
   const fromMe = !!msg.key.fromMe
   const isGroup = from.endsWith('@g.us')
@@ -61,6 +61,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   const prefix = prefixesOf(prefixes).find(p => body.startsWith(p))
   const [rawName, ...args] = prefix ? body.slice(prefix.length).trim().split(/\s+/) : []
   const command = rawName?.toLowerCase()
+  if (body) log.info(`[DEBUG] ${fromMe ? 'propio' : 'ajeno'} en ${from}: "${body.slice(0, 40)}" prefijo=${prefix ?? 'no'} comando=${command ?? '-'}`)
   const cmd = command ? registry.commands.get(command) : undefined
 
   if (fromMe && !cmd) return
