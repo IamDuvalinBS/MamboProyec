@@ -1,5 +1,7 @@
 import { jidNormalizedUser } from './baileys.js'
 import { config } from './config.js'
+import { flushAll } from './database.js'
+import { log } from './logger.js'
 import type { Msg } from './types.js'
 
 export const startTime = Date.now()
@@ -115,4 +117,13 @@ export function longTime(ms: number): string {
   if (h) parts.push(`${h}h`)
   if (m || !parts.length) parts.push(`${m}m`)
   return parts.join(' ')
+}
+
+// Pide reiniciar el bot: con `npm start` el supervisor (supervisor.ts) lo vuelve a encender solo con el código 42.
+// Úsalo desde un comando, ej. después de actualizar el código: await restartBot()
+export const RESTART_CODE = 42
+export async function restartBot(): Promise<never> {
+  if (!process.env.MAMBO_SUPERVISADO) log.warn('El bot no corre con npm start: al reiniciar se apagará y tendrás que encenderlo a mano.')
+  await flushAll().catch(() => {}) // guarda lo pendiente antes de cerrar
+  process.exit(RESTART_CODE)
 }
