@@ -26,12 +26,12 @@ npm start                # ejecuta TypeScript directo (tsx), sin compilar
 index.ts            arranque
 core/               config, database (Mongo), auth, connection, handler, loader,
                     identity (LID→número), groups, profile, utils, style, server, types
-src/<categoría>/    un archivo = un comando (la carpeta es la categoría del menú)
+src/<categoría>/    un archivo = un comando o varios relacionados (la carpeta es la categoría del menú)
 assets/             imágenes y video del menú
 ```
 
 Sin carpetas `lib`: el código que comparten varios comandos vive dentro del comando "dueño" y los demás lo importan
-(ej. `fiado.ts` tiene toda la lógica de fiados y `misfiados.ts` hace `import { ... } from './fiado.js'`).
+(ej. `src/economia/fiados.ts` tiene la lógica y los 5 comandos de fiados juntos: el archivo exporta un arreglo `[fiado, aceptarfiado, ...]`).
 Los datos largos van en el mismo archivo del comando (ej. los países dentro de `bombardear.ts`).
 
 ## Crear un comando
@@ -63,7 +63,7 @@ Ganchos opcionales en el mismo objeto: `before(ctx)` (cada mensaje, `true` corta
 
 ## Ya migrado
 
-General: menu, ping · Economía: banco, depositar, retirar, daily, dailypara, semanal, cofre, transferir, top, xptop, topusos, alltop, addcoin, removecoins, tareas, recuperarmisiones, hitos, trivia, afk, calculo, oficios, sueldo, winfo, fiado/aceptarfiado/pagarfiado/misfiados/deudores, respaldo, restaurar · Apuestas: apuesta, dado, ruleta, bombardear · Grupos: kick, warn, unwarn, warns, open, close, tag, antilink, mambo.
+General: menu, ping · Economía: banco/depositar/retirar (banco.ts), daily/dailypara/aviso de racha (daily.ts), tareas/hitos/recuperarmisiones (logros.ts), addcoin/removecoins/transferir (dinero.ts), semanal/cofre (recompensas.ts), respaldo/restaurar (respaldo.ts), top/xptop/topusos/alltop y contador de comandos (tops.ts), trivia, afk, calculo, oficios, sueldo, winfo, fiado/aceptarfiado/pagarfiado/misfiados/deudores (fiados.ts) · Apuestas: apuesta/dado/ruleta (apuesta.ts), bombardear · Grupos: warn/warns/unwarn (warns.ts), open/close (open-close.ts), kick, tag, antilink, mambo.
 
 ## Pendiente
 
