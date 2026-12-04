@@ -15,9 +15,11 @@
   },
   "dependencies": {
     "@fer2809fl/baileys": "github:Fer2809fl/baileys#main",
+    "@vreden/youtube_scraper": "latest",
     "mongodb": "^6.10.0",
     "pino": "^9.4.0",
-    "tsx": "^4.19.0"
+    "tsx": "^4.19.0",
+    "youtubei.js": "latest"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
