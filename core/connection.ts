@@ -137,8 +137,11 @@ export async function connect(): Promise<Sock | undefined> {
   const failures = new Map<string, number[]>()
   let lastRepair = 0
   sock.ev.on('messages.upsert', async ({ messages, type }: { messages: any[]; type: string }) => {
-    if (type !== 'notify') return
+    log.info(`[DEBUG] upsert tipo=${type} mensajes=${messages.length}`)
+    // 'append' = mensajes recientes que llegan sin avisar (p. ej. los que mandas tú desde el cel vinculado)
+    if (type !== 'notify' && type !== 'append') return
     for (const msg of messages) {
+      if (type === 'append' && !msg.key?.fromMe) continue
       const chat = msg.key?.remoteJid
       if (chat && !msg.message && msg.messageStubType === 2) {
         const list = (failures.get(chat) || []).filter((t: number) => Date.now() - t < 600_000)
@@ -166,4 +169,4 @@ export async function connect(): Promise<Sock | undefined> {
   })
 
   return sock
-}
+  }
