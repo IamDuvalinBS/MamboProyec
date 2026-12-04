@@ -1,0 +1,133 @@
+// Qué pasa con cada mensaje que llega: identificar quién escribe, buscar el comando y ejecutarlo.
+import { jidNormalizedUser } from './baileys.js'
+import { config } from './config.js'
+import { registry, categoryTitle } from './loader.js'
+import { getAccount, saveAccount, groupCfg, isBanned } from './database.js'
+import { resolveMessage } from './identity.js'
+import { getGroup, findParticipant, findBot } from './groups.js'
+import { denied } from './style.js'
+import { rememberName } from './profile.js'
+import { unwrapMessage, getText, getButtonId, isOwner as ownerCheck, number, sleep } from './utils.js'
+import { log, errMsg } from './logger.js'
+import type { Ctx, Msg, Sock } from './types.js'
+
+// Un gancho que falla nunca debe tumbar el comando
+const safe = <T>(fn: () => T): T | undefined => {
+  try {
+    return fn()
+  } catch (err) {
+    log.error('gancho:', errMsg(err))
+  }
+}
+
+// Baileys a veces entrega el mismo mensaje dos veces (reconexiones): se ignora el repetido
+const seen = new Set<string>()
+const isRepeated = (key: string) => {
+  if (seen.has(key)) return true
+  seen.add(key)
+  if (seen.size > 500) seen.delete(seen.values().next().value as string)
+  return false
+}
+
+// Prefijos ordenados del más largo al más corto (se calcula una vez por lista, no por mensaje)
+const sortedPrefixes = new WeakMap<string[], string[]>()
+const prefixesOf = (list: string[]) => {
+  let sorted = sortedPrefixes.get(list)
+  if (!sorted) sortedPrefixes.set(list, (sorted = [...list].sort((a, b) => b.length - a.length)))
+  return sorted
+}
+
+const msgAgeSec = (msg: Msg) => (msg.messageTimestamp ? Date.now() / 1000 - Number(msg.messageTimestamp) : 0)
+
+export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
+  if (!msg.message) return
+  msg.message = unwrapMessage(msg.message)
+
+  const from = msg.key.remoteJid
+  if (!from || from === 'status@broadcast' || from.endsWith('@newsletter')) return
+  if (msg.key.id && isRepeated(`${from}:${msg.key.id}`)) return
+  // WhatsApp reenvía mensajes viejos al reconectar: no se ejecutan comandos de hace rato
+  if (msgAgeSec(msg) > config.maxMessageAgeSec) return
+
+  const fromMe = !!msg.key.fromMe
+  const isGroup = from.endsWith('@g.us')
+  const raw = fromMe ? jidNormalizedUser(sock.user.id) : msg.key.participant || from
+  const sender = await resolveMessage(sock, msg, raw)
+
+  // Si pulsó un botón, el id del botón es el comando (ej. ".menu")
+  const body = (getButtonId(msg) || getText(msg)).trim()
+  const settings = isGroup ? groupCfg(from) : {}
+  const prefixes = settings.prefijos?.length ? settings.prefijos : config.prefixes
+  const prefix = prefixesOf(prefixes).find(p => body.startsWith(p))
+  const [rawName, ...args] = prefix ? body.slice(prefix.length).trim().split(/\s+/) : []
+  const command = rawName?.toLowerCase()
+  const cmd = command ? registry.commands.get(command) : undefined
+
+  if (fromMe && !cmd) return
+
+  const reply: Ctx['reply'] = (content, extra = {}) =>
+    sock.sendMessage(
+      from,
+      typeof content === 'string' ? { text: content, ...extra } : { ...content, ...extra },
+      { quoted: msg }
+    )
+
+  const ctx = {
+    sock, msg, from, sender, number: number(sender), body, isGroup, reply, config,
+    isOwner: fromMe || ownerCheck(sender),
+    isAdmin: false,
+    isBotAdmin: false,
+    cmd, command: command ?? '', usedPrefix: prefix ?? config.prefix, args, text: args.join(' ')
+  } as Ctx
+
+  // Hooks sin comando (antilink, afk...). Si devuelven true, se corta.
+  for (const p of registry.befores) {
+    try {
+      if (await p.before?.(ctx)) return
+    } catch (err) {
+      log.error(`before de ${p.name || p.category}:`, errMsg(err))
+    }
+  }
+
+  if (!cmd) return
+
+  // Bot apagado en este grupo (.mambo off): solo responde a .mambo
+  if (settings.apagado && cmd.name !== 'mambo') return
+
+  // Comandos desactivados por el owner (colección baneos)
+  if (!ctx.isOwner && isBanned(cmd.name!, categoryTitle(cmd.category!))) {
+    return reply(denied('Este comando fue desactivado por mi Owner, intenta más tarde.'))
+  }
+
+  // ───── Banderas del comando ─────
+  if (cmd.owner && !ctx.isOwner) return reply(denied('Este comando solo puede ser utilizado por owners.'))
+  if (cmd.group && !isGroup) return reply(denied('Este comando solo funciona en grupos.'))
+  if (cmd.private && isGroup) return reply(denied('Este comando solo funciona en privado.'))
+
+  if (isGroup && (cmd.admin || cmd.botAdmin || settings.soloAdmins)) {
+    const meta = await getGroup(sock, from)
+    ctx.meta = meta
+    ctx.isAdmin = !!findParticipant(meta, sender)?.admin
+    ctx.isBotAdmin = !!findBot(sock, meta)?.admin
+    if (settings.soloAdmins && !ctx.isAdmin && !ctx.isOwner) return
+    if (cmd.admin && !ctx.isAdmin && !ctx.isOwner) return reply(denied('Solo los admins pueden usar esto.'))
+    if (cmd.botAdmin && !ctx.isBotAdmin) return reply(denied('Necesito ser admin para hacer esto.'))
+  }
+
+  ctx.account = await getAccount(sender)
+  if (!fromMe) rememberName(sender, msg.pushName).catch(() => {})
+  ctx.save = () => saveAccount(sender)
+
+  if (!fromMe) {
+    sock.sendPresenceUpdate('composing', from).then(() => sleep(800)).then(() => sock.sendPresenceUpdate('paused', from)).catch(() => {})
+  }
+
+  const states = registry.hooks.map(p => safe(() => p.hooks?.beforeCommand?.(ctx)))
+  try {
+    await cmd.run?.(ctx)
+    await Promise.all(registry.hooks.map((p, i) => safe(() => p.hooks?.afterCommand?.(ctx, states[i]))))
+  } catch (err) {
+    log.error(`Comando "${cmd.name}":`, err instanceof Error ? err.stack || err.message : err)
+    await reply('❌ Ocurrió un error interno ejecutando ese comando.').catch(() => {})
+  }
+}

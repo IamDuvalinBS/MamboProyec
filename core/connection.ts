@@ -1,0 +1,169 @@
+// Conexión con WhatsApp: socket, vinculación por código, reconexión y eventos.
+import pino from 'pino'
+import readline from 'node:readline/promises'
+import {
+  makeWASocket, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, Browsers
+} from './baileys.js'
+import { config } from './config.js'
+import { log, errMsg } from './logger.js'
+import type { Sock } from './types.js'
+import { useAuth, clearSignalSessions, wipeSession } from './auth.js'
+import { handleMessage } from './handler.js'
+import { loadAliases, learnParticipants } from './identity.js'
+import { getGroup, dropGroup } from './groups.js'
+import { status } from './server.js'
+import { registry } from './loader.js'
+
+const silent = pino({ level: 'silent' })
+let aliasesLoaded = false
+let connecting = false
+let lastWipe = 0
+
+async function askNumber() {
+  if (config.pairingNumber) return config.pairingNumber
+  if (!process.stdin.isTTY) return ''
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+  const n = (await rl.question('Número del bot con código de país (sin +): ')).replace(/\D/g, '')
+  rl.close()
+  return n
+}
+
+export async function connect(): Promise<Sock | undefined> {
+  if (connecting) return
+  connecting = true
+
+  const { state, saveCreds, flushMirror } = await useAuth()
+
+  // El número se pide ANTES de abrir el socket (si no, WhatsApp cierra la conexión mientras escribes)
+  let number = ''
+  if (!state.creds.registered) {
+    number = await askNumber()
+    if (!number) {
+      log.error('Define NUMERO_BOT en tu .env (código de país, sin +)')
+      process.exit(1)
+    }
+  }
+
+  let version: number[] | undefined
+  try {
+    ;({ version } = await fetchLatestBaileysVersion()) // evita el error 405 por versión vieja
+  } catch (err) {
+    log.warn(`No pude obtener la versión de WhatsApp Web (${errMsg(err)}), uso la de la librería`)
+  }
+
+  const sock = makeWASocket({
+    ...(version ? { version } : {}),
+    logger: silent,
+    auth: {
+      creds: state.creds,
+      keys: makeCacheableSignalKeyStore ? makeCacheableSignalKeyStore(state.keys, silent) : state.keys
+    },
+    browser: Browsers?.ubuntu ? Browsers.ubuntu('Chrome') : ['Ubuntu', 'Chrome', '20.0.04'],
+    printQRInTerminal: false,
+    shouldIgnoreJid: (jid: string) => jid.endsWith('@broadcast') || jid.endsWith('@newsletter'),
+    markOnlineOnConnect: false,
+    syncFullHistory: false,
+    generateHighQualityLinkPreview: false,
+    keepAliveIntervalMs: 30_000
+  })
+
+  // ───── Vinculación por código (sin QR) ─────
+  let closed = false
+  if (!sock.authState.creds.registered) {
+    let requested = false
+    const requestCode = async () => {
+      if (requested || closed) return
+      requested = true
+      try {
+        const code = await sock.requestPairingCode(number)
+        status.code = code
+        status.codeAt = Date.now()
+        log.ok(`CÓDIGO DE VINCULACIÓN: ${code}`)
+      } catch (err) {
+        requested = false
+        log.warn(`No pude pedir el código: ${errMsg(err)}`)
+      }
+    }
+    sock.ev.on('connection.update', ({ qr }: { qr?: string }) => { if (qr) requestCode() })
+    setTimeout(requestCode, 3000)
+  }
+
+  sock.ev.on('creds.update', () => saveCreds().catch((err: unknown) => log.warn('No pude guardar creds:', errMsg(err))))
+
+  sock.ev.on('connection.update', async ({ connection, lastDisconnect }: any) => {
+    if (connection === 'open') {
+      connecting = false
+      status.code = 'CONECTADO'
+      log.ok('Bot conectado a WhatsApp')
+      for (const p of registry.starters) {
+        try { p.start?.(sock) } catch (err) { log.error(`start de ${p.name || p.category}:`, errMsg(err)) }
+      }
+      if (!aliasesLoaded) {
+        aliasesLoaded = true
+        loadAliases().catch((err: unknown) => log.warn('Identidades:', errMsg(err)))
+      }
+      setTimeout(() => sock.groupFetchAllParticipating().then((g: Record<string, any>) => Object.values(g).forEach(x => learnParticipants(x.participants))).catch(() => {}), 15_000)
+    }
+
+    if (connection !== 'close' || closed) return
+    closed = true
+    connecting = false
+    const code = lastDisconnect?.error?.output?.statusCode
+    log.warn(`Conexión cerrada (${code ?? 'sin código'})`)
+
+    await flushMirror().catch(() => {})
+    try { sock.ev.removeAllListeners() } catch {}
+    try { sock.end(undefined) } catch {}
+
+    let wait = 3000
+    if (code === DisconnectReason.loggedOut) {
+      log.error('Sesión cerrada desde WhatsApp: se borra la sesión y se pedirá vincular de nuevo.')
+      await wipeSession()
+      if (Date.now() - lastWipe < 60_000) {
+        log.error('Se cerró otra vez enseguida: reinicia el bot manualmente.')
+        process.exit(1)
+      }
+      lastWipe = Date.now()
+    } else if (code === DisconnectReason.connectionReplaced) {
+      wait = 30_000
+      log.warn('Otra copia del bot está usando esta sesión (otro Termux, teléfono u hosting). Cierra la otra.')
+    } else if (code === 405) {
+      wait = 10_000
+    }
+    setTimeout(() => connect().catch((err: unknown) => log.error('Error al reconectar:', errMsg(err))), wait)
+  })
+
+  // ───── Sesión de cifrado dañada: muchos mensajes sin descifrar en un mismo chat ─────
+  const failures = new Map<string, number[]>()
+  let lastRepair = 0
+  sock.ev.on('messages.upsert', async ({ messages, type }: { messages: any[]; type: string }) => {
+    if (type !== 'notify') return
+    for (const msg of messages) {
+      const chat = msg.key?.remoteJid
+      if (chat && !msg.message && msg.messageStubType === 2) {
+        const list = (failures.get(chat) || []).filter((t: number) => Date.now() - t < 600_000)
+        list.push(Date.now())
+        failures.set(chat, list)
+        if (list.length >= 3 && Date.now() - lastRepair > 20 * 60_000) {
+          lastRepair = Date.now()
+          failures.clear()
+          log.warn('Muchos mensajes sin descifrar: limpio las sesiones de cifrado (sin desvincular)')
+          const n = await clearSignalSessions()
+          log.warn(`${n} sesiones borradas, reconectando...`)
+          sock.end(new Error('Reparación de sesión'))
+          return
+        }
+      } else if (chat && msg.message) failures.delete(chat)
+
+      handleMessage(sock, msg).catch((err: unknown) => log.error('Error en handler:', errMsg(err)))
+    }
+  })
+
+  sock.ev.on('groups.update', (changes: any[]) => changes.forEach(c => c.id && dropGroup(c.id)))
+  sock.ev.on('group-participants.update', ({ id }: { id: string }) => {
+    dropGroup(id)
+    getGroup(sock, id).then(m => learnParticipants(m.participants.map(p => ({ id: p.id, lid: p.ids.find(i => i.endsWith('@lid')), phoneNumber: p.ids.find(i => i.endsWith('@s.whatsapp.net')) })))).catch(() => {})
+  })
+
+  return sock
+}
