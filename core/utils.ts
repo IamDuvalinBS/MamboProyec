@@ -1,5 +1,6 @@
 import { jidNormalizedUser } from './baileys.js'
-import { config } from './config.js'
+import { spawn } from 'node:child_process'
+import { config, ROOT } from './config.js'
 import { flushAll } from './database.js'
 import { log } from './logger.js'
 import type { Msg } from './types.js'
@@ -119,11 +120,19 @@ export function longTime(ms: number): string {
   return parts.join(' ')
 }
 
-// Pide reiniciar el bot: con `npm start` el supervisor (supervisor.ts) lo vuelve a encender solo con el código 42.
+// Pide reiniciar el bot. Con `npm start` el supervisor (supervisor.ts) lo vuelve a encender solo con el código 42.
+// Si el bot se abrió directo (tsx index.ts), lanza una copia nueva por su cuenta (espera 3 s a que esta libere el puerto).
 // Úsalo desde un comando, ej. después de actualizar el código: await restartBot()
 export const RESTART_CODE = 42
 export async function restartBot(): Promise<never> {
-  if (!process.env.MAMBO_SUPERVISADO) log.warn('El bot no corre con npm start: al reiniciar se apagará y tendrás que encenderlo a mano.')
   await flushAll().catch(() => {}) // guarda lo pendiente antes de cerrar
-  process.exit(RESTART_CODE)
+  if (process.env.MAMBO_SUPERVISADO === '1') process.exit(RESTART_CODE)
+  try {
+    const wait = "setTimeout(()=>{require('child_process').spawn(process.execPath,['--import','tsx','index.ts'],{cwd:process.cwd(),stdio:'inherit'})},3000)"
+    spawn(process.execPath, ['-e', wait], { cwd: ROOT, detached: true, stdio: 'inherit', env: process.env }).unref()
+  } catch (err) {
+    log.error('No pude lanzar la copia nueva del bot:', err instanceof Error ? err.message : String(err))
+  }
+  setTimeout(() => process.exit(0), 1000)
+  return new Promise<never>(() => {})
 }
