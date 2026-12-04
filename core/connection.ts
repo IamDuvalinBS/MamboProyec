@@ -14,6 +14,8 @@ import { getGroup, dropGroup } from './groups.js'
 import { status } from './server.js'
 import { registry } from './loader.js'
 
+const DEBUG = process.env.DEBUG_MSG !== '0' // apágalo con: DEBUG_MSG=0 npm start
+
 const silent = pino({ level: 'silent' })
 let aliasesLoaded = false
 let connecting = false
@@ -137,6 +139,7 @@ export async function connect(): Promise<Sock | undefined> {
   const failures = new Map<string, number[]>()
   let lastRepair = 0
   sock.ev.on('messages.upsert', async ({ messages, type }: { messages: any[]; type: string }) => {
+    if (DEBUG) log.info(`[DEBUG] upsert tipo=${type} mensajes=${messages.length}`)
     // 'append' = mensajes recientes que llegan sin avisar (p. ej. los que mandas tú desde el cel vinculado)
     if (type !== 'notify' && type !== 'append') return
     for (const msg of messages) {

@@ -11,6 +11,8 @@ import { unwrapMessage, getText, getButtonId, isOwner as ownerCheck, number, sle
 import { log, errMsg } from './logger.js'
 import type { Ctx, Msg, Sock } from './types.js'
 
+const DEBUG = process.env.DEBUG_MSG !== '0' // apágalo con: DEBUG_MSG=0 npm start
+
 // Un gancho que falla nunca debe tumbar el comando
 const safe = <T>(fn: () => T): T | undefined => {
   try {
@@ -40,14 +42,14 @@ const prefixesOf = (list: string[]) => {
 const msgAgeSec = (msg: Msg) => (msg.messageTimestamp ? Date.now() / 1000 - Number(msg.messageTimestamp) : 0)
 
 export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
-  if (!msg.message) return
+  if (!msg.message) { if (DEBUG) log.info(`[DEBUG] sin contenido (stub ${msg.messageStubType ?? '-'})`); return }
   msg.message = unwrapMessage(msg.message)
 
   const from = msg.key.remoteJid
   if (!from || from === 'status@broadcast' || from.endsWith('@newsletter')) return
   if (msg.key.id && isRepeated(`${from}:${msg.key.id}`)) return
   // WhatsApp reenvía mensajes viejos al reconectar: no se ejecutan comandos de hace rato
-  if (msgAgeSec(msg) > config.maxMessageAgeSec) return
+  if (msgAgeSec(msg) > config.maxMessageAgeSec) { if (DEBUG) log.info(`[DEBUG] descartado por antiguo: ${Math.round(msgAgeSec(msg))}s (revisa la hora del cel)`); return }
 
   const fromMe = !!msg.key.fromMe
   const isGroup = from.endsWith('@g.us')
@@ -61,6 +63,8 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   const prefix = prefixesOf(prefixes).find(p => body.startsWith(p))
   const [rawName, ...args] = prefix ? body.slice(prefix.length).trim().split(/\s+/) : []
   const command = rawName?.toLowerCase()
+  const t0 = Date.now()
+  if (DEBUG && body) log.info(`[DEBUG] ${fromMe ? 'propio' : 'ajeno'} en ${from}: "${body.slice(0, 40)}" prefijo=${prefix ?? 'no'} comando=${command ?? '-'}`)
   const cmd = command ? registry.commands.get(command) : undefined
 
   if (fromMe && !cmd) return
@@ -89,7 +93,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
     }
   }
 
-  if (!cmd) return
+  if (!cmd) { if (DEBUG && command) log.info(`[DEBUG] "${command}" no es un comando registrado`); return }
 
   // Bot apagado en este grupo (.mambo off): solo responde a .mambo
   if (settings.apagado && cmd.name !== 'mambo') return
@@ -125,6 +129,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   const states = registry.hooks.map(p => safe(() => p.hooks?.beforeCommand?.(ctx)))
   try {
     await cmd.run?.(ctx)
+    if (DEBUG) log.info(`[DEBUG] ${cmd.name} ejecutado en ${Date.now() - t0} ms`)
     await Promise.all(registry.hooks.map((p, i) => safe(() => p.hooks?.afterCommand?.(ctx, states[i]))))
   } catch (err) {
     log.error(`Comando "${cmd.name}":`, err instanceof Error ? err.stack || err.message : err)
