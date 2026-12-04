@@ -1,6 +1,7 @@
 import { col, flushAccounts, topAccounts } from '../../core/database.js'
 import { card } from '../../core/style.js'
 import { fmt, money, tag } from '../../core/utils.js'
+import { log, errMsg } from '../../core/logger.js'
 import type { Plugin } from '../../core/types.js'
 
 // ═════════ Rankings ═════════
@@ -24,8 +25,32 @@ export interface RankRow {
 const MEDALS = ['🥇', '🥈', '🥉']
 export const place = (i: number) => MEDALS[i] || `*${i + 1}*`
 
+// Los rankings recorren toda la colección en Atlas y pueden tardar varios segundos.
+// Se guardan 2 min en memoria: se responde al instante y se refrescan en segundo plano.
+const TTL = 120_000
+const cache = new Map<string, { at: number; value: unknown; busy?: Promise<unknown> }>()
+function cached<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const hit = cache.get(key)
+  const refresh = () => {
+    const t0 = Date.now()
+    const busy = fn()
+      .then(value => { cache.set(key, { at: Date.now(), value }); log.info(`Ranking "${key}" listo en ${Date.now() - t0} ms`); return value })
+      .catch(err => { log.error(`Ranking "${key}":`, errMsg(err)); cache.set(key, { at: hit?.at ?? 0, value: hit?.value }); if (hit?.value === undefined) cache.delete(key); throw err })
+    cache.set(key, { at: hit?.at ?? 0, value: hit?.value, busy })
+    return busy as Promise<T>
+  }
+  if (hit?.busy) return hit.value !== undefined ? Promise.resolve(hit.value as T) : (hit.busy as Promise<T>)
+  if (hit?.value !== undefined) {
+    if (Date.now() - hit.at > TTL) refresh().catch(() => {})
+    return Promise.resolve(hit.value as T)
+  }
+  return refresh()
+}
+const topMoney = (n: number) => cached(`patrimonio:${n}`, () => topAccounts(n))
+
 /** XP total acumulada: 50 * nivel * (nivel - 1) + XP del nivel actual. */
-export async function topXp(limit = 10): Promise<RankRow[]> {
+export const topXp = (limit = 10) => cached(`xp:${limit}`, () => topXpDb(limit))
+async function topXpDb(limit: number): Promise<RankRow[]> {
   await flushAccounts()
   const level = { $ifNull: ['$profile.level', 1] }
   return (await col('accounts')
@@ -35,18 +60,20 @@ export async function topXp(limit = 10): Promise<RankRow[]> {
       { $match: { total: { $gt: 0 } } },
       { $sort: { total: -1 } },
       { $limit: limit }
-    ])
+    ], { allowDiskUse: true, maxTimeMS: 30000 })
     .toArray()) as unknown as RankRow[]
 }
 
 /** Comandos usados (accounts.stats.comandos). */
-export async function topUsos(limit = 10): Promise<RankRow[]> {
+export const topUsos = (limit = 10) => cached(`usos:${limit}`, () => topUsosDb(limit))
+async function topUsosDb(limit: number): Promise<RankRow[]> {
   await flushAccounts()
   const rows = await col('accounts')
     .find({ 'stats.comandos': { $gt: 0 } })
     .project({ 'stats.comandos': 1 })
     .sort({ 'stats.comandos': -1 })
     .limit(limit)
+    .maxTimeMS(30000)
     .toArray()
   return rows.map((r: Record<string, any>): RankRow => ({ _id: String(r._id), total: r.stats?.comandos ?? 0 }))
 }
@@ -56,7 +83,7 @@ const topCmd: Plugin = {
   aliases: ['baltop', 'ranking'],
   description: 'Ver los usuarios con mayor patrimonio',
   async run({ reply, usedPrefix: p }) {
-    const ranking = await topAccounts(10)
+    const ranking = await topMoney(10)
     if (!ranking.length) return reply('⚠️ Todavía no hay usuarios con patrimonio registrado.')
 
     await reply(
@@ -128,7 +155,7 @@ const alltopCmd: Plugin = {
   aliases: ['tops'],
   description: 'Ver los primeros puestos de todos los rankings en un solo mensaje',
   async run({ reply, usedPrefix: p }) {
-    const [money$, xp, uses] = await Promise.all([topAccounts(TOP), topXp(TOP), topUsos(TOP)])
+    const [money$, xp, uses] = await Promise.all([topMoney(TOP), topXp(TOP), topUsos(TOP)])
     const sections = [
       { emoji: '🏆', title: 'PATRIMONIO', rows: money$.map(u => ({ jid: u._id, text: money(u.total) })) },
       { emoji: '✨', title: 'EXPERIENCIA', rows: xp.map(u => ({ jid: u._id, text: `Nivel ${u.level} · ${fmt(u.total)} XP` })) },
@@ -166,4 +193,11 @@ const contadorComandos = {
   }
 } satisfies Plugin
 
-export default [topCmd, xptopCmd, topusosCmd, alltopCmd, contadorComandos] satisfies Plugin[]
+// Al conectar, deja los rankings listos para que el primer .top ya responda rápido
+const precalentar = {
+  start() {
+    setTimeout(() => { topMoney(10).catch(() => {}); topXp(10).catch(() => {}); topUsos(10).catch(() => {}); topMoney(TOP).catch(() => {}); topXp(TOP).catch(() => {}); topUsos(TOP).catch(() => {}) }, 5000)
+  }
+} satisfies Plugin
+
+export default [topCmd, xptopCmd, topusosCmd, alltopCmd, contadorComandos, precalentar] satisfies Plugin[]
