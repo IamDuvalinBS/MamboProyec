@@ -25,6 +25,7 @@ const limiteHost = limiteMemoriaMb()
 const RAM_MB = Number(process.env.MAMBO_RAM_MB) || (limiteHost ? Math.max(128, Math.min(512, Math.floor(limiteHost * 0.75))) : 512)
 
 let hijo: ChildProcess | null = null
+const caidas: number[] = [] // momentos en que el bot murió por una señal (OOM, Android...)
 let saliendo = false
 
 function lanzar() {
@@ -43,6 +44,17 @@ function lanzar() {
       console.log('🔁 Reiniciando el bot...')
       setTimeout(lanzar, 2000)
       return
+    }
+    if (!saliendo && senal) {
+      const ahora = Date.now()
+      caidas.push(ahora)
+      while (caidas.length && ahora - caidas[0] > 120_000) caidas.shift()
+      if (caidas.length <= 5) {
+        console.log(`⚠️ El bot se cayó (${senal}). Reinicio en 5 s...`)
+        setTimeout(lanzar, 5000)
+        return
+      }
+      console.log('Se cayó más de 5 veces en 2 minutos: me detengo para no hacer un bucle.')
     }
     console.log(`El bot se detuvo (${senal || `código ${codigo}`}).`)
     process.exit(codigo ?? 1)
