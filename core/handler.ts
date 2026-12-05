@@ -49,6 +49,14 @@ const warnOld = (msg: Msg) => {
   log.warn(`Mensaje ignorado por antiguo (${Math.round(msgAgeSec(msg))}s). Si pasa con mensajes nuevos, revisa la hora del cel`)
 }
 
+// Aviso (máx. 1 por minuto por grupo) cuando se ignora un comando porque el bot está apagado en ese grupo
+const offWarned = new Map<string, number>()
+const warnOff = (group: string, name: string) => {
+  if (Date.now() - (offWarned.get(group) || 0) < 60_000) return
+  offWarned.set(group, Date.now())
+  log.warn(`.${name} ignorado: el bot está APAGADO en ${group}. Usa .mambo on en ese grupo`)
+}
+
 export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   if (!msg.message) { if (DEBUG) log.info(`[DEBUG] sin contenido (stub ${msg.messageStubType ?? '-'})`); return }
   msg.message = unwrapMessage(msg.message)
@@ -111,7 +119,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   if (!cmd) { if (DEBUG && command) log.info(`[DEBUG] "${command}" no es un comando registrado`); return }
 
   // Bot apagado en este grupo (.mambo off): solo responde a .mambo
-  if (settings.apagado && cmd.name !== 'mambo') return
+  if (settings.apagado && cmd.name !== 'mambo') { warnOff(from, cmd.name!); return }
 
   // Comandos desactivados por el owner (colección baneos)
   if (!ctx.isOwner && isBanned(cmd.name!, categoryTitle(cmd.category!))) {
