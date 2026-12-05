@@ -87,8 +87,7 @@ const shortDate = (date: string) => {
 let clientPromise: Promise<any> | null = null
 function getClient(): Promise<any> {
   if (!clientPromise) {
-    clientPromise = import('youtubei.js')
-      .then(({ Innertube }) => Innertube.create())
+    clientPromise = withTimeout(import('youtubei.js').then(({ Innertube }) => Innertube.create()), 30_000, 'YouTube (iniciar motor)')
       .catch(err => { clientPromise = null; throw err })
   }
   return clientPromise
@@ -99,7 +98,7 @@ async function resolveLink(query: string): Promise<string> {
   const id = videoId(query)
   if (id) return `https://www.youtube.com/watch?v=${id}`
   const yt = await getClient()
-  const res = await yt.search(query, { type: 'video' })
+  const res = await withTimeout(yt.search(query, { type: 'video' }), 30_000, 'La búsqueda de YouTube')
   const first = (res.results || []).find((r: any) => (r.video_id || r.id) && /video/i.test(String(r.type)))
   const found = first?.video_id || first?.id
   if (!found) throw new Error('sin resultados')
@@ -111,7 +110,7 @@ async function getInfo(link: string): Promise<VideoInfo> {
   const base = { link, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` }
   try {
     const yt = await getClient()
-    const info = await yt.getBasicInfo(id)
+    const info = await withTimeout(yt.getBasicInfo(id), 20_000, 'YouTube (info del video)')
     const b = info.basic_info || {}
     const published = b.start_timestamp ? new Date(b.start_timestamp).toISOString() : String(info.primary_info?.published?.text || '')
     return {
@@ -178,7 +177,7 @@ function linksFromResponse(node: unknown, out: string[] = [], depth = 0): string
 }
 
 // 1) Vreden
-async function viaVreden(link: string, kind: Kind): Promise<string> {
+async function viaVreden(link: string, kind: Kind, _deadline: number): Promise<string> {
   const { ytmp3, ytmp4 } = await import('@vreden/youtube_scraper')
   const attempt = async (call: () => Promise<any>, ms: number): Promise<string | null> => {
     const d = await withTimeout(call(), ms, 'Vreden')
@@ -206,9 +205,10 @@ async function viaVreden(link: string, kind: Kind): Promise<string> {
 }
 
 // 2) APIs externas
-async function viaApis(link: string, kind: Kind): Promise<string> {
+async function viaApis(link: string, kind: Kind, deadline: number): Promise<string> {
   let last: unknown = new Error('no hay APIs configuradas')
   for (const template of kind === 'audio' ? AUDIO_APIS : VIDEO_APIS) {
+    if (Date.now() > deadline) break
     const name = template.replace(/^https?:\/\//, '').split('/')[0]
     try {
       const res = await fetch(template.replace('{url}', encodeURIComponent(link)), { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(45_000) })
@@ -233,7 +233,7 @@ async function viaApis(link: string, kind: Kind): Promise<string> {
 }
 
 // 3) Motor local (youtubei.js): formato con video+audio. Para audio se prefiere un formato solo-audio.
-async function viaLocalEngine(link: string, kind: Kind): Promise<string> {
+async function viaLocalEngine(link: string, kind: Kind, deadline: number): Promise<string> {
   const id = videoId(link)
   if (!id) throw new Error('enlace de YouTube inválido')
   const yt = await getClient()
@@ -241,7 +241,8 @@ async function viaLocalEngine(link: string, kind: Kind): Promise<string> {
 
   for (const client of LOCAL_CLIENTS) {
     try {
-      const info = await yt.getInfo(id, { client })
+      if (Date.now() > deadline) break
+      const info = await withTimeout(yt.getInfo(id, { client }), 20_000, `YouTube (${client})`)
       const data = info.streaming_data || {}
       let candidates: any[]
       if (kind === 'audio') {
@@ -251,7 +252,8 @@ async function viaLocalEngine(link: string, kind: Kind): Promise<string> {
       } else {
         candidates = (data.formats || []).filter((f: any) => f.has_audio && f.has_video).sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0))
       }
-      for (const format of candidates) {
+      for (const format of candidates.slice(0, 3)) {
+        if (Date.now() > deadline) break
         try {
           const url = format.url ?? (await format.decipher(yt.session.player))
           return await downloadToTemp(url, kind === 'audio' ? 'm4a' : 'mp4')
@@ -268,21 +270,26 @@ async function viaLocalEngine(link: string, kind: Kind): Promise<string> {
 
 // Devuelve la ruta del archivo descargado (quien la reciba debe borrarla).
 async function download(link: string, kind: Kind): Promise<string> {
-  const providers: [string, (link: string, kind: Kind) => Promise<string>][] = [
+  const deadline = Date.now() + 4 * 60_000 // tope total entre todos los servicios
+  const errores: string[] = []
+  const providers: [string, (link: string, kind: Kind, deadline: number) => Promise<string>][] = [
     ['Vreden', viaVreden],
     ['APIs externas', viaApis],
     ['Motor local', viaLocalEngine]
   ]
   for (const [name, fn] of providers) {
+    if (Date.now() > deadline) { errores.push(`${name}: sin tiempo`); break }
+    log.info(`[play] intentando ${kind} con ${name}...`)
     try {
-      const file = await fn(link, kind)
+      const file = await fn(link, kind, deadline)
       log.ok(`[play] ${kind} descargado con ${name}`)
       return file
     } catch (err) {
       log.warn(`[play] ${name} falló: ${firstLine(err)}`)
+      errores.push(`${name}: ${firstLine(err)}`)
     }
   }
-  throw new Error('Ningún servicio de descarga respondió.')
+  throw new Error(`Ningún servicio de descarga respondió (${errores.join(' | ')})`)
 }
 
 // ═════════ Envío ═════════
@@ -316,6 +323,7 @@ async function sendVideo({ sock, from, msg, link, info, asDocument }: SendArgs) 
   const fileName = `${safeName(info.title, 'video')}.mp4`
 
   let file = await download(link, 'video')
+  log.info('[play] enviando video a WhatsApp...')
 
   // Se arregla el mp4 para que WhatsApp lo reproduzca al instante (si no hay ffmpeg, se manda tal cual).
   const fixed = tmpFile('mp4')
@@ -348,6 +356,7 @@ async function sendVideo({ sock, from, msg, link, info, asDocument }: SendArgs) 
 async function sendAudio({ sock, from, msg, link, info, asDocument }: SendArgs) {
   const send = (content: Record<string, any>) => sock.sendMessage(from, content, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_MAX_MS })
   const file = await download(link, 'audio')
+  log.info('[play] enviando audio a WhatsApp...')
 
   // WhatsApp reproduce mp3 en cualquier teléfono: se convierte si hay ffmpeg (si no, se manda tal cual).
   let audio: Buffer
@@ -440,12 +449,18 @@ function makeCommand({ name, aliases, description, kind, asDocument }: CommandOp
     usage: '<nombre o enlace>',
     async run({ sock, from, msg, text }) {
       const query = text.trim()
-      if (!query) return react(sock, from, msg, '❌')
+      if (!query) {
+        await sock.sendMessage(from, { text: `Uso: .${name} <nombre o enlace>` }, { quoted: msg }).catch(() => {})
+        return react(sock, from, msg, '❌')
+      }
 
       await react(sock, from, msg, '🔎')
+      log.info(`[play] .${name}: "${query.slice(0, 60)}"`)
       try {
         const link = await resolveLink(query)
+        log.info(`[play] enlace: ${link}`)
         const info = await getInfo(link)
+        log.info(`[play] info: ${info.title}`)
 
         const cacheKey = `${kind}${asDocument ? 'doc' : ''}:${link}`
         if (await resendCached(sock, from, cacheKey, msg)) return react(sock, from, msg, '✅')
@@ -459,6 +474,7 @@ function makeCommand({ name, aliases, description, kind, asDocument }: CommandOp
       } catch (err) {
         log.error(`[play] ${name} falló:`, err instanceof Error ? err.stack || err.message : String(err))
         await react(sock, from, msg, '❌')
+        await sock.sendMessage(from, { text: `❌ No pude descargar: ${firstLine(err).slice(0, 400)}` }, { quoted: msg }).catch(() => {})
       }
     }
   }
