@@ -1,6 +1,7 @@
 // Descargas de YouTube: .mp4 / .video (video) · .mp4doc (video como documento) · .mp3 / .play (audio) · .mp3doc (audio como documento)
 //
-// Sin mensajes extra: el bot solo reacciona al mensaje del comando (🔎 → ⏳ → ✅ / ❌) y al terminar manda el archivo con su info.
+// Sin mensajes extra: el bot solo reacciona al mensaje del comando (🔎 → ⏳ → ✅ / ❌) y al terminar manda el archivo, sin texto.
+// Solo si falla manda un mensaje con el error.
 // Todo vive en este archivo. Orden de intentos para descargar:
 //   0) yt-dlp local (principal; Termux: pkg install yt-dlp ffmpeg). Opcional: YTDLP_BIN y YTDLP_COOKIES (archivo cookies.txt)
 //   1) Vreden (@vreden/youtube_scraper)
@@ -13,7 +14,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { formatTime, fmt } from '../../core/utils.js'
+import { fmt } from '../../core/utils.js'
 import { log, errMsg } from '../../core/logger.js'
 import type { Plugin, Sock, Msg } from '../../core/types.js'
 
@@ -76,12 +77,6 @@ function ffmpeg(args: string[]): Promise<void> {
 }
 
 const tmpFile = (ext: string) => path.join(os.tmpdir(), `play_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`)
-
-const longDuration = (seconds: number) => (seconds > 0 ? formatTime(seconds * 1000) : 'En vivo')
-const shortDate = (date: string) => {
-  const d = new Date(date)
-  return Number.isNaN(d.getTime()) ? date : d.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' })
-}
 
 // ═════════ YouTube: buscar y obtener información (youtubei.js) ═════════
 
@@ -361,32 +356,10 @@ async function download(link: string, kind: Kind): Promise<string> {
 
 // ═════════ Envío ═════════
 
-function infoText(info: VideoInfo): string {
-  const field = (emoji: string, label: string, value: string) => `${emoji} *${label}:*\n> ${value}`
-  return [
-    field('💭', 'Nombre', info.title),
-    field('⏳', 'Duración', longDuration(info.seconds)),
-    field('👁️', 'Vistas', info.views),
-    field('📚', 'Canal', info.channel),
-    ...(info.date ? [field('📆', 'Publicado', shortDate(info.date))] : []),
-    field('🔗', 'Link del video', info.link)
-  ].join('\n\n')
-}
-
-async function thumbnailOf(info: VideoInfo): Promise<Buffer | null> {
-  try {
-    const res = await fetch(info.thumbnail, { signal: AbortSignal.timeout(15_000) })
-    return res.ok ? Buffer.from(await res.arrayBuffer()) : null
-  } catch {
-    return null
-  }
-}
-
 interface SendArgs { sock: Sock; from: string; msg: Msg; link: string; info: VideoInfo; asDocument: boolean }
 
 async function sendVideo({ sock, from, msg, link, info, asDocument }: SendArgs) {
   const send = (content: Record<string, any>) => sock.sendMessage(from, content, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_MAX_MS })
-  const caption = infoText(info)
   const fileName = `${safeName(info.title, 'video')}.mp4`
 
   let file = await download(link, 'video')
@@ -409,12 +382,12 @@ async function sendVideo({ sock, from, msg, link, info, asDocument }: SendArgs) 
 
     if (!asDocument && sizeMB <= VIDEO_LIMIT_MB) {
       try {
-        return await send({ video: { url: file }, mimetype: 'video/mp4', caption })
+        return await send({ video: { url: file }, mimetype: 'video/mp4' })
       } catch (err) {
         log.warn(`[play] No subió como video (${firstLine(err)}); se prueba como documento`)
       }
     }
-    return await send({ document: { url: file }, mimetype: 'video/mp4', fileName, caption })
+    return await send({ document: { url: file }, mimetype: 'video/mp4', fileName })
   } finally {
     remove(file)
   }
@@ -450,36 +423,12 @@ async function sendAudio({ sock, from, msg, link, info, asDocument }: SendArgs) 
     remove(file)
   }
 
-  const thumbnail = await thumbnailOf(info)
   const sizeMB = audio.length / MB
   const fileName = `${safeName(info.title, 'audio')}.${ext}`
 
-  if (asDocument || sizeMB > VIDEO_LIMIT_MB) {
-    return send({ document: audio, mimetype, fileName, caption: infoText(info), ...(thumbnail ? { jpegThumbnail: thumbnail } : {}) })
-  }
-
-  // Un audio no admite pie de foto: la información va en la tarjeta que WhatsApp muestra sobre el audio.
-  const base = { audio, mimetype, ptt: false, fileName, seconds: Math.round(info.seconds) || undefined }
-  try {
-    return await send({
-      ...base,
-      contextInfo: {
-        externalAdReply: {
-          title: info.title,
-          body: `${info.channel} • ${longDuration(info.seconds)}\n🔗 ${info.link}`,
-          mediaType: 1,
-          mediaUrl: info.link, // WhatsApp confirma que es un link real con sourceUrl + mediaUrl: sin esto la vista previa no sale en todos los teléfonos
-          sourceUrl: info.link,
-          showAdAttribution: false,
-          renderLargerThumbnail: true,
-          ...(thumbnail ? { thumbnail } : {})
-        }
-      }
-    })
-  } catch (err) {
-    log.warn(`[play] No se pudo enviar con tarjeta (${firstLine(err)}); se envía el audio solo`)
-    return send(base)
-  }
+  // Solo el audio, sin texto ni tarjeta (si es muy pesado, como documento)
+  if (asDocument || sizeMB > VIDEO_LIMIT_MB) return send({ document: audio, mimetype, fileName })
+  return send({ audio, mimetype, ptt: false, fileName, seconds: Math.round(info.seconds) || undefined })
 }
 
 // ═════════ Caché en memoria: si alguien pide lo mismo otra vez, se reenvía sin volver a descargar ═════════
