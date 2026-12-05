@@ -11,7 +11,7 @@ import { unwrapMessage, getText, getButtonId, isOwner as ownerCheck, number, sle
 import { log, errMsg } from './logger.js'
 import type { Ctx, Msg, Sock } from './types.js'
 
-const DEBUG = process.env.DEBUG_MSG !== '0' // apágalo con: DEBUG_MSG=0 npm start
+const DEBUG = process.env.DEBUG_MSG === '1' // préndelo con: DEBUG_MSG=1 npm start
 
 // Un gancho que falla nunca debe tumbar el comando
 const safe = <T>(fn: () => T): T | undefined => {

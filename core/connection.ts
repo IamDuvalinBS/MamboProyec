@@ -14,7 +14,7 @@ import { getGroup, dropGroup } from './groups.js'
 import { status } from './server.js'
 import { registry } from './loader.js'
 
-const DEBUG = process.env.DEBUG_MSG !== '0' // apágalo con: DEBUG_MSG=0 npm start
+const DEBUG = process.env.DEBUG_MSG === '1' // préndelo con: DEBUG_MSG=1 npm start
 
 const silent = pino({ level: 'silent' })
 let aliasesLoaded = false

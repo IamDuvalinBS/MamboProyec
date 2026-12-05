@@ -23,7 +23,12 @@ export async function loadAliases() {
     if (pn) alias.set(String(doc._id), pn)
   }
   log.info(`Identidades cargadas: ${alias.size} alias LID → número`)
-  for (const [lid, pn] of alias) mergeAccounts(lid, pn).catch(() => {})
+  // Solo los LID que aún tienen cuenta, por lotes y de uno en uno (antes lanzaba ~60k a la vez y llenaba la RAM)
+  const lids = [...alias.keys()]
+  for (let i = 0; i < lids.length; i += 500) {
+    const rows = await col('accounts').find({ _id: { $in: lids.slice(i, i + 500) } as any }).project({ _id: 1 }).toArray()
+    for (const r of rows) await mergeAccounts(String(r._id), alias.get(String(r._id))!).catch(() => {})
+  }
 }
 
 function learn(lidRaw: string, pnRaw: unknown) {
