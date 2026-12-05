@@ -362,15 +362,15 @@ async function download(link: string, kind: Kind): Promise<string> {
 // ═════════ Envío ═════════
 
 function infoText(info: VideoInfo): string {
+  const field = (emoji: string, label: string, value: string) => `${emoji} *${label}:*\n> ${value}`
   return [
-    `📺 *${info.title}*`,
-    '',
-    `⏳ ${longDuration(info.seconds)}`,
-    `👁️ ${info.views}`,
-    `📚 ${info.channel}`,
-    ...(info.date ? [`📆 ${shortDate(info.date)}`] : []),
-    `🔗 ${info.link}`
-  ].join('\n')
+    field('💭', 'Nombre', info.title),
+    field('⏳', 'Duración', longDuration(info.seconds)),
+    field('👁️', 'Vistas', info.views),
+    field('📚', 'Canal', info.channel),
+    ...(info.date ? [field('📆', 'Publicado', shortDate(info.date))] : []),
+    field('🔗', 'Link del video', info.link)
+  ].join('\n\n')
 }
 
 async function thumbnailOf(info: VideoInfo): Promise<Buffer | null> {
@@ -466,8 +466,9 @@ async function sendAudio({ sock, from, msg, link, info, asDocument }: SendArgs) 
       contextInfo: {
         externalAdReply: {
           title: info.title,
-          body: `${info.channel} • ${longDuration(info.seconds)}`,
+          body: `${info.channel} • ${longDuration(info.seconds)}\n🔗 ${info.link}`,
           mediaType: 1,
+          mediaUrl: info.link, // WhatsApp confirma que es un link real con sourceUrl + mediaUrl: sin esto la vista previa no sale en todos los teléfonos
           sourceUrl: info.link,
           showAdAttribution: false,
           renderLargerThumbnail: true,
