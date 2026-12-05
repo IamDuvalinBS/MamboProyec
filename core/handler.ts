@@ -41,6 +41,14 @@ const prefixesOf = (list: string[]) => {
 
 const msgAgeSec = (msg: Msg) => (msg.messageTimestamp ? Date.now() / 1000 - Number(msg.messageTimestamp) : 0)
 
+// Aviso (máx. 1 por minuto) cuando se descarta un mensaje por antiguo: si pasa con mensajes nuevos, la hora del cel está mal
+let lastOldWarn = 0
+const warnOld = (msg: Msg) => {
+  if (Date.now() - lastOldWarn < 60_000) return
+  lastOldWarn = Date.now()
+  log.warn(`Mensaje ignorado por antiguo (${Math.round(msgAgeSec(msg))}s). Si pasa con mensajes nuevos, revisa la hora del cel`)
+}
+
 export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   if (!msg.message) { if (DEBUG) log.info(`[DEBUG] sin contenido (stub ${msg.messageStubType ?? '-'})`); return }
   msg.message = unwrapMessage(msg.message)
@@ -49,7 +57,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   if (!from || from === 'status@broadcast' || from.endsWith('@newsletter')) return
   if (msg.key.id && isRepeated(`${from}:${msg.key.id}`)) return
   // WhatsApp reenvía mensajes viejos al reconectar: no se ejecutan comandos de hace rato
-  if (msgAgeSec(msg) > config.maxMessageAgeSec) { if (DEBUG) log.info(`[DEBUG] descartado por antiguo: ${Math.round(msgAgeSec(msg))}s (revisa la hora del cel)`); return }
+  if (msgAgeSec(msg) > config.maxMessageAgeSec) { warnOld(msg); return }
 
   const fromMe = !!msg.key.fromMe
   const isGroup = from.endsWith('@g.us')
@@ -136,6 +144,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   }
 
   step('ejecutando comando')
+  log.info(`▶ .${cmd.name} de ${ctx.number}${isGroup ? ' (grupo)' : ''}`)
   const states = registry.hooks.map(p => safe(() => p.hooks?.beforeCommand?.(ctx)))
   try {
     await cmd.run?.(ctx)
