@@ -1,7 +1,8 @@
 // Descargas de YouTube: .mp4 / .video (video) · .mp4doc (video como documento) · .mp3 / .play (audio) · .mp3doc (audio como documento)
 //
 // Sin mensajes extra: el bot solo reacciona al mensaje del comando (🔎 → ⏳ → ✅ / ❌) y al terminar manda el archivo con su info.
-// Todo vive en este archivo y NO usa yt-dlp. Orden de intentos para descargar:
+// Todo vive en este archivo. Orden de intentos para descargar:
+//   0) yt-dlp local (principal; Termux: pkg install yt-dlp ffmpeg). Opcional: YTDLP_BIN y YTDLP_COOKIES (archivo cookies.txt)
 //   1) Vreden (@vreden/youtube_scraper)
 //   2) APIs externas (editables con YT_API_AUDIO / YT_API_VIDEO: plantillas con {url} separadas por coma)
 //   3) Motor local youtubei.js (respaldo final)
@@ -9,7 +10,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { formatTime, fmt } from '../../core/utils.js'
@@ -176,6 +177,71 @@ function linksFromResponse(node: unknown, out: string[] = [], depth = 0): string
   return out
 }
 
+// 0) yt-dlp local (principal)
+const YTDLP = process.env.YTDLP_BIN || 'yt-dlp'
+const YTDLP_COOKIES = process.env.YTDLP_COOKIES || ''
+let ffmpegOk: boolean | null = null
+const hasFfmpeg = () => (ffmpegOk ??= spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0)
+
+function runYtDlp(args: string[], timeoutMs: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(YTDLP, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    let err = ''
+    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`yt-dlp no terminó en ${Math.round(timeoutMs / 1000)}s`)) }, timeoutMs)
+    child.stdout.on('data', d => { out += d })
+    child.stderr.on('data', d => { err = (err + d).slice(-4000) })
+    child.on('error', e => {
+      clearTimeout(timer)
+      reject((e as NodeJS.ErrnoException).code === 'ENOENT' ? new Error('yt-dlp no está instalado (Termux: pkg install yt-dlp)') : e)
+    })
+    child.on('close', code => {
+      clearTimeout(timer)
+      if (code === 0) return resolve(out)
+      const lines = err.split('\n').map(l => l.trim()).filter(Boolean)
+      const line = [...lines].reverse().find(l => /error/i.test(l)) || lines.pop() || `código ${code}`
+      reject(new Error(`yt-dlp: ${line.replace(/^ERROR:\s*/i, '').slice(0, 300)}`))
+    })
+  })
+}
+
+async function viaYtDlp(link: string, kind: Kind, deadline: number): Promise<string> {
+  const base = tmpFile('x').replace(/\.x$/, '')
+  const ffmpegReady = hasFfmpeg()
+  const format = kind === 'audio'
+    ? 'ba[ext=m4a]/ba[acodec^=mp4a]/ba/b'
+    : ffmpegReady
+      ? 'bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/b[height<=720]/b'
+      : 'b[height<=720][ext=mp4]/b[height<=720]/b[ext=mp4]/b'
+  const common = [
+    '--no-playlist', '--no-warnings', '--no-progress', '--socket-timeout', '20', '--max-filesize', `${DOC_LIMIT_MB}M`,
+    '-f', format,
+    ...(kind === 'video' && ffmpegReady ? ['--merge-output-format', 'mp4'] : []),
+    ...(YTDLP_COOKIES ? ['--cookies', YTDLP_COOKIES] : []),
+    '-o', `${base}.%(ext)s`, '--print', 'after_move:filepath', '--no-simulate', link
+  ]
+  const timeout = Math.max(90_000, deadline - Date.now())
+  try {
+    let out: string
+    try {
+      out = await runYtDlp(['--js-runtimes', 'node', ...common], timeout) // yt-dlp reciente pide un motor JS (node) para YouTube
+    } catch (err) {
+      if (!/no such option|unrecognized arguments/i.test(errMsg(err))) throw err
+      out = await runYtDlp(common, timeout) // yt-dlp viejo: no conoce --js-runtimes
+    }
+    const file = out.trim().split('\n').pop()?.trim() || ''
+    if (!file || !fs.existsSync(file)) throw new Error('yt-dlp no entregó archivo')
+    if (fs.statSync(file).size < 10 * 1024) throw new Error('el archivo descargado está vacío o es inválido')
+    return file
+  } catch (err) {
+    try {
+      const dir = path.dirname(base)
+      for (const f of fs.readdirSync(dir)) if (f.startsWith(path.basename(base))) remove(path.join(dir, f))
+    } catch {}
+    throw err
+  }
+}
+
 // 1) Vreden
 async function viaVreden(link: string, kind: Kind, _deadline: number): Promise<string> {
   const { ytmp3, ytmp4 } = await import('@vreden/youtube_scraper')
@@ -270,9 +336,10 @@ async function viaLocalEngine(link: string, kind: Kind, deadline: number): Promi
 
 // Devuelve la ruta del archivo descargado (quien la reciba debe borrarla).
 async function download(link: string, kind: Kind): Promise<string> {
-  const deadline = Date.now() + 4 * 60_000 // tope total entre todos los servicios
+  const deadline = Date.now() + 5 * 60_000 // tope total entre todos los servicios
   const errores: string[] = []
   const providers: [string, (link: string, kind: Kind, deadline: number) => Promise<string>][] = [
+    ['yt-dlp', viaYtDlp],
     ['Vreden', viaVreden],
     ['APIs externas', viaApis],
     ['Motor local', viaLocalEngine]
