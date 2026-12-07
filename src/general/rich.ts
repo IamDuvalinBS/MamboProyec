@@ -103,7 +103,7 @@ export default {
   aliases: ['rich'],
   description: 'Prueba de rich markdown',
   owner: true,
-  usage: '[ai] [enlace de imagen] [video <enlace>] [directo] [uni] [grid] [debug]',
+  usage: '[ai] [enlace de imagen] [video <enlace>] [directo] [ct1] [uni] [grid] [debug]',
   async run({ sock, from, args, reply }) {
     // .richtest                  -> formato nativo (se ve en todos los WhatsApp)
     // .richtest ai [enlace]      -> burbuja IA por submessages (texto, tabla, código, imagen)
@@ -236,12 +236,12 @@ export default {
         })
         await reply(`🧬 submessages (${resumen.length})\n${resumen.join('\n')}\nunified: ${r.unifiedResponse?.data?.length ?? 0} bytes`)
       }
-      await reply('🔬 videoUrl: ' + (r.submessages?.[4]?.contentItemsMetadata?.itemsMetadata?.[0]?.reelItem?.videoUrl ?? 'VACÍO'))
 
       await sock.relayMessage(from, content, {})
+
     } catch (err) {
       await reply(`❌ Error: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
 } satisfies Plugin
-        
+                          
