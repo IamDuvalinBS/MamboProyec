@@ -77,5 +77,6 @@ export const CATEGORY_TITLES: Record<string, string> = {
   apuestas: 'Apuestas',
   negocios: 'Negocios',
   grupos: 'Grupos',
+  diversion: 'Diversión',
   owner: 'Owner'
 }
