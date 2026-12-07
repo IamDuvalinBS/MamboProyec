@@ -6,17 +6,16 @@ export default {
   description: 'Ver los creditos',
   async run({ reply, config, sock, from, msg }) {
     const nombre = config.botNameLong || config.botNameShort
-    const html = `<html><body style="font-family:sans-serif;text-align:center;background:#1b1b2f;color:#fff;padding:20px">
-<h1>✿ Créditos</h1>
-<h3>👑 Creador</h3><p>Tu nombre</p>
-<h3>🛠️ Programación</h3><p>Tu nombre</p>
-<hr>
-<p>Hecho con ❤️ en TypeScript + Baileys</p>
-</body></html>`
+    const html = `<html><body style="font-family:sans-serif;text-align:center">
+<h1>Créditos</h1><p>Creador: tu nombre</p></body></html>`
 
-await sock.sendHtml(from, html, [], msg, {})
     try {
-      await sock.sendHtml(from, html, [], msg, {})
+      await sock.sendHtml(from, html, [], msg, {
+        contextInfo: {
+          forwardingScore: 0,
+          isForwarded: false
+        }
+      })
     } catch {
       await reply(`✿ *CRÉDITOS — ${nombre}*\n_Versión ${config.version}_`)
     }
