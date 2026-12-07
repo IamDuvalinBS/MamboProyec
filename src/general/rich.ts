@@ -9,18 +9,19 @@ const TEXTO = [
   '- Economía',
   '- Casino',
   '- Descargas',
-  '',
-  '## Tabla',
-  '| Comando | Función |',
-  '| --- | --- |',
-  '| .ping | Latencia |',
-  '| .mambo | Prender/apagar |',
-  '',
-  '## Código',
-  '```javascript',
-  "console.log('Hola Mambo')",
-  '```'
 ].join('\n')
+
+const FILAS = [
+  ['Comando', 'Función'],
+  ['.ping', 'Latencia'],
+  ['.mambo', 'Prender/apagar']
+]
+const CODIGO = "console.log('Hola Mambo')"
+
+const seccion = (primitive: object) => ({
+  __typename: 'GenAIUnifiedResponseSection',
+  view_model: { __typename: 'GenAISingleLayoutViewModel', primitive }
+})
 
 const NATIVO = [
   '*🧪 PRUEBA DE FORMATO*',
@@ -53,13 +54,18 @@ export default {
     const unified = {
       __typename: 'GenAIUnifiedResponse',
       response_id: randomUUID(),
-      sections: [{
-        __typename: 'GenAIUnifiedResponseSection',
-        view_model: {
-          __typename: 'GenAISingleLayoutViewModel',
-          primitive: { __typename: 'GenAIMarkdownTextUXPrimitive', text: TEXTO, inline_entities: [] }
-        }
-      }]
+      sections: [
+        seccion({ __typename: 'GenAIMarkdownTextUXPrimitive', text: TEXTO, inline_entities: [] }),
+        seccion({
+          __typename: 'GenATableUXPrimitive',
+          rows: FILAS.map((cells, i) => ({ is_header: i === 0, cells }))
+        }),
+        seccion({
+          __typename: 'GenAICodeUXPrimitive',
+          language: 'javascript',
+          code_blocks: [{ content: CODIGO, type: 'DEFAULT' }]
+        })
+      ]
     }
 
     const content = {
@@ -79,7 +85,11 @@ export default {
               forwardedAiBotMessageInfo: { botJid: '867051314767696@bot' },
               forwardOrigin: 4
             },
-            submessages: [{ messageType: 2, messageText: TEXTO }],
+            submessages: [
+              { messageType: 2, messageText: TEXTO },
+              { messageType: 4, tableMetadata: { rows: FILAS.map((items, i) => ({ items, isHeading: i === 0 })) } },
+              { messageType: 5, codeMetadata: { codeLanguage: 'javascript', codeBlocks: [{ highlightType: 0, codeContent: CODIGO }] } }
+            ],
             unifiedResponse: { data: Buffer.from(JSON.stringify(unified)) }
           }
         }
