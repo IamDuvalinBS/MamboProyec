@@ -41,7 +41,7 @@ const NATIVO = [
 ].join('\n')
 
 // Baja la imagen y la sube a WhatsApp; devuelve la URL de sus servidores
-async function subirImagen(sock: any, enlace: string): Promise<{ url: string; mime: string }> {
+async function subirImagen(sock: any, enlace: string): Promise<{ url: string; mime: string; width: number; height: number }> {
   const res = await fetch(enlace)
   const mime = res.headers.get('content-type') ?? ''
   if (!res.ok || !mime.startsWith('image/')) throw new Error('El enlace no devolvió una imagen')
@@ -49,10 +49,10 @@ async function subirImagen(sock: any, enlace: string): Promise<{ url: string; mi
     { image: Buffer.from(await res.arrayBuffer()) },
     { upload: sock.waUploadToServer, jid: '@newsletter' }
   )
-  const { url, directPath } = media.imageMessage
+  const { url, directPath, width, height } = media.imageMessage
   const final = url || (directPath ? `https://mmg.whatsapp.net${directPath}` : '')
   if (!final) throw new Error('WhatsApp no devolvió URL de la imagen')
-  return { url: final, mime }
+  return { url: final, mime, width: width || 300, height: height || 300 }
 }
 
 export default {
@@ -68,7 +68,7 @@ export default {
 
     // .richtest ai https://.../foto.jpg  -> imagen dentro de la burbuja
     const enlace = args[1]?.startsWith('https://') ? args[1] : null
-    let imagen: { url: string; mime: string } | null = null
+    let imagen: { url: string; mime: string; width: number; height: number } | null = null
     if (enlace) {
       try {
         imagen = await subirImagen(sock, enlace)
@@ -93,7 +93,7 @@ export default {
         }),
         ...(imagen ? [seccion({
           __typename: 'GenAIImaginePrimitive',
-          media: { url: imagen.url, mime_type: imagen.mime },
+          media: { url: imagen.url, mime_type: imagen.mime, width: imagen.width, height: imagen.height },
           imagine_type: 'IMAGE',
           status: { status: 'READY' }
         })] : [])
