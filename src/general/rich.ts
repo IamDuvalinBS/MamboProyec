@@ -158,7 +158,7 @@ export default {
           subs.push({
             messageType: 9,
             contentItemsMetadata: {
-              contentType: 0,
+              contentType: flags.has('ct1') ? 1 : 0,
               itemsMetadata: [{
                 reelItem: {
                   title: 'Video de prueba',
