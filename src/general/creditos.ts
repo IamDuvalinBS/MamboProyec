@@ -7,7 +7,7 @@ export default {
     const start = Date.now()
     const sent = await sock.sendMessage(from, { text: '📡 *Detectando latencia del bot...*' }, { quoted: msg })
     const ms = Date.now() - start
-    await sock.sendMessage(from, { text: `✿ \`\`\`##\`\`\` *¡PONG!*\n> Latencia *${ms} ms*`, edit: sent.key })join('\n\n')
+    await sock.sendMessage(from, { text: `✿ \`\`\`##\`\`\` *¡PONG!*\n> Latencia *${ms} ms*`, edit: sent.key })join()
   }
   await reply(
       `✿ *CRÉDITOS — ${config.botNameLong}*\n` +
