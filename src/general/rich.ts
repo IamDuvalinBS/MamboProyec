@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { proto } from '../../core/baileys.js'
+import { proto, prepareWAMessageMedia } from '../../core/baileys.js'
 import type { Plugin } from '../../core/types.js'
 
 const TEXTO = [
@@ -40,6 +40,21 @@ const NATIVO = [
   '```'
 ].join('\n')
 
+// Baja la imagen y la sube a WhatsApp; devuelve la URL de sus servidores
+async function subirImagen(sock: any, enlace: string): Promise<{ url: string; mime: string }> {
+  const res = await fetch(enlace)
+  const mime = res.headers.get('content-type') ?? ''
+  if (!res.ok || !mime.startsWith('image/')) throw new Error('El enlace no devolvió una imagen')
+  const media: any = await prepareWAMessageMedia(
+    { image: Buffer.from(await res.arrayBuffer()) },
+    { upload: sock.waUploadToServer, jid: '@newsletter' }
+  )
+  const { url, directPath } = media.imageMessage
+  const final = url || (directPath ? `https://mmg.whatsapp.net${directPath}` : '')
+  if (!final) throw new Error('WhatsApp no devolvió URL de la imagen')
+  return { url: final, mime }
+}
+
 export default {
   name: 'richtest',
   aliases: ['rich'],
@@ -51,8 +66,16 @@ export default {
     // .richtest ai -> burbuja estilo IA (experimental)
     if (args[0]?.toLowerCase() !== 'ai') return reply(NATIVO)
 
-    // .richtest ai https://.../foto.jpg  -> agrega una imagen
-    const imagen = args[1]?.startsWith('https://') ? args[1] : null
+    // .richtest ai https://.../foto.jpg  -> imagen dentro de la burbuja
+    const enlace = args[1]?.startsWith('https://') ? args[1] : null
+    let imagen: { url: string; mime: string } | null = null
+    if (enlace) {
+      try {
+        imagen = await subirImagen(sock, enlace)
+      } catch (err) {
+        await reply(`⚠️ No pude subir la imagen: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
 
     const unified = {
       __typename: 'GenAIUnifiedResponse',
@@ -70,7 +93,7 @@ export default {
         }),
         ...(imagen ? [seccion({
           __typename: 'GenAIImaginePrimitive',
-          media: { url: imagen, mime_type: 'image/jpeg' },
+          media: { url: imagen.url, mime_type: imagen.mime },
           imagine_type: 'IMAGE',
           status: { status: 'READY' }
         })] : [])
@@ -98,7 +121,13 @@ export default {
               { messageType: 2, messageText: TEXTO },
               { messageType: 4, tableMetadata: { rows: FILAS.map((items, i) => ({ items, isHeading: i === 0 })) } },
               { messageType: 5, codeMetadata: { codeLanguage: 'javascript', codeBlocks: [{ highlightType: 0, codeContent: CODIGO }] } },
-              ...(imagen ? [{ messageType: 3, imageMetadata: { imageUrl: { imagePreviewUrl: imagen, imageHighResUrl: imagen, sourceUrl: imagen }, imageText: 'Prueba' } }] : [])
+              ...(imagen ? [{
+                messageType: 1,
+                gridImageMetadata: {
+                  gridImageUrl: { imagePreviewUrl: imagen.url },
+                  imageUrls: [{ imagePreviewUrl: imagen.url, imageHighResUrl: imagen.url, sourceUrl: imagen.url }]
+                }
+              }] : [])
             ],
             unifiedResponse: { data: Buffer.from(JSON.stringify(unified)) }
           }
@@ -118,4 +147,3 @@ export default {
     }
   }
 } satisfies Plugin
-                                                                          
