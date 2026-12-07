@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { proto, prepareWAMessageMedia } from '../../core/baileys.js'
+import { proto, prepareWAMessageMedia, downloadMediaMessage } from '../../core/baileys.js'
 import type { Plugin } from '../../core/types.js'
 
 // messageText usa el formato normal de WhatsApp (*negrita*, _cursiva_, `código`),
@@ -69,12 +69,8 @@ async function subirImagen(sock: any, enlace: string): Promise<Imagen> {
   return { url: final, mime, width: width || 300, height: height || 300 }
 }
 
-// Igual que la imagen, pero para video (el enlace debe ser un archivo de video directo, ej. .mp4)
-async function subirVideo(sock: any, enlace: string): Promise<string> {
-  const res = await fetch(enlace)
-  const mime = res.headers.get('content-type') ?? ''
-  if (!res.ok || !mime.startsWith('video/')) throw new Error('El enlace no devolvió un video directo (no sirven páginas tipo YouTube)')
-  const buffer = Buffer.from(await res.arrayBuffer())
+// Sube un buffer de video a WhatsApp y devuelve la URL de sus servidores
+async function subirBufferVideo(sock: any, buffer: Buffer): Promise<string> {
   if (buffer.length > 20 * 1024 * 1024) throw new Error('El video pesa más de 20 MB')
   const media: any = await prepareWAMessageMedia(
     { video: buffer },
@@ -84,6 +80,33 @@ async function subirVideo(sock: any, enlace: string): Promise<string> {
   const final = url || (directPath ? `https://mmg.whatsapp.net${directPath}` : '')
   if (!final) throw new Error('WhatsApp no devolvió URL del video')
   return final
+}
+
+// Video desde un enlace directo (.mp4)
+async function subirVideo(sock: any, enlace: string): Promise<string> {
+  const res = await fetch(enlace)
+  const mime = res.headers.get('content-type') ?? ''
+  if (!res.ok || !mime.startsWith('video/')) throw new Error('El enlace no devolvió un video directo (no sirven páginas tipo YouTube)')
+  return subirBufferVideo(sock, Buffer.from(await res.arrayBuffer()))
+}
+
+// Busca un video en el mensaje citado (o en el propio mensaje, si lo mandaste con caption).
+// Ajusta los nombres de abajo si tu framework expone el mensaje crudo con otro nombre.
+async function videoDelChat(ctx: any, from: string): Promise<{ buffer: Buffer; thumb: Buffer | null } | null> {
+  const raw = ctx.msg ?? ctx.m ?? ctx.message ?? ctx.rawMessage ?? null
+  const inner = raw?.message
+  if (!inner) return null
+  const ctxInfo = inner.extendedTextMessage?.contextInfo ?? inner.videoMessage?.contextInfo
+  const citado = ctxInfo?.quotedMessage
+  const origen = citado?.videoMessage ? citado : inner.videoMessage ? inner : null
+  if (!origen) return null
+  const fake = {
+    key: { remoteJid: from, id: ctxInfo?.stanzaId ?? raw.key?.id, participant: ctxInfo?.participant },
+    message: origen
+  }
+  const buffer = (await downloadMediaMessage(fake as any, 'buffer', {})) as Buffer
+  const thumb = origen.videoMessage?.jpegThumbnail ? Buffer.from(origen.videoMessage.jpegThumbnail) : null
+  return { buffer, thumb }
 }
 
 // Submensaje de imagen: inline (1 imagen) o grid (modo viejo)
@@ -103,8 +126,9 @@ export default {
   aliases: ['rich'],
   description: 'Prueba de rich markdown',
   owner: true,
-  usage: '[ai] [enlace de imagen] [video <enlace>] [directo] [ct1] [solo] [uni] [grid] [debug]',
-  async run({ sock, from, args, reply }) {
+  usage: '[ai] [enlace de imagen] [video [enlace]] [directo] [ct1] [solo] [uni] [grid] [debug]',
+  async run(ctx) {
+    const { sock, from, args, reply } = ctx
     // .richtest                  -> formato nativo (se ve en todos los WhatsApp)
     // .richtest ai [enlace]      -> burbuja IA por submessages (texto, tabla, código, imagen)
     //
@@ -119,6 +143,7 @@ export default {
     // .richtest ai <imagen> video <enlace-video>
     const iVid = args.findIndex(a => a.toLowerCase() === 'video')
     const enlaceVideo = iVid > 0 && args[iVid + 1]?.startsWith('https://') ? args[iVid + 1] : null
+    const usarCitado = iVid > 0 && !enlaceVideo // .richtest ai video  (respondiendo a un video)
     const enlace = args.slice(1).find(a => a.startsWith('https://') && a !== enlaceVideo) ?? null
     const directo = flags.has('directo')
     const conUnified = flags.has('uni')
@@ -147,31 +172,40 @@ export default {
     ]
     if (imagen) subs.push(submensajeImagen(imagen, grid))
 
-    // Video (experimental): tarjeta tipo reel; usa la imagen como miniatura
-    if (enlaceVideo) {
-      if (!imagen) {
-        await reply('⚠️ Para el video necesito también un enlace de imagen (miniatura). Ej: .richtest ai <imagen> video <video.mp4>')
-      } else {
-        try {
-          const urlVideo = directo ? enlaceVideo : await subirVideo(sock, enlaceVideo)
-          if (debug) await reply(`🎬 ${directo ? '(directo) ' : ''}${urlVideo}`)
-          subs.push({
-            messageType: 9,
-            contentItemsMetadata: {
-              contentType: flags.has('ct1') ? 1 : 0,
-              itemsMetadata: [{
-                reelItem: {
-                  title: 'Video de prueba',
-                  profileIconUrl: imagen.url,
-                  thumbnailUrl: imagen.url,
-                  videoUrl: urlVideo
-                }
-              }]
-            }
-          })
-        } catch (err) {
-          await reply(`⚠️ No pude preparar el video: ${err instanceof Error ? err.message : String(err)}`)
+    // Video (experimental): tarjeta tipo reel
+    if (enlaceVideo || usarCitado) {
+      try {
+        let urlVideo: string
+        let miniatura = imagen?.url ?? null
+        if (usarCitado) {
+          const v = await videoDelChat(ctx, from)
+          if (!v) throw new Error('No encontré un video: responde a un video con el comando (o manda el video con el comando de caption)')
+          urlVideo = await subirBufferVideo(sock, v.buffer)
+          if (!miniatura && v.thumb) {
+            const m: any = await prepareWAMessageMedia({ image: v.thumb }, { upload: sock.waUploadToServer, jid: '@newsletter' })
+            miniatura = m.imageMessage?.url || (m.imageMessage?.directPath ? `https://mmg.whatsapp.net${m.imageMessage.directPath}` : null)
+          }
+        } else {
+          urlVideo = directo ? enlaceVideo! : await subirVideo(sock, enlaceVideo!)
         }
+        if (!miniatura) throw new Error('Necesito una miniatura: pasa un enlace de imagen')
+        if (debug) await reply(`🎬 ${directo ? '(directo) ' : ''}${urlVideo}`)
+        subs.push({
+          messageType: 9,
+          contentItemsMetadata: {
+            contentType: flags.has('ct1') ? 1 : 0,
+            itemsMetadata: [{
+              reelItem: {
+                title: 'Video de prueba',
+                profileIconUrl: miniatura,
+                thumbnailUrl: miniatura,
+                videoUrl: urlVideo
+              }
+            }]
+          }
+        })
+      } catch (err) {
+        await reply(`⚠️ No pude preparar el video: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
 
@@ -251,4 +285,4 @@ export default {
     }
   }
 } satisfies Plugin
-  
+          
