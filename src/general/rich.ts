@@ -2,7 +2,25 @@ import { randomUUID } from 'node:crypto'
 import { proto } from '../../core/baileys.js'
 import type { Plugin } from '../../core/types.js'
 
-const TEXTO = '# 🧪 Prueba Rich Markdown\n**Negrita**, *cursiva* y `código`\n\n- Economía\n- Casino\n- Descargas'
+const TEXTO = [
+  '# 🧪 Prueba Rich Markdown',
+  '**Negrita**, _cursiva_ y `código`',
+  '',
+  '- Economía',
+  '- Casino',
+  '- Descargas',
+  '',
+  '## Tabla',
+  '| Comando | Función |',
+  '| --- | --- |',
+  '| .ping | Latencia |',
+  '| .mambo | Prender/apagar |',
+  '',
+  '## Código',
+  '```javascript',
+  "console.log('Hola Mambo')",
+  '```'
+].join('\n')
 
 const NATIVO = [
   '*🧪 PRUEBA DE FORMATO*',
@@ -75,7 +93,6 @@ export default {
         return reply('❌ Tu fork no incluye richResponseMessage en su proto.')
       }
       await sock.relayMessage(from, content, {})
-      await reply('✅ Rich enviado. Si no lo ves arriba, WhatsApp no lo mostró.')
     } catch (err) {
       await reply(`❌ Error: ${err instanceof Error ? err.message : String(err)}`)
     }
