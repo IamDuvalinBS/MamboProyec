@@ -1,0 +1,4 @@
+Copia encima de MamboProyec (solo archivos nuevos).
+Borra si los tenías: core/gacha-base.ts, src/gacha/ (carpeta) y src/waifu/.
+Miniaturas del harem (opcional): npm i @napi-rs/canvas
+Boton de coleccion: define HTML_BASE_URL (en Render usa RENDER_EXTERNAL_URL).
