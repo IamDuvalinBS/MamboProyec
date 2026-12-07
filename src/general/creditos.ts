@@ -1,25 +1,24 @@
 import type { Plugin } from '../../core/types.js'
-import { Button } from '@fer2809fl/baileys/lib/Modded/message_builder.js'
+import { AIRich } from '@fer2809fl/baileys/lib/Modded/message_builder.js'
 
 export default {
   name: 'credits',
   aliases: ['creditos'],
   description: 'Ver los creditos',
-  async run({ reply, config, sock, from, msg }) {
+  async run({ reply, config, sock, from, msg, args }) {
     const nombre = config.botNameLong || config.botNameShort
+    const nivel = Number(args?.[0] ?? 1)
 
     try {
-      const card = new Button(sock)
-        .setImage('https://tudominio.com/creditos.jpg') // opcional, URL o buffer
-        .setTitle('Créditos')
-        .setBody(`✿ ${nombre}\n\nCreador: tu nombre\nVersión: ${config.version}\nLibrería: Baileys`)
-        .setFooter(nombre)
-        .addReply('Menú', '.menu')
-        .addCopy('Copiar repo', 'https://github.com/tu-usuario/tu-bot')
-        .addUrl('GitHub', 'https://github.com/tu-usuario/tu-bot')
+      const rich = new AIRich(sock).addText(`# ✿ ${nombre}\n\n**Versión:** ${config.version}`)
 
-      await card.send(from, { quoted: msg })
-    } catch {
+      if (nivel >= 2) rich.addTable([['Área', 'Responsable'], ['Bot', 'tu nombre']])
+      if (nivel >= 3) rich.addSuggest(['.menu', '.ping'])
+
+      await rich.send(from, { forwarded: false, quoted: msg })
+      console.log(`credits: nivel ${nivel} enviado`)
+    } catch (e) {
+      console.error(`credits: falló en nivel ${nivel}`, e)
       await reply(`✿ *CRÉDITOS — ${nombre}*\n_Versión ${config.version}_`)
     }
   }
