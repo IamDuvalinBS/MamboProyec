@@ -4,12 +4,34 @@ import type { Plugin } from '../../core/types.js'
 
 const TEXTO = '# 🧪 Prueba Rich Markdown\n**Negrita**, *cursiva* y `código`\n\n- Economía\n- Casino\n- Descargas'
 
+const NATIVO = [
+  '*🧪 PRUEBA DE FORMATO*',
+  '',
+  '*Negrita*, _cursiva_, ~tachado~ y `código`',
+  '',
+  '- Economía',
+  '- Casino',
+  '- Descargas',
+  '',
+  '> Esto es una cita',
+  '',
+  '```',
+  '.ping   -> Latencia',
+  '.mambo  -> Prender/apagar',
+  '```'
+].join('\n')
+
 export default {
   name: 'richtest',
   aliases: ['rich'],
   description: 'Prueba de rich markdown',
   owner: true,
-  async run({ sock, from, reply }) {
+  usage: '[ai]',
+  async run({ sock, from, args, reply }) {
+    // .richtest    -> formato nativo (se ve en todos los WhatsApp)
+    // .richtest ai -> burbuja estilo IA (experimental)
+    if (args[0]?.toLowerCase() !== 'ai') return reply(NATIVO)
+
     const unified = {
       __typename: 'GenAIUnifiedResponse',
       response_id: randomUUID(),
@@ -32,6 +54,13 @@ export default {
         message: {
           richResponseMessage: {
             messageType: 1,
+            // Marca el mensaje como reenviado de un bot de IA
+            contextInfo: {
+              isForwarded: true,
+              forwardingScore: 1,
+              forwardedAiBotMessageInfo: { botJid: '867051314767696@bot' },
+              forwardOrigin: 4
+            },
             submessages: [{ messageType: 2, messageText: TEXTO }],
             unifiedResponse: { data: Buffer.from(JSON.stringify(unified)) }
           }
