@@ -236,7 +236,7 @@ export default {
         })
         await reply(`🧬 submessages (${resumen.length})\n${resumen.join('\n')}\nunified: ${r.unifiedResponse?.data?.length ?? 0} bytes`)
       }
-      await reply('🔬 ' + JSON.stringify(r.submessages?.[4]?.contentItemsMetadata ?? null).slice(0, 600))
+      await reply('🔬 videoUrl: ' + (r.submessages?.[4]?.contentItemsMetadata?.itemsMetadata?.[0]?.reelItem?.videoUrl ?? 'VACÍO'))
 
       await sock.relayMessage(from, content, {})
     } catch (err) {
