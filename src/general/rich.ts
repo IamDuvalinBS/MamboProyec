@@ -72,6 +72,8 @@ export default {
     if (enlace) {
       try {
         imagen = await subirImagen(sock, enlace)
+        // Diagnóstico temporal: ver qué dirección devuelve WhatsApp
+        await reply(`🔎 ${imagen.mime} ${imagen.width}x${imagen.height}\n${imagen.url}`)
       } catch (err) {
         await reply(`⚠️ No pude subir la imagen: ${err instanceof Error ? err.message : String(err)}`)
       }
