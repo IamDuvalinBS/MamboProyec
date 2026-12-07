@@ -134,7 +134,6 @@ export default {
         if (debug) await reply(`🔎 ${directo ? '(directo) ' : ''}${imagen.mime} ${imagen.width}x${imagen.height}\n${imagen.url}`)
       } catch (err) {
         // Sigue sin imagen
-        await reply('🔬 ' + JSON.stringify(r.submessages?.[4]?.contentItemsMetadata ?? null).slice(0, 600))
         await reply(`⚠️ No pude subir la imagen: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
@@ -237,6 +236,7 @@ export default {
         })
         await reply(`🧬 submessages (${resumen.length})\n${resumen.join('\n')}\nunified: ${r.unifiedResponse?.data?.length ?? 0} bytes`)
       }
+      await reply('🔬 ' + JSON.stringify(r.submessages?.[4]?.contentItemsMetadata ?? null).slice(0, 600))
 
       await sock.relayMessage(from, content, {})
     } catch (err) {
