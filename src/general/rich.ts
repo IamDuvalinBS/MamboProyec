@@ -90,16 +90,38 @@ async function subirVideo(sock: any, enlace: string): Promise<string> {
   return subirBufferVideo(sock, Buffer.from(await res.arrayBuffer()))
 }
 
+// Quita envoltorios típicos (efímero, ver una vez, documento con caption, editado)
+function desenvolver(m: any): any {
+  let x = m
+  for (let i = 0; i < 4 && x; i++) {
+    const w =
+      x.ephemeralMessage?.message ??
+      x.viewOnceMessage?.message ??
+      x.viewOnceMessageV2?.message ??
+      x.documentWithCaptionMessage?.message ??
+      x.editedMessage?.message
+    if (!w) break
+    x = w
+  }
+  return x
+}
+
 // Busca un video en el mensaje citado (o en el propio mensaje, si lo mandaste con caption).
-// Ajusta los nombres de abajo si tu framework expone el mensaje crudo con otro nombre.
-async function videoDelChat(ctx: any, from: string): Promise<{ buffer: Buffer; thumb: Buffer | null } | null> {
+// Si no lo encuentra, lanza un error que dice qué estructura vio (para ajustar).
+async function videoDelChat(ctx: any, from: string): Promise<{ buffer: Buffer; thumb: Buffer | null }> {
   const raw = ctx.msg ?? ctx.m ?? ctx.message ?? ctx.rawMessage ?? null
-  const inner = raw?.message
-  if (!inner) return null
-  const ctxInfo = inner.extendedTextMessage?.contextInfo ?? inner.videoMessage?.contextInfo
-  const citado = ctxInfo?.quotedMessage
+  const inner = desenvolver(raw?.message)
+  if (!inner) throw new Error(`No veo el mensaje crudo. Campos de ctx: ${Object.keys(ctx).join(', ')}`)
+
+  const ctxInfo = Object.values(inner).map((v: any) => v?.contextInfo).find(Boolean)
+  const citado = desenvolver(ctxInfo?.quotedMessage)
   const origen = citado?.videoMessage ? citado : inner.videoMessage ? inner : null
-  if (!origen) return null
+  if (!origen) {
+    throw new Error(
+      `No hay video. Mensaje: [${Object.keys(inner).join(', ')}] | Citado: [${Object.keys(citado ?? {}).join(', ') || 'nada'}]`
+    )
+  }
+
   const fake = {
     key: { remoteJid: from, id: ctxInfo?.stanzaId ?? raw.key?.id, participant: ctxInfo?.participant },
     message: origen
@@ -179,7 +201,6 @@ export default {
         let miniatura = imagen?.url ?? null
         if (usarCitado) {
           const v = await videoDelChat(ctx, from)
-          if (!v) throw new Error('No encontré un video: responde a un video con el comando (o manda el video con el comando de caption)')
           urlVideo = await subirBufferVideo(sock, v.buffer)
           if (!miniatura && v.thumb) {
             const m: any = await prepareWAMessageMedia({ image: v.thumb }, { upload: sock.waUploadToServer, jid: '@newsletter' })
@@ -287,4 +308,4 @@ export default {
     }
   }
 } satisfies Plugin
-                                       
+      
