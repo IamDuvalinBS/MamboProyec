@@ -103,7 +103,7 @@ export default {
   aliases: ['rich'],
   description: 'Prueba de rich markdown',
   owner: true,
-  usage: '[ai] [enlace de imagen] [video <enlace>] [directo] [ct1] [uni] [grid] [debug]',
+  usage: '[ai] [enlace de imagen] [video <enlace>] [directo] [ct1] [solo] [uni] [grid] [debug]',
   async run({ sock, from, args, reply }) {
     // .richtest                  -> formato nativo (se ve en todos los WhatsApp)
     // .richtest ai [enlace]      -> burbuja IA por submessages (texto, tabla, código, imagen)
@@ -175,6 +175,13 @@ export default {
       }
     }
 
+    // "solo": manda únicamente la tarjeta de video (sin texto, tabla, código ni imagen)
+    if (flags.has('solo')) {
+      const soloVideo = subs.filter(s => s.messageType === 9)
+      subs.length = 0
+      subs.push(...soloVideo)
+    }
+
     const rich: any = {
       messageType: 1,
       // Marca el mensaje como reenviado de un bot de IA
@@ -244,4 +251,4 @@ export default {
     }
   }
 } satisfies Plugin
-                          
+  
