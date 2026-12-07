@@ -1,4 +1,5 @@
 import type { Plugin } from '../../core/types.js'
+import { AIRich } from '@fer2809fl/baileys/lib/Modded/message_builder.js'
 
 export default {
   name: 'credits',
@@ -6,15 +7,20 @@ export default {
   description: 'Ver los creditos',
   async run({ reply, config, sock, from, msg }) {
     const nombre = config.botNameLong || config.botNameShort
-    const html = `<html><body style="font-family:sans-serif;text-align:center">
-<h1>Créditos</h1><p>Creador: tu nombre</p></body></html>`
 
     try {
-      await sock.sendHtml(from, html, [], msg, {
-  headerText: 'Créditos',
-  footer: 'Mambo',
-  fallbackText: '✿ Créditos — Mambo'
-})
+      const rich = new AIRich(sock)
+        .setTitle(`Créditos — ${nombre}`)
+        .addText(`# ✿ ${nombre}\n\n**Creador:** tu nombre\n**Versión:** ${config.version}\n**Librería:** Baileys`)
+        .addTable([
+          ['Área', 'Responsable'],
+          ['Bot', 'tu nombre'],
+          ['Soporte', 'tu nombre']
+        ])
+        .addSuggest(['.menu', '.ping', '.owner'])
+        .setFooter(`Versión ${config.version}`)
+
+      await rich.send(from, { forwarded: false, quoted: msg })
     } catch {
       await reply(`✿ *CRÉDITOS — ${nombre}*\n_Versión ${config.version}_`)
     }
