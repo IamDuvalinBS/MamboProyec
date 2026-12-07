@@ -2,13 +2,25 @@ import { randomUUID } from 'node:crypto'
 import { proto, prepareWAMessageMedia } from '../../core/baileys.js'
 import type { Plugin } from '../../core/types.js'
 
+// messageText usa el formato normal de WhatsApp (*negrita*, _cursiva_, `código`),
+// no Markdown: "#" y "**" no se renderizan.
 const TEXTO = [
+  '*🧪 Prueba Rich Markdown*',
+  '*Negrita*, _cursiva_ y `código`',
+  '',
+  '- Economía',
+  '- Casino',
+  '- Descargas'
+].join('\n')
+
+// Solo se usa con el flag "uni" (ahí sí es Markdown real)
+const TEXTO_MD = [
   '# 🧪 Prueba Rich Markdown',
   '**Negrita**, _cursiva_ y `código`',
   '',
   '- Economía',
   '- Casino',
-  '- Descargas',
+  '- Descargas'
 ].join('\n')
 
 const FILAS = [
@@ -57,7 +69,24 @@ async function subirImagen(sock: any, enlace: string): Promise<Imagen> {
   return { url: final, mime, width: width || 300, height: height || 300 }
 }
 
-// Submensaje de imagen: inline (1 imagen) o grid (varias, modo viejo)
+// Igual que la imagen, pero para video (el enlace debe ser un archivo de video directo, ej. .mp4)
+async function subirVideo(sock: any, enlace: string): Promise<string> {
+  const res = await fetch(enlace)
+  const mime = res.headers.get('content-type') ?? ''
+  if (!res.ok || !mime.startsWith('video/')) throw new Error('El enlace no devolvió un video directo (no sirven páginas tipo YouTube)')
+  const buffer = Buffer.from(await res.arrayBuffer())
+  if (buffer.length > 20 * 1024 * 1024) throw new Error('El video pesa más de 20 MB')
+  const media: any = await prepareWAMessageMedia(
+    { video: buffer },
+    { upload: sock.waUploadToServer, jid: '@newsletter' }
+  )
+  const { url, directPath } = media.videoMessage
+  const final = url || (directPath ? `https://mmg.whatsapp.net${directPath}` : '')
+  if (!final) throw new Error('WhatsApp no devolvió URL del video')
+  return final
+}
+
+// Submensaje de imagen: inline (1 imagen) o grid (modo viejo)
 function submensajeImagen(img: Imagen, grid: boolean) {
   const imageUrl = { imagePreviewUrl: img.url, imageHighResUrl: img.url, sourceUrl: img.url }
   if (grid) {
@@ -66,10 +95,7 @@ function submensajeImagen(img: Imagen, grid: boolean) {
       gridImageMetadata: { gridImageUrl: { imagePreviewUrl: img.url }, imageUrls: [imageUrl] }
     }
   }
-  return {
-    messageType: 3,
-    imageMetadata: { imageUrl, imageText: '', alignment: 0 }
-  }
+  return { messageType: 3, imageMetadata: { imageUrl, imageText: '', alignment: 0 } }
 }
 
 export default {
@@ -77,27 +103,27 @@ export default {
   aliases: ['rich'],
   description: 'Prueba de rich markdown',
   owner: true,
-  usage: '[ai] [enlace] [directo] [solo] [sub|uni] [grid]',
+  usage: '[ai] [enlace de imagen] [video <enlace>] [directo] [uni] [grid] [debug]',
   async run({ sock, from, args, reply }) {
-    // .richtest                       -> formato nativo (todos los WhatsApp)
-    // .richtest ai                    -> burbuja IA completa (texto, tabla, código)
-    // .richtest ai <https://img>      -> + imagen subida a WhatsApp
+    // .richtest                  -> formato nativo (se ve en todos los WhatsApp)
+    // .richtest ai [enlace]      -> burbuja IA por submessages (texto, tabla, código, imagen)
     //
-    // Flags opcionales (después del enlace):
+    // Flags opcionales:
     //   directo -> usa el enlace tal cual, sin subirlo a WhatsApp
-    //   solo    -> manda únicamente la imagen (sin texto/tabla/código)
-    //   sub     -> solo submessages (sin unifiedResponse)
-    //   uni     -> solo unifiedResponse (sin submessages)
-    //   grid    -> usa gridImageMetadata en vez de inline
+    //   uni     -> agrega también el unifiedResponse (experimental)
+    //   grid    -> imagen con gridImageMetadata en vez de inline
+    //   debug   -> muestra mensajes de diagnóstico
     if (args[0]?.toLowerCase() !== 'ai') return reply(NATIVO)
 
     const flags = new Set(args.slice(1).map(a => a.toLowerCase()))
-    const enlace = args.slice(1).find(a => a.startsWith('https://')) ?? null
+    // .richtest ai <imagen> video <enlace-video>
+    const iVid = args.findIndex(a => a.toLowerCase() === 'video')
+    const enlaceVideo = iVid > 0 && args[iVid + 1]?.startsWith('https://') ? args[iVid + 1] : null
+    const enlace = args.slice(1).find(a => a.startsWith('https://') && a !== enlaceVideo) ?? null
     const directo = flags.has('directo')
-    const solo = flags.has('solo')
-    const soloSub = flags.has('sub')
-    const soloUni = flags.has('uni')
+    const conUnified = flags.has('uni')
     const grid = flags.has('grid')
+    const debug = flags.has('debug')
 
     let imagen: Imagen | null = null
     if (enlace) {
@@ -105,52 +131,49 @@ export default {
         imagen = directo
           ? { url: enlace, mime: 'image/jpeg', width: 300, height: 300 }
           : await subirImagen(sock, enlace)
-        await reply(`🔎 ${directo ? '(directo) ' : ''}${imagen.mime} ${imagen.width}x${imagen.height}\n${imagen.url}`)
+        if (debug) await reply(`🔎 ${directo ? '(directo) ' : ''}${imagen.mime} ${imagen.width}x${imagen.height}\n${imagen.url}`)
       } catch (err) {
-        return reply(`⚠️ No pude preparar la imagen: ${err instanceof Error ? err.message : String(err)}`)
+        // Sigue sin imagen
+        await reply(`⚠️ No pude subir la imagen: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
 
-    if (solo && !imagen) return reply('⚠️ El flag "solo" necesita un enlace de imagen.')
-
     const responseId = randomUUID()
 
-    // --- unifiedResponse (JSON) ---
-    const secciones: object[] = []
-    if (!solo) {
-      secciones.push(
-        seccion({ __typename: 'GenAIMarkdownTextUXPrimitive', text: TEXTO, inline_entities: [] }),
-        seccion({
-          __typename: 'GenATableUXPrimitive',
-          rows: FILAS.map((cells, i) => ({ is_header: i === 0, cells }))
-        }),
-        seccion({
-          __typename: 'GenAICodeUXPrimitive',
-          language: 'javascript',
-          code_blocks: [{ content: CODIGO, type: 'DEFAULT' }]
-        })
-      )
-    }
-    if (imagen) {
-      secciones.push(seccion({
-        __typename: 'GenAIImaginePrimitive',
-        media: { url: imagen.url, mime_type: imagen.mime, width: imagen.width, height: imagen.height },
-        imagine_type: 'IMAGE',
-        status: { status: 'READY' }
-      }))
-    }
-    const unified = { __typename: 'GenAIUnifiedResponse', response_id: responseId, sections: secciones }
-
-    // --- submessages (proto) ---
-    const subs: any[] = []
-    if (!solo) {
-      subs.push(
-        { messageType: 2, messageText: TEXTO },
-        { messageType: 4, tableMetadata: { rows: FILAS.map((items, i) => ({ items, isHeading: i === 0 })) } },
-        { messageType: 5, codeMetadata: { codeLanguage: 'javascript', codeBlocks: [{ highlightType: 0, codeContent: CODIGO }] } }
-      )
-    }
+    const subs: any[] = [
+      { messageType: 2, messageText: TEXTO },
+      { messageType: 4, tableMetadata: { rows: FILAS.map((items, i) => ({ items, isHeading: i === 0 })) } },
+      { messageType: 5, codeMetadata: { codeLanguage: 'javascript', codeBlocks: [{ highlightType: 0, codeContent: CODIGO }] } }
+    ]
     if (imagen) subs.push(submensajeImagen(imagen, grid))
+
+    // Video (experimental): tarjeta tipo reel; usa la imagen como miniatura
+    if (enlaceVideo) {
+      if (!imagen) {
+        await reply('⚠️ Para el video necesito también un enlace de imagen (miniatura). Ej: .richtest ai <imagen> video <video.mp4>')
+      } else {
+        try {
+          const urlVideo = directo ? enlaceVideo : await subirVideo(sock, enlaceVideo)
+          if (debug) await reply(`🎬 ${directo ? '(directo) ' : ''}${urlVideo}`)
+          subs.push({
+            messageType: 9,
+            contentItemsMetadata: {
+              contentType: 0,
+              itemsMetadata: [{
+                reelItem: {
+                  title: 'Video de prueba',
+                  profileIconUrl: imagen.url,
+                  thumbnailUrl: imagen.url,
+                  videoUrl: urlVideo
+                }
+              }]
+            }
+          })
+        } catch (err) {
+          await reply(`⚠️ No pude preparar el video: ${err instanceof Error ? err.message : String(err)}`)
+        }
+      }
+    }
 
     const rich: any = {
       messageType: 1,
@@ -160,10 +183,35 @@ export default {
         forwardingScore: 1,
         forwardedAiBotMessageInfo: { botJid: '867051314767696@bot' },
         forwardOrigin: 4
-      }
+      },
+      submessages: subs
     }
-    if (!soloUni) rich.submessages = subs
-    if (!soloSub) rich.unifiedResponse = { data: Buffer.from(JSON.stringify(unified)) }
+
+    if (conUnified) {
+      const unified = {
+        __typename: 'GenAIUnifiedResponse',
+        response_id: responseId,
+        sections: [
+          seccion({ __typename: 'GenAIMarkdownTextUXPrimitive', text: TEXTO_MD, inline_entities: [] }),
+          seccion({
+            __typename: 'GenATableUXPrimitive',
+            rows: FILAS.map((cells, i) => ({ is_header: i === 0, cells }))
+          }),
+          seccion({
+            __typename: 'GenAICodeUXPrimitive',
+            language: 'javascript',
+            code_blocks: [{ content: CODIGO, type: 'DEFAULT' }]
+          }),
+          ...(imagen ? [seccion({
+            __typename: 'GenAIImaginePrimitive',
+            media: { url: imagen.url, mime_type: imagen.mime, width: imagen.width, height: imagen.height },
+            imagine_type: 'IMAGE',
+            status: { status: 'READY' }
+          })] : [])
+        ]
+      }
+      rich.unifiedResponse = { data: Buffer.from(JSON.stringify(unified)) }
+    }
 
     const content = {
       messageContextInfo: {
@@ -180,13 +228,14 @@ export default {
       const r = check.botForwardedMessage?.message?.richResponseMessage
       if (!r) return reply('❌ Tu fork no incluye richResponseMessage en su proto.')
 
-      // Diagnóstico: qué campos sobrevivieron al encode/decode
-      const resumen = (r.submessages ?? []).map((s: any, i: number) => {
-        const campos = ['messageText', 'tableMetadata', 'codeMetadata', 'imageMetadata', 'gridImageMetadata']
-          .filter(k => s[k] != null && (typeof s[k] !== 'string' || s[k] !== ''))
-        return `${i}: type=${s.messageType} [${campos.join(', ') || 'VACÍO'}]`
-      })
-      await reply(`🧬 submessages (${resumen.length})\n${resumen.join('\n') || '(ninguno)'}\nunified: ${r.unifiedResponse?.data?.length ?? 0} bytes`)
+      if (debug) {
+        const resumen = (r.submessages ?? []).map((s: any, i: number) => {
+          const campos = ['messageText', 'tableMetadata', 'codeMetadata', 'imageMetadata', 'gridImageMetadata', 'contentItemsMetadata']
+            .filter(k => s[k] != null && s[k] !== '')
+          return `${i}: type=${s.messageType} [${campos.join(', ') || 'VACÍO'}]`
+        })
+        await reply(`🧬 submessages (${resumen.length})\n${resumen.join('\n')}\nunified: ${r.unifiedResponse?.data?.length ?? 0} bytes`)
+      }
 
       await sock.relayMessage(from, content, {})
     } catch (err) {
@@ -194,4 +243,4 @@ export default {
     }
   }
 } satisfies Plugin
-                                                                                      
+        
