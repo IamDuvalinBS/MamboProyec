@@ -54,7 +54,7 @@ interface VideoInfo {
 const remove = (file?: string | null) => { try { if (file && fs.existsSync(file)) fs.unlinkSync(file) } catch {} }
 const firstLine = (e: unknown) => errMsg(e).split('\n')[0]
 const videoId = (link: string) => link.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([a-zA-Z0-9_-]{11})/)?.[1] || null
-const safeName = (text: string, fallback: string) => (String(text || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || fallback)
+export const safeName = (text: string, fallback: string) => (String(text || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || fallback)
 
 function withTimeout<T>(promise: Promise<T>, ms: number, name = 'el servicio'): Promise<T> {
   let timer: ReturnType<typeof setTimeout>
@@ -64,7 +64,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, name = 'el servicio'): 
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer))
 }
 
-async function react(sock: Sock, from: string, msg: Msg, emoji: string) {
+export async function react(sock: Sock, from: string, msg: Msg, emoji: string) {
   try { await sock.sendMessage(from, { react: { text: emoji, key: msg.key } }) } catch {}
 }
 
@@ -90,7 +90,7 @@ function getClient(): Promise<any> {
 }
 
 // Enlace de YouTube a partir de un enlace o de una búsqueda por nombre
-async function resolveLink(query: string): Promise<string> {
+export async function resolveLink(query: string): Promise<string> {
   const id = videoId(query)
   if (id) return `https://www.youtube.com/watch?v=${id}`
   const yt = await getClient()
@@ -330,7 +330,7 @@ async function viaLocalEngine(link: string, kind: Kind, deadline: number): Promi
 }
 
 // Devuelve la ruta del archivo descargado (quien la reciba debe borrarla).
-async function download(link: string, kind: Kind): Promise<string> {
+export async function download(link: string, kind: Kind): Promise<string> {
   const deadline = Date.now() + 5 * 60_000 // tope total entre todos los servicios
   const errores: string[] = []
   const providers: [string, (link: string, kind: Kind, deadline: number) => Promise<string>][] = [
@@ -393,12 +393,9 @@ async function sendVideo({ sock, from, msg, link, info, asDocument }: SendArgs) 
   }
 }
 
-async function sendAudio({ sock, from, msg, link, info, asDocument }: SendArgs) {
-  const send = (content: Record<string, any>) => sock.sendMessage(from, content, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_MAX_MS })
-  const file = await download(link, 'audio')
-  log.info('[play] enviando audio a WhatsApp...')
-
-  // WhatsApp reproduce mp3 en cualquier teléfono: se convierte si hay ffmpeg (si no, se manda tal cual).
+// Convierte el archivo a mp3 (si hay ffmpeg) para que WhatsApp lo reproduzca en cualquier teléfono.
+// Borra el archivo de entrada al terminar.
+export async function toWhatsAppAudio(file: string, meta: { title?: string; channel?: string } = {}): Promise<{ audio: Buffer; mimetype: string; ext: string }> {
   let audio: Buffer
   let mimetype = 'audio/mpeg'
   let ext = 'mp3'
@@ -408,7 +405,7 @@ async function sendAudio({ sock, from, msg, link, info, asDocument }: SendArgs) 
     } else {
       const converted = tmpFile('mp3')
       try {
-        await ffmpeg(['-i', file, '-vn', '-c:a', 'libmp3lame', '-b:a', '128k', '-metadata', `title=${info.title}`, '-metadata', `artist=${info.channel}`, converted])
+        await ffmpeg(['-i', file, '-vn', '-c:a', 'libmp3lame', '-b:a', '128k', '-metadata', `title=${meta.title || ''}`, '-metadata', `artist=${meta.channel || ''}`, converted])
         audio = fs.readFileSync(converted)
       } catch (err) {
         log.warn(`[play] No se pudo convertir el audio (${firstLine(err)}); se envía tal cual`)
@@ -422,6 +419,15 @@ async function sendAudio({ sock, from, msg, link, info, asDocument }: SendArgs) 
   } finally {
     remove(file)
   }
+  return { audio, mimetype, ext }
+}
+
+async function sendAudio({ sock, from, msg, link, info, asDocument }: SendArgs) {
+  const send = (content: Record<string, any>) => sock.sendMessage(from, content, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_MAX_MS })
+  const file = await download(link, 'audio')
+  log.info('[play] enviando audio a WhatsApp...')
+
+  const { audio, mimetype, ext } = await toWhatsAppAudio(file, { title: info.title, channel: info.channel })
 
   const sizeMB = audio.length / MB
   const fileName = `${safeName(info.title, 'audio')}.${ext}`
