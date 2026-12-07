@@ -1,5 +1,5 @@
 import type { Plugin } from '../../core/types.js'
-import { AIRich } from '@fer2809fl/baileys/lib/Modded/message_builder.js'
+import { Button } from '@fer2809fl/baileys/lib/Modded/message_builder.js'
 
 export default {
   name: 'credits',
@@ -9,18 +9,16 @@ export default {
     const nombre = config.botNameLong || config.botNameShort
 
     try {
-      const rich = new AIRich(sock)
-        .setTitle(`Créditos — ${nombre}`)
-        .addText(`# ✿ ${nombre}\n\n**Creador:** tu nombre\n**Versión:** ${config.version}\n**Librería:** Baileys`)
-        .addTable([
-          ['Área', 'Responsable'],
-          ['Bot', 'tu nombre'],
-          ['Soporte', 'tu nombre']
-        ])
-        .addSuggest(['.menu', '.ping', '.owner'])
-        .setFooter(`Versión ${config.version}`)
+      const card = new Button(sock)
+        .setImage('https://tudominio.com/creditos.jpg') // opcional, URL o buffer
+        .setTitle('Créditos')
+        .setBody(`✿ ${nombre}\n\nCreador: tu nombre\nVersión: ${config.version}\nLibrería: Baileys`)
+        .setFooter(nombre)
+        .addReply('Menú', '.menu')
+        .addCopy('Copiar repo', 'https://github.com/tu-usuario/tu-bot')
+        .addUrl('GitHub', 'https://github.com/tu-usuario/tu-bot')
 
-      await rich.send(from, { forwarded: false, quoted: msg })
+      await card.send(from, { quoted: msg })
     } catch {
       await reply(`✿ *CRÉDITOS — ${nombre}*\n_Versión ${config.version}_`)
     }
