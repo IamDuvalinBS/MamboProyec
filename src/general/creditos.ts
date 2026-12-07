@@ -3,12 +3,10 @@ export default {
   name: 'credits',
   aliases: ['creditos'],
   description: 'Ver los creditos',
-  async run({ reply }) {
+  async run({ reply, config }) {
   await reply(
-      `✿ *CRÉDITOS — ${config.botNameLong}*\n` +
+      `✿ *CRÉDITOS — ${config.botNameLog}*\n` +
       `_Versión ${config.version}_\n\n` +
-      `${lineas}\n\n` +
-      `${links}\n\n` +
       `Hecho con ❤️ en TypeScript + Baileys`
     )
   }
