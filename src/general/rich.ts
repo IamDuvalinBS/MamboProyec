@@ -45,11 +45,14 @@ export default {
   aliases: ['rich'],
   description: 'Prueba de rich markdown',
   owner: true,
-  usage: '[ai]',
+  usage: '[ai] [enlace de imagen]',
   async run({ sock, from, args, reply }) {
     // .richtest    -> formato nativo (se ve en todos los WhatsApp)
     // .richtest ai -> burbuja estilo IA (experimental)
     if (args[0]?.toLowerCase() !== 'ai') return reply(NATIVO)
+
+    // .richtest ai https://.../foto.jpg  -> agrega una imagen
+    const imagen = args[1]?.startsWith('https://') ? args[1] : null
 
     const unified = {
       __typename: 'GenAIUnifiedResponse',
@@ -64,7 +67,13 @@ export default {
           __typename: 'GenAICodeUXPrimitive',
           language: 'javascript',
           code_blocks: [{ content: CODIGO, type: 'DEFAULT' }]
-        })
+        }),
+        ...(imagen ? [seccion({
+          __typename: 'GenAIImaginePrimitive',
+          media: { url: imagen, mime_type: 'image/jpeg' },
+          imagine_type: 'IMAGE',
+          status: { status: 'READY' }
+        })] : [])
       ]
     }
 
@@ -88,7 +97,8 @@ export default {
             submessages: [
               { messageType: 2, messageText: TEXTO },
               { messageType: 4, tableMetadata: { rows: FILAS.map((items, i) => ({ items, isHeading: i === 0 })) } },
-              { messageType: 5, codeMetadata: { codeLanguage: 'javascript', codeBlocks: [{ highlightType: 0, codeContent: CODIGO }] } }
+              { messageType: 5, codeMetadata: { codeLanguage: 'javascript', codeBlocks: [{ highlightType: 0, codeContent: CODIGO }] } },
+              ...(imagen ? [{ messageType: 3, imageMetadata: { imageUrl: { imagePreviewUrl: imagen, imageHighResUrl: imagen, sourceUrl: imagen }, imageText: 'Prueba' } }] : [])
             ],
             unifiedResponse: { data: Buffer.from(JSON.stringify(unified)) }
           }
@@ -108,3 +118,4 @@ export default {
     }
   }
 } satisfies Plugin
+                                                                          
