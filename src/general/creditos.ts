@@ -10,12 +10,15 @@ export default {
 <h1>Créditos</h1><p>Creador: tu nombre</p></body></html>`
 
     try {
-      await sock.sendHtml(from, html, [], msg, {
-        contextInfo: {
-          forwardingScore: 0,
-          isForwarded: false
-        }
-      })
+      await sock.sendMessage(
+        from,
+        {
+          document: Buffer.from(html),
+          fileName: 'creditos.html',
+          mimetype: 'application/octet-stream'
+        },
+        { quoted: msg }
+      )
     } catch {
       await reply(`✿ *CRÉDITOS — ${nombre}*\n_Versión ${config.version}_`)
     }
