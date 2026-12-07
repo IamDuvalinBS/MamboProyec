@@ -1,7 +1,7 @@
 // Comandos del gacha de waifus. Toda la lógica vive en core/GachaBase.ts
-import { getTarget } from '../core/utils.js'
-import { gachaListo, mostrarColeccion, hacerRoll, ejecutarClaim, personajeAleatorio, COOLDOWN_TIRADA_MS, mostrarTienda, comprarRegalo, darRegalo } from '../core/GachaBase.js'
-import type { Plugin } from '../core/types.js'
+import { getTarget } from '../../core/utils.js'
+import { gachaListo, mostrarColeccion, hacerRoll, ejecutarClaim, personajeAleatorio, COOLDOWN_TIRADA_MS, mostrarTienda, comprarRegalo, darRegalo } from '../../core/GachaBase.js'
+import type { Plugin } from '../../core/types.js'
 
 // category fija: el cargador usaría el nombre de la carpeta ("src")
 const category = 'waifu'
