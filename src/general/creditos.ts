@@ -11,4 +11,5 @@ export default {
       `${links}\n\n` +
       `Hecho con ❤️ en TypeScript + Baileys`
     )
+  }
 } satisfies Plugin
