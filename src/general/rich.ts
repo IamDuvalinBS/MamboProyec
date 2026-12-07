@@ -216,6 +216,8 @@ export default {
       subs.push(...soloVideo)
     }
 
+    if (subs.length === 0) return reply('⚠️ No hay nada que enviar (el video o la imagen fallaron).')
+
     const rich: any = {
       messageType: 1,
       // Marca el mensaje como reenviado de un bot de IA
@@ -285,3 +287,4 @@ export default {
     }
   }
 } satisfies Plugin
+                                       
