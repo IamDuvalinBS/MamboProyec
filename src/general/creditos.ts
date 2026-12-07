@@ -1,5 +1,4 @@
 import type { Plugin } from '../../core/types.js'
-import { publicarHtml } from '../../core/GachaBase.js'
 
 export default {
   name: 'credits',
@@ -8,19 +7,12 @@ export default {
   async run({ reply, config, sock, from, msg }) {
     const nombre = config.botNameLong || config.botNameShort
     const html = `<html><body style="font-family:sans-serif;text-align:center">
-<h1>Créditos</h1><p>Creador: ByDuvalincitoMC</p></body></html>`
-    const url = publicarHtml(html)
+<h1>Créditos</h1><p>Creador: tu nombre</p></body></html>`
 
-    if (!url) {
-      return reply(
-        `✿ *CRÉDITOS — ${nombre}*\n` +
-        `_Versión ${config.version}_\n\n` +
-        `Hecho con ❤️ en TypeScript + Baileys`
-      )
+    try {
+      await sock.sendHtml(from, html, [], msg, {})
+    } catch {
+      await reply(`✿ *CRÉDITOS — ${nombre}*\n_Versión ${config.version}_`)
     }
-
-    await sock.sendMixedButtons(from, 'Toca el botón para ver los créditos', [
-      { name: 'cta_url', params: { display_text: 'Abrir los créditos del bot 🦈', url, merchant_url: url } }
-    ], { footer: 'Mambo', quoted: msg })
   }
 } satisfies Plugin
