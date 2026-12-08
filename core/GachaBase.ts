@@ -2371,10 +2371,9 @@ async function mostrarColeccion({ sock, from, msg, categoria, sender, dueno: obj
 
 // ═══════════ Exportaciones (las usan los comandos de src/gacha.ts) ═══════════
 export { gachaListo, mostrarColeccion, hacerRoll, ejecutarClaim, personajeAleatorio, COOLDOWN_TIRADA_MS, mostrarTienda, comprarRegalo, darRegalo }
- export { gachaListo, mostrarColeccion, hacerRoll, ejecutarClaim, personajeAleatorio, COOLDOWN_TIRADA_MS, mostrarTienda, comprarRegalo, darRegalo }
-+// Internos que usa core/GachaExtra.ts
-+export {
-+  CAT, COL, encabezado, arroba, personajes, propiedad, duenos, cooldowns, NIVEL_INICIAL,
-+  filasPersonajes, filasDe, propietarios, leTiene, contarColeccion, personajePorId, agregarPropiedad,
-+  olvidarNivel, marcar, reclamar, ticketsDe, itemTicket, sumarItem, enviarPersonaje, prepararImagen
-+}
+// Internos que usa core/GachaExtra.ts
+export {
+  CAT, COL, encabezado, arroba, personajes, propiedad, duenos, cooldowns, NIVEL_INICIAL,
+  filasPersonajes, filasDe, propietarios, leTiene, contarColeccion, personajePorId, agregarPropiedad,
+  olvidarNivel, marcar, reclamar, ticketsDe, itemTicket, sumarItem, enviarPersonaje, prepararImagen
+}
