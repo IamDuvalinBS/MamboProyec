@@ -47,6 +47,10 @@ const NATIVO = [
   '```'
 ].join('\n')
 
+// Miniatura por defecto de la tarjeta de video (enlace https de una imagen; el bot la sube a WhatsApp).
+// Déjalo vacío ('') para usar la miniatura del propio video. Si el enlace caduca, cámbialo.
+const MINIATURA_DEFECTO = 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT4qEXxeroV_ZHxcZ8nale6cVHQL1NiRHmsfVRkFCHw5AQg3KjP9Ym1RWkO&s=10'
+
 type Imagen = { url: string; mime: string; width: number; height: number }
 
 const seccion = (primitive: object) => ({
@@ -118,7 +122,7 @@ async function videoDelChat(ctx: any, from: string): Promise<{ buffer: Buffer; t
   const origen = citado?.videoMessage ? citado : inner.videoMessage ? inner : null
   if (!origen) {
     throw new Error(
-      `No hay video. Mensaje: [${Object.keys(inner).join(', ')}] | Citado: [${Object.keys(citado ?? {}).join(', ') || 'nada'}]`
+      `No hay video. Mensaje: [${Object.keys(inner).join(', ')}] | contextInfo: [${Object.keys(ctxInfo ?? {}).join(', ') || 'nada'}] | Citado: [${Object.keys(citado ?? {}).join(', ') || 'nada'}]`
     )
   }
 
@@ -202,6 +206,13 @@ export default {
         if (usarCitado) {
           const v = await videoDelChat(ctx, from)
           urlVideo = await subirBufferVideo(sock, v.buffer)
+          if (!miniatura && MINIATURA_DEFECTO) {
+            try {
+              miniatura = (await subirImagen(sock, MINIATURA_DEFECTO)).url
+            } catch (err) {
+              if (debug) await reply(`⚠️ Miniatura por defecto falló: ${err instanceof Error ? err.message : String(err)}`)
+            }
+          }
           if (!miniatura && v.thumb) {
             const m: any = await prepareWAMessageMedia({ image: v.thumb }, { upload: sock.waUploadToServer, jid: '@newsletter' })
             miniatura = m.imageMessage?.url || (m.imageMessage?.directPath ? `https://mmg.whatsapp.net${m.imageMessage.directPath}` : null)
@@ -308,4 +319,4 @@ export default {
     }
   }
 } satisfies Plugin
-      
+        
