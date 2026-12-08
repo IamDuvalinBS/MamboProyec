@@ -110,7 +110,7 @@ const setting = (name: string, aliases: string[], emoji: string, title: string, 
 })
 
 const namegp: Plugin = {
-  name: 'namegp', aliases: ['setname'], description: 'Cambiar el nombre del grupo', usage: '<nuevo nombre>', ...base,
+  name: 'namegp', aliases: ['setnamegp'], description: 'Cambiar el nombre del grupo', usage: '<nuevo nombre>', ...base,
   async run(ctx) {
     const name = rest(ctx)
     if (!name || name.length > 100) return say(ctx, '✏️', 'NOMBRE', 'Indica el nuevo nombre (máximo 100 caracteres).')
