@@ -6,22 +6,18 @@ import { col, saveAccount } from '../../core/database.js'
 import { getGroup } from '../../core/groups.js'
 import { getProfile } from '../../core/profile.js'
 import { card } from '../../core/style.js'
-import { getContext, getTarget, tag, number } from '../../core/utils.js'
-import { hitosDe, ecoDe } from '../economia/logros.js'
-import { topXp } from '../economia/tops.js'
+import { getContext, getTarget, tag } from '../../core/utils.js'
 import type { Ctx, Plugin, Sock } from '../../core/types.js'
 
-// ═════════ Perfil ═════════
-// .perfil, .setname, .setbio, .setbirthday, .setpasatiempo, .setgame, .setmusica, .setgenero, .setpfp,
+// ═════════ Ajustes del perfil ═════════
+// .setname, .setbio, .setbirthday, .setpasatiempo, .setgame, .setmusica, .setgenero, .setpfp,
 // .marry (con AceptarMarry / RechazarMarry) y .divorciar. Todo vive en account.profile (igual que en MaxiProyec).
+// Este archivo es el "dueño" del código compartido (género, cumpleaños, cónyuge, foto): perfil.ts lo importa.
 // Cada comando sigue siendo independiente: se exporta un arreglo y el loader los registra por separado.
 
 // ───────────── Código compartido ─────────────
 
-const FIRMA = 'Estilo de Bardera ✿'
-const NOMBRE_BOT = '𝑀𝑎𝑚𝑏𝑜 - 𝑃𝑟𝑜𝑦𝑒𝑐'
 const PERFILES_DIR = path.join(ROOT, 'perfiles')
-const FOTO_DEFECTO = path.join(ROOT, 'assets', 'botpic.jpg')
 
 // Géneros: la clave es lo que se guarda en profile.gender (mismo formato que MaxiProyec)
 const GENEROS: Record<string, { nombre: string; terminacion: string }> = {
@@ -42,15 +38,15 @@ async function generoDe(jid: string) {
   const g = (await getProfile(jid)).gender
   return GENEROS[g] ? g : ''
 }
-const nombreGenero = async (jid: string) => GENEROS[await generoDe(jid)]?.nombre || ''
+export const nombreGenero = async (jid: string) => GENEROS[await generoDe(jid)]?.nombre || ''
 
 /** "o" / "a" según el género guardado. Sin género devuelve `sinGenero` ("x" en el perfil, "o" en el resto). */
-async function terminacionDe(jid: string, sinGenero = 'o') {
+export async function terminacionDe(jid: string, sinGenero = 'o') {
   return GENEROS[await generoDe(jid)]?.terminacion || sinGenero
 }
 
 /** Plural de una pareja: "as" si ambas son femeninas, "os" si hay algún masculino, y `sinGenero` + "s" si falta algún género. */
-async function terminacionPareja(a: string, b: string, sinGenero = 'o') {
+export async function terminacionPareja(a: string, b: string, sinGenero = 'o') {
   const ta = await terminacionDe(a, '')
   const tb = await terminacionDe(b, '')
   if (ta === 'a' && tb === 'a') return 'as'
@@ -59,7 +55,7 @@ async function terminacionPareja(a: string, b: string, sinGenero = 'o') {
 }
 
 /** Cónyuge de `jid`. Si su perfil no lo tiene pero el del otro sí apunta a él, lo recupera y lo repara (matrimonio de un solo lado). */
-async function getConyuge(jid: string): Promise<string> {
+export async function getConyuge(jid: string): Promise<string> {
   const p = await getProfile(jid)
   if (p.marriedTo) return p.marriedTo
   const otro = await col('accounts').findOne({ 'profile.marriedTo': jid, _id: { $ne: jid as any } }, { projection: { profile: 1 } })
@@ -97,7 +93,7 @@ function leerCumple(texto: unknown): Cumple | null {
 const guardarCumple = ({ dia, mes, anio }: Cumple) => (anio ? `${pad(dia)}/${pad(mes)}/${anio}` : `${pad(dia)}/${pad(mes)}`)
 
 /** "Viernes 13 de Noviembre" (o con año). Sin año, el día de la semana es el de la próxima vez que cae. */
-function textoCumple(guardado: string) {
+export function textoCumple(guardado: string) {
   const c = leerCumple(guardado)
   if (!c) return guardado || ''
   let anio = c.anio
@@ -114,120 +110,15 @@ function textoCumple(guardado: string) {
   return c.anio ? `${base} de ${c.anio}` : base
 }
 
-const fechaCortaNum = (ms: number) => {
-  const d = new Date(ms)
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${pad(d.getFullYear() % 100)}`
-}
 
 const fechaHoy = () => {
   const d = new Date()
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`
 }
 
+
 // Foto / video / GIF de perfil guardado en disco (un archivo por usuario + ".tipo" con image | video | gif)
-const pfpPath = (jid: string) => path.join(PERFILES_DIR, `${jid.replace(/[^a-zA-Z0-9]/g, '_')}.jpg`)
-const cursiva = (letras: string) => [...letras].map(l => ({ o: '𝑜', a: '𝑎', x: '𝑥', s: '𝑠' } as Record<string, string>)[l] || l).join('')
-
-type MediaPerfil = { buffer: Buffer | null; tipo: string }
-
-async function obtenerMedia(sock: Sock, jid: string): Promise<MediaPerfil> {
-  const ruta = pfpPath(jid)
-  const guardada = await fs.promises.readFile(ruta).catch(() => null)
-  if (guardada) {
-    const tipo = (await fs.promises.readFile(`${ruta}.tipo`, 'utf8').catch(() => 'image')).trim()
-    return { buffer: guardada, tipo }
-  }
-  for (const calidad of ['image', 'preview']) {
-    try {
-      const url = await sock.profilePictureUrl(jid, calidad)
-      const res = await fetch(url)
-      if (res.ok) return { buffer: Buffer.from(await res.arrayBuffer()), tipo: 'image' }
-    } catch {
-      // sin foto pública: se prueba la otra calidad y al final la imagen por defecto
-    }
-  }
-  return { buffer: await fs.promises.readFile(FOTO_DEFECTO).catch(() => null), tipo: 'image' }
-}
-
-/** Puesto por XP total. Usa el ranking en caché de .xptop (los primeros 500); más abajo muestra "+500". */
-async function puestoXp(jid: string) {
-  try {
-    const i = (await topXp(500)).findIndex(u => String(u._id) === jid)
-    return i >= 0 ? `#${i + 1}` : '+500'
-  } catch {
-    return 'Sin registro'
-  }
-}
-
-async function resumenInsignias(jid: string) {
-  const hitos = await hitosDe(jid)
-  const logrados = hitos.filter(h => h.logrado)
-  const mejor = logrados[logrados.length - 1]
-  const total = hitos.length
-  return {
-    insignias: `${mejor ? `${mejor.emoji} ${mejor.nombre} · ` : ''}${logrados.length}/${total}`,
-    misiones: ((await ecoDe(jid)).stats.misiones_cobradas || 0).toLocaleString('es-MX')
-  }
-}
-
-// ───────────── Comando: .perfil ─────────────
-
-const perfilCmd: Plugin = {
-  name: 'perfil',
-  aliases: ['profile'],
-  description: 'Ver tu perfil o el de otra persona',
-  usage: '[@usuario | responder]',
-  async run({ sock, from, sender, msg, args, account, reply }) {
-    const target = getTarget(msg, args) || sender
-    const p = await getProfile(target)
-    const acc = target === sender ? account : undefined
-    const stats = (acc || (await col('accounts').findOne({ _id: target as any }, { projection: { stats: 1 } })))?.stats || {}
-    const conyuge = await getConyuge(target)
-    const eco = await resumenInsignias(target)
-    const puesto = await puestoXp(target)
-
-    const estado = cursiva(await terminacionDe(target, 'x'))
-    const parejaPlural = cursiva(conyuge ? await terminacionPareja(target, conyuge, 'x') : (await terminacionDe(target, 'x')) + 's')
-
-    const texto = [
-      `✦₊˚ 𓂃★ ⸝ *${NOMBRE_BOT}*⸝ ✦₊˚`,
-      '',
-      '         /) /)',
-      `      (｡•ㅅ•｡)〝₎₎ 𖥻 𝑃𝑒𝑟𝑓𝑖𝑙 𝑑𝑒 → ${tag(target)} ! ꨄ ˊ˗`,
-      '. .╭━∪━∪━⋅𖥔⋅ ━━✶━━━ ⋅𖥔⋅ ━╮',
-      `. .┊ ◟﹫ 𝑁𝑜𝑚𝑏𝑟𝑒 → ${p.name || number(target)} ! ꨄ`,
-      '     · · ───── ·✶· ───── · ·‧₊˚✧',
-      `. .┊◟♯ . / 𝑁𝑖𝑣𝑒𝑙 → ${p.level} (${p.xp || 0}/${p.level * 100} XP)`,
-      `. .┊◟♯ . / 𝑃𝑢𝑒𝑠𝑡𝑜 → ${puesto}`,
-      `. .┊◟♯ . / 𝐼𝑛𝑠𝑖𝑔𝑛𝑖𝑎𝑠 → ${eco.insignias}`,
-      `. .┊◟♯ . / 𝑀𝑖𝑠𝑖𝑜𝑛𝑒𝑠 → ${eco.misiones} cobradas`,
-      `. .┊◟♯ . / 𝐶𝑜𝑚𝑎𝑛𝑑𝑜𝑠 → ${(stats.comandos || 0).toLocaleString('es-MX')}`,
-      `. .┊◟♯ . / 𝑈𝑠𝑎 𝑒𝑙 𝑏𝑜𝑡 𝑑𝑒𝑠𝑑𝑒 → ${stats.desde ? fechaCortaNum(stats.desde) : 'Sin registro'}`,
-      '',
-      '> ── - ̗̀ ᯠ _ ̫ _ᯄ੭ ¡ 𝑆𝑜𝑏𝑟𝑒 𝑚𝑖 !',
-      '',
-      `. .┊◟♯ . / 𝐺𝑒́𝑛𝑒𝑟𝑜 → ${(await nombreGenero(target)) || 'No establecido'}`,
-      `. .┊◟♯ . / 𝐶𝑢𝑚𝑝𝑙𝑒𝑎𝑛̃𝑜𝑠 → ${p.birthday ? textoCumple(p.birthday) : 'No establecido'}`,
-      `. .┊◟♯ . / 𝑃𝑎𝑠𝑎𝑡𝑖𝑒𝑚𝑝𝑜 → ${p.hobby || 'No establecido'}`,
-      `. .┊◟♯ . / 𝐵𝑖𝑜𝑔𝑟𝑎𝑓𝑖𝑎 → ${p.bio || 'Sin biografía'}`,
-      `. .┊◟♯ . / 𝐶𝑎𝑠𝑎𝑑${estado} 𝑐𝑜𝑛 → ${conyuge ? tag(conyuge) : 'Nadie'}`,
-      `. .┊◟♯ . / 𝐶𝑎𝑠𝑎𝑑${parejaPlural} 𝑑𝑒𝑠𝑑𝑒 → ${p.marriedSince || 'No aplica'}`,
-      `. .┊◟♯ . / 𝐽𝑢𝑒𝑔𝑜 𝑓𝑎𝑣 → ${p.favGame || 'No establecido'}`,
-      `. .┊◟♯ . / 𝑀𝑢𝑠𝑖𝑐𝑎 𝑓𝑎𝑣 → ${p.favMusic || 'No establecido'}`,
-      '   ╰━━ ⋅𖥔⋅ ━━━━✶━━━━ ⋅𖥔⋅ ━╯'
-    ].join('\n')
-
-    const mentions = conyuge ? [target, conyuge] : [target]
-    const caption = `${texto}\n\n${FIRMA}`
-    const { buffer, tipo } = await obtenerMedia(sock, target)
-
-    if (!buffer) return reply({ text: caption, mentions })
-    if (tipo === 'video' || tipo === 'gif') {
-      return reply({ video: buffer, mimetype: 'video/mp4', gifPlayback: tipo === 'gif', caption, mentions })
-    }
-    await reply({ image: buffer, caption, mentions })
-  }
-}
+export const pfpPath = (jid: string) => path.join(PERFILES_DIR, `${jid.replace(/[^a-zA-Z0-9]/g, '_')}.jpg`)
 
 // ───────────── Comandos: .setname .setbio .setpasatiempo .setgame .setmusica ─────────────
 // Todos guardan un texto en el perfil; solo cambian el campo y los mensajes.
@@ -459,7 +350,6 @@ const divorciarCmd: Plugin = {
 }
 
 export default [
-  perfilCmd,
   setNameCmd,
   setBioCmd,
   setBirthdayCmd,
