@@ -2,11 +2,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
-import { col } from '../../core/database.js'
-import { resolve } from '../../core/identity.js'
 import { log, errMsg } from '../../core/logger.js'
+import { DESIGNS } from '../../core/style.js'
 import { getTarget, pick, tag } from '../../core/utils.js'
-import type { Ctx, Plugin, Sock } from '../../core/types.js'
+import type { Ctx, Plugin } from '../../core/types.js'
 
 const HEADERS = { 'User-Agent': 'MamboBot/1.0 (WhatsApp bot, contacto en GitHub IamDuvalinBS)' }
 const RECUERDA_USADAS = 40
@@ -112,79 +111,12 @@ async function mandar(ctx: Ctx, accion: string, caption: string, mentions: strin
   return ctx.reply({ video, mimetype: 'video/mp4', gifPlayback: true, caption, mentions })
 }
 
-// ───── Contador de besos (colección `besos`, la misma de MaxiProyec) ─────
-const besos = new Map<string, number>()
-const parAClave = new Map<string, string>()
-let cargaBesos: Promise<void> | null = null
-
-const identidad = (jid: string) => {
-  const [usuario, dominio] = jid.split('@')
-  const digitos = usuario.split(':')[0].replace(/\D/g, '')
-  return dominio === 's.whatsapp.net' && digitos.length >= 10 ? digitos.slice(-10) : jid
-}
-const parDe = (a: string, b: string) => [identidad(a), identidad(b)].sort().join('|')
-
-function indexar(clave: string, total: number, par: string) {
-  besos.set(clave, total)
-  const actual = parAClave.get(par)
-  if (!actual || total > (besos.get(actual) || 0)) parAClave.set(par, clave)
-}
-
-function cargarBesos(sock: Sock): Promise<void> {
-  cargaBesos ??= (async () => {
-    for (const doc of await col('besos').find({}).toArray()) {
-      const clave = String(doc._id)
-      const partes = clave.split('|')
-      if (partes.length !== 2) continue
-      const [a, b] = await Promise.all(partes.map(j => resolve(sock, j)))
-      indexar(clave, Number(doc.total) || 0, parDe(a, b))
-    }
-    log.info(`Contadores de besos cargados: ${besos.size}`)
-  })().catch(err => {
-    cargaBesos = null
-    throw err
-  })
-  return cargaBesos
-}
-
-async function registrarBeso(sock: Sock, a: string, b: string): Promise<number> {
-  await cargarBesos(sock)
-  const par = parDe(a, b)
-  const clave = parAClave.get(par) ?? [a, b].sort().join('|')
-  const doc = await col('besos').findOneAndUpdate({ _id: clave as any }, { $inc: { total: 1 } }, { upsert: true, returnDocument: 'after' })
-  const total = Number(doc?.total) || (besos.get(clave) || 0) + 1
-  indexar(clave, total, par)
-  return total
-}
-
-const kiss: Plugin = {
-  name: 'kiss',
-  aliases: ['besar'],
-  description: 'Besa a alguien y suma al contador de besos de ambos',
-  usage: '[@usuario]',
-  async run(ctx) {
-    const { sock, sender, msg, args } = ctx
-    const target = getTarget(msg, args) || sender
-    const aSiMismo = target === sender
-    const total = aSiMismo
-      ? undefined
-      : await registrarBeso(sock, sender, target).catch(err => {
-          log.warn(`kiss: no pude registrar el beso (${errMsg(err)})`)
-          return undefined
-        })
-    const linea = aSiMismo ? `> ${tag(sender)} se mandó un beso al aire.` : `> ${tag(sender)} le dio un beso a ${tag(target)}.`
-    const titulo = aSiMismo ? 'Beso al aire' : total === undefined ? 'Beso' : `${total} beso${total === 1 ? '' : 's'} en total`
-    return mandar(ctx, 'kiss', `${linea}\n\n*${titulo}*`, aSiMismo ? [sender] : [sender, target])
-  }
-}
-
 // ───── Reacciones básicas ─────
 interface Reaccion {
   name: string
   aliases: string[]
   description: string
   frases: [conOtro: string, solo: string][]
-  disenos: string[]
 }
 
 const REACCIONES: Reaccion[] = [
@@ -196,7 +128,6 @@ const REACCIONES: Reaccion[] = [
       ['corrió a abrazar a', 'se abrazó con mucho cariño.'],
       ['envolvió en un cálido abrazo a', 'se abrazó pensando en cosas bonitas.']
     ],
-    disenos: ['(づ｡◕‿‿◕｡)づ', '(⊃｡•́‿•̀｡)⊃', '૮(˶ᵔᵕᵔ˶)ა', '(つ≧▽≦)つ', 'ʕ•́ᴥ•̀ʔっ']
   },
   {
     name: 'pat', aliases: ['acariciar'], description: 'Acaricia la cabeza de alguien',
@@ -206,7 +137,6 @@ const REACCIONES: Reaccion[] = [
       ['le despeinó con cariño a', 'se consoló con una caricia.'],
       ['le dio un patpat a', 'se mimó un poquito.']
     ],
-    disenos: ['(◠‿◠)', '૮(˶ᵔᵕᵔ˶)ა', '(✿◡‿◡)', '(⌒‿⌒)', 'ʕ•́ᴥ•̀ʔっ']
   },
   {
     name: 'slap', aliases: ['bofetada'], description: 'Da una bofetada a alguien',
@@ -216,7 +146,6 @@ const REACCIONES: Reaccion[] = [
       ['le soltó una bofetada sonora a', 'se abofeteó por haber hecho algo malo.'],
       ['le estampó la mano en la cara a', 'se dio una bofetada de la vergüenza.']
     ],
-    disenos: ['(ง •̀_•́)ง', '(｀へ´)', '(>_<)', '(✪ω✪)', '(╬ Ò﹏Ó)']
   },
   {
     name: 'cuddle', aliases: ['acurrucar'], description: 'Acurrúcate con alguien',
@@ -226,7 +155,6 @@ const REACCIONES: Reaccion[] = [
       ['se pegó cariñosamente a', 'se acurrucó con una almohada.'],
       ['le pidió acurrucarse con', 'buscó algo suave para acurrucarse.']
     ],
-    disenos: ['(づ｡◕‿‿◕｡)づ', '૮(˶ᵔᵕᵔ˶)ა', '(⌒‿⌒)', 'ʕ•́ᴥ•̀ʔっ', '(✿◡‿◡)']
   },
   {
     name: 'poke', aliases: ['picar'], description: 'Pica a alguien para llamar su atención',
@@ -236,7 +164,6 @@ const REACCIONES: Reaccion[] = [
       ['no deja de picar a', 'se picó para ver si dolía.'],
       ['quiere llamar la atención de', 'se dio un toquecito.']
     ],
-    disenos: ['(¬‿¬)', '(✧ω✧)', '(・ω・)', '(꒪⌓꒪)', '(˘ω˘)']
   },
   {
     name: 'bite', aliases: ['morder'], description: 'Muerde a alguien',
@@ -246,7 +173,6 @@ const REACCIONES: Reaccion[] = [
       ['no pudo resistirse y mordió a', 'se mordió el labio sin querer.'],
       ['le clavó los dientes a', 'mordió el aire con hambre.']
     ],
-    disenos: ['(✧ω✧)', '(・`ω´・)', 'ʕ•́ᴥ•̀ʔっ', '(꒪⌓꒪)', '(¬‿¬)']
   },
   {
     name: 'cry', aliases: ['llorar'], description: 'Llora, solo o frente a alguien',
@@ -256,7 +182,6 @@ const REACCIONES: Reaccion[] = [
       ['lloró en el hombro de', 'se echó a llorar en silencio.'],
       ['se quebró en lágrimas por culpa de', 'lloró a mares.']
     ],
-    disenos: ['(╥﹏╥)', '(T_T)', '(；д；)', '(ㅇㅅㅇ❀)', '(∩︵∩)']
   },
   {
     name: 'dance', aliases: ['bailar'], description: 'Baila, solo o con alguien',
@@ -266,7 +191,6 @@ const REACCIONES: Reaccion[] = [
       ['se lució bailando junto a', 'bailó con mucho ritmo.'],
       ['armó una fiesta de baile con', 'movió el esqueleto sin parar.']
     ],
-    disenos: ['♪(´▽｀)', '(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧', '┏(・o･)┛♪', '(*≧ω≦)', '(✯◕‿◕✯)']
   },
   {
     name: 'blush', aliases: ['sonrojar'], description: 'Sonrójate, solo o por alguien',
@@ -276,7 +200,6 @@ const REACCIONES: Reaccion[] = [
       ['no pudo evitar sonrojarse frente a', 'se tapó la cara de la vergüenza.'],
       ['se puso nervioso cerca de', 'se sonrojó tímidamente y desvió la mirada.']
     ],
-    disenos: ['(⁄ ⁄>⁄ ▽ ⁄<⁄ ⁄)', '(⌒‿⌒)', '(✿◡‿◡)', '૮(˶ᵔᵕᵔ˶)ა', '(*≧ω≦)']
   },
   {
     name: 'happy', aliases: ['feliz'], description: 'Muestra tu felicidad, sola o junto a alguien',
@@ -286,7 +209,6 @@ const REACCIONES: Reaccion[] = [
       ['sonríe de pura alegría por', 'está saltando de felicidad.'],
       ['contagió su felicidad a', 'está de muy buen humor.']
     ],
-    disenos: ['(◠‿◠)', '(*≧ω≦)', '(✿◡‿◡)', '٩(◕‿◕｡)۶', '(✯◕‿◕✯)']
   },
   {
     name: 'wave', aliases: ['saludar'], description: 'Saluda a alguien con la mano',
@@ -296,7 +218,6 @@ const REACCIONES: Reaccion[] = [
       ['agitó la mano para saludar a', 'se saludó frente al espejo.'],
       ['le dijo «¡hola!» a', 'saludó a todo el mundo.']
     ],
-    disenos: ['(ﾉ◕ヮ◕)ﾉ', '(◠‿◠)', '(✿◡‿◡)', '(*≧ω≦)', '٩(◕‿◕｡)۶']
   }
 ]
 
@@ -310,9 +231,9 @@ const crear = (r: Reaccion): Plugin => ({
     const target = getTarget(msg, args) || sender
     const aSiMismo = target === sender
     const [conOtro, solo] = pick(r.frases)
-    const caption = aSiMismo ? `${tag(sender)} ${solo} ${pick(r.disenos)}` : `${tag(sender)} ${conOtro} ${tag(target)}. ${pick(r.disenos)}`
+    const caption = aSiMismo ? `${tag(sender)} ${solo} ${pick(DESIGNS[r.name] || [''])}` : `${tag(sender)} ${conOtro} ${tag(target)}. ${pick(DESIGNS[r.name] || [''])}`
     return mandar(ctx, r.name, caption, aSiMismo ? [sender] : [sender, target])
   }
 })
 
-export default [kiss, ...REACCIONES.map(crear)] satisfies Plugin[]
+export default REACCIONES.map(crear) satisfies Plugin[]
