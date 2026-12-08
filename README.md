@@ -63,7 +63,7 @@ Ganchos opcionales en el mismo objeto: `before(ctx)` (cada mensaje, `true` corta
 
 ## Ya migrado
 
-General: menu, ping · Economía: banco/depositar/retirar (banco.ts), daily/dailypara/aviso de racha (daily.ts), tareas/hitos/recuperarmisiones (logros.ts), addcoin/removecoins/transferir (dinero.ts), semanal/cofre (recompensas.ts), respaldo/restaurar (respaldo.ts), top/xptop/topusos/alltop y contador de comandos (tops.ts), trivia, afk, calculo, oficios, sueldo, winfo, fiado/aceptarfiado/pagarfiado/misfiados/deudores (fiados.ts) · Apuestas: apuesta/dado/ruleta (apuesta.ts), bombardear · Grupos: warn/warns/unwarn (warns.ts), open/close (open-close.ts), kick, tag, antilink, mambo.
+General: menu, ping · Economía: banco/depositar/retirar (banco.ts), daily/dailypara/aviso de racha (daily.ts), tareas/hitos/recuperarmisiones (logros.ts), addcoin/removecoins/transferir (dinero.ts), semanal/cofre (recompensas.ts), respaldo/restaurar (respaldo.ts), top/xptop/topusos/alltop y contador de comandos (tops.ts), trivia, afk, calculo, oficios, sueldo, winfo, fiado/aceptarfiado/pagarfiado/misfiados/deudores (fiados.ts) · Apuestas: apuesta/dado/ruleta (apuesta.ts), bombardear · Grupos: warn/warns/unwarn (warns.ts), open/close (open-close.ts), kick, tag, antilink, mambo. · Diversión: kiss con tarjeta y contador de besos (kiss.ts) y reacciones básicas — hug, pat, slap, cuddle, poke, bite, cry, dance, blush, happy, wave (reacciones.ts). Los kaomojis, firmas y la tarjeta tipo producto viven en core/style.ts.
 
 ## Pendiente
 
