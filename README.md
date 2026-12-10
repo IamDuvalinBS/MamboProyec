@@ -27,6 +27,7 @@ index.ts            arranque
 core/               config, database (Mongo), auth, connection, handler, loader,
                     identity (LID→número), groups, profile, utils, style, server, types
 src/<categoría>/    un archivo = un comando o varios relacionados (la carpeta es la categoría del menú)
+src/subbots/        .code y todo el motor de subbots (code.ts) + .tagsubs (tagsubs.ts)
 assets/             imágenes y video del menú
 ```
 
@@ -59,12 +60,59 @@ Ganchos opcionales en el mismo objeto: `before(ctx)` (cada mensaje, `true` corta
 
 ## Datos (colecciones de siempre)
 
-`accounts`, `config`, `warns`, `grupos_config`, `baneos`, `alias_lid`, `fiados`, `karma`, `auth_principal` (sesión), `respaldos` (nueva, solo con `.respaldo`).
+`accounts`, `config`, `warns`, `grupos_config`, `baneos`, `alias_lid`, `fiados`, `karma`, `auth_principal` (sesión), `respaldos` (nueva, solo con `.respaldo`), `subbots` y `subbots_keys` (sesiones de los subbots, las mismas de Maxi: los que ya estaban vinculados siguen funcionando sin volver a vincular).
+
+## Subbots (`.code`)
+
+Cualquier número puede volverse un bot más: `.code <número>` genera un código de vinculación (sin QR) y, al pegarlo en *Dispositivos vinculados → Vincular con el número de teléfono*, ese número queda conectado con los mismos comandos y datos que el bot principal.
+
+| Comando | Quién | Qué hace |
+| --- | --- | --- |
+| `.code` (`.subbot`) | todos | Genera el código (vence en 2 min, espera de 30 s entre intentos) y manda botón de copiar |
+| `.stopsub` (`.delsub`) | dueño del subbot / owner | Elimina el subbot y cierra su sesión |
+| `.subs` (`.subbots`) | owner | Lista los subbots, su estado y la memoria que usa el bot |
+| `.permitircode` · `.quitarcode` · `.listacode` | owner | Da/quita permiso para usar `.code` (solo importa con `CODE_SOLO_PERMITIDOS=1`) |
+| `.tagsubs <mensaje>` | owner | Cada subbot menciona a todos en sus grupos (`-v` lista las menciones, `estado`, `stop`) |
+
+Cómo funciona (todo en `src/subbots/code.ts`, sin archivos nuevos en `core/`):
+
+- **Arranque**: el plugin enciende los subbots guardados con `start(sock)` cuando conecta el principal (de uno en uno, con pausa, y sin pasar el tope de RAM). Con `HOT_RELOAD` el estado vive en `globalThis`, así que recargar comandos no los desconecta.
+- **Sesiones** en Mongo (`subbots`, `subbots_keys`) con las claves guardadas en lote y en orden. Al apagar o reiniciar se vacían solas (`flushHooks` de `core/GachaBase.ts`).
+- **Prioridad del principal**: si el principal y un subbot están en el mismo grupo, responde solo uno (el principal va primero; el subbot espera `ESPERA_SUB_GRUPO_MS` y cede si el principal ya recibió el mensaje). Se aprovecha la consulta de grupos que `core/connection.ts` ya hace, sin pedirla dos veces.
+- **Reconexión que no se rinde** (espera creciente), reparación automática de sesión dañada sin desvincular, salto del atraso viejo al reconectar, caché de dispositivos y de grupos compartida entre todos los subbots, versión de WhatsApp Web con caché de 30 min.
+- **Seguridad**: lo que escribe el dueño de un subbot desde su celular **no** lo vuelve owner del bot (único cambio en `core/handler.ts`: `sock.esSubbot`).
+- Si un código falla 2 veces seguidas se prueba la otra forma del número (México 52/521, Argentina 54/549).
+
+Variables opcionales: `MAX_SUBBOTS` (30) · `SUBBOT_RAM_TOPE` (0.88, no crea más subbots por encima de ese uso de memoria) · `PAUSA_ENTRE_SUBS_MS` (2500) · `ESPERA_SUB_GRUPO_MS` (1500) · `CODIGO_VINCULACION` (`MAMBOBOT`, 8 letras/números) · `CODIGO_PAIS_DEFECTO` (`52`) · `CODE_SOLO_PERMITIDOS=1` (solo owners y usuarios con permiso) · `SALTAR_ATRASO=0` · `TAGSUBS_PAUSA_MIN` / `TAGSUBS_PAUSA_MAX`.
 
 ## Ya migrado
 
-General: menu, ping · Economía: banco/depositar/retirar (banco.ts), daily/dailypara/aviso de racha (daily.ts), tareas/hitos/recuperarmisiones (logros.ts), addcoin/removecoins/transferir (dinero.ts), semanal/cofre (recompensas.ts), respaldo/restaurar (respaldo.ts), top/xptop/topusos/alltop y contador de comandos (tops.ts), trivia, afk, calculo, oficios, sueldo, winfo, fiado/aceptarfiado/pagarfiado/misfiados/deudores (fiados.ts) · Apuestas: apuesta/dado/ruleta (apuesta.ts), bombardear · Pets: mispets, tienda, incubadora, cuidado, expediciones, árbol de comida y Pet Mania (src/pets + core/PetsBase.ts) · Grupos: warn/warns/unwarn (warns.ts), open/close (open-close.ts), kick, tag, antilink, mambo.
+- **General**: menu, ping, mambo (on/off por grupo), update, richtest.
+- **Economía**: banco/depositar/retirar, daily/dailypara + aviso de racha, tareas/hitos/recuperarmisiones, addcoin/removecoins/transferir, semanal/cofre, respaldo/restaurar, top/xptop/topusos/alltop (+ contador de comandos), trivia, afk, calculo, oficios, sueldo, winfo, fiado/aceptarfiado/pagarfiado/misfiados/deudores.
+- **Trabajos**: trabajar, crimen, mazmorra, allw, explorar (+ zonas y menú), pesca (+ zonas y menú), niñero (+ bebé, lore y menú), superalbañil (+ menú) y las tiendas de trabajos.
+- **Apuestas**: apuesta, dado, ruleta, bombardear.
+- **Pets**: mispets, especies, clima, tienda, incubadora, cuidado, expediciones, árbol de comida y Pet Mania (`src/pets` + `core/PetsBase.ts`).
+- **Gacha (waifus)**: rw, c (claim), harem, waifushop/waifucomprar/waifudar, waifutop, buscarpj, cimage, ginfo, ticket/darticket, regalar/regalartodo (`src/gacha` + `core/GachaBase.ts` y `GachaExtra.ts`).
+- **Grupos**: add, kick, promote, demote, open/close, namegp, setdesc, fotogp, link, tag, del, warn/warns/unwarn/warnlist, antilink, onlyadmin, welcome/goodbye.
+- **Perfil**: perfil, setname, setbio, setpasatiempo, setgame, setmusica, setbirthday, setgenero, setpfp, marry, divorciar.
+- **Descargas**: play/mp3/mp4 (+ versión documento), play2 (álbum), spotify, tiktok, ig, x.
+- **Stickers**: s, saudio, setmeta, spack, reacsticker.
+- **Tools**: calc/calctext, clima.
+- **Diversión y bromas**: reacciones (kiss, hug, pat, slap, cuddle, poke, bite, cry, dance, blush, happy, wave), azar, medidores y utilidades (quien, parejas, bola8, cuando, porcentaje, elegir, caraocruz, verdad, reto, piropo, chiste, consejo, roast, halago, apodo, profesion, animalespiritual, superpoder, destino, vs, podio…).
+- **Subbots**: code, stopsub, subs, permitircode/quitarcode/listacode, tagsubs (ver sección de arriba).
+- **Owner**: codigo (muestra el código de un comando o archivo).
 
-## Pendiente
+## Pendiente (lo que Maxi tiene y Mambo todavía no)
 
-Trabajos (la base ya está en `src/economia/oficios.ts`: cada trabajo es `export default crearTrabajo({...})`), negocios, gacha, waifus, perfil, descargas, stickers, juegos, welcome/goodbye, subbots, página web.
+- **Bot / owner**: banear (y usar la colección `baneos`), funar/desfunar/funados, configbot, setnombre, setfoto, setlink, setmoneda, setowner, prefijos, cambiar, ownermenu, resetesperas, idcuenta, normalizar, contador, topcomandos, report, sug, setreact/delreact/listreact, codigoayer.
+- **Economía / apuestas**: préstamos (`.prestamo`; en `Account` ya existe el campo `prestamo`).
+- **Negocios**: negocio, negocios, minegocios, ngpagar, ngreclamar.
+- **Trabajos**: espiar, influencer, migajear, minar, uber, vendedor, youtuber.
+- **Gacha** (solo está la parte de waifus): pokémon, brawlers, snakes, clash royale, call of duty y dragones (colecciones, tickets, tiendas, tops y PvP), banner, equipo, misiones, insignias, pase de temporada, muertos, poderes, sellos, yandere, votos, cubitos, ascender, duplicados, migraciones y herramientas de diagnóstico.
+- **Descargas**: apk, dl/descargar, fb, yt/ytsearch, tt2, pin, reddit, ytaudio, ytperfil, peli, libro, animeon, diagred.
+- **Stickers**: brat/bratv, packs (newpack, addpack, pack, packs, delpack, setpackmeta), qc, revelar, shelp, slist, smeme, sprem, take, toimg.
+- **Tools**: google, letra, musica, convertir, divisa, traducir, hd, html, videonota.
+- **Grupos**: banbot/unbanbot, gprefix, setprimary (bot principal por grupo), tratos (trato, aceptar, mistratos, perdon, buenaaccion, reportar).
+- **Reacciones**: baka, bleh, bonk, celebrate, clap, cringe, dramatic, drunk, heat, jump, patear, killall, lewd, lick, peck, psycho, push, scream, seduce, shipear, shoot, shy, sing, smoke, step, surprised, tickle, top5, besosrecuperar.
+- **Juegos** (la carpeta `juegos/` de Maxi: ajedrez, bolos, dino, gato, minigolf, pou, snake, uno, etc.) y su servidor de páginas.
+- **Página web** (Firebase, misiones y vínculo de cuentas): en Maxi el permiso de `.code` por misiones dependía de la página; en Mambo es abierto o por lista (`CODE_SOLO_PERMITIDOS`).
