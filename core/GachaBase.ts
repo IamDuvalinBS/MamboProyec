@@ -2190,9 +2190,9 @@ async function miniaturaDe(c: Pick<Personaje, 'categoria' | 'id' | 'img' | 'nomb
     const h = Math.round(origen.height * k)
     ctx.drawImage(origen, Math.round((lado - w) / 2), Math.round((lado - h) / 2), w, h)
     try {
-      uri = 'data:image/webp;base64,' + lienzo.toBuffer('image/webp', 70).toString('base64')
+      uri = 'data:image/webp;base64,' + Buffer.from(await lienzo.encode('webp', 70)).toString('base64')
     } catch {
-      uri = 'data:image/png;base64,' + lienzo.toBuffer('image/png').toString('base64')
+      uri = 'data:image/png;base64,' + Buffer.from(await lienzo.encode('png')).toString('base64')
     }
   } catch (err) {
     log.warn(`[gacha] Miniatura omitida (${c.nombre}): ${errMsg(err)}`)

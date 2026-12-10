@@ -6,6 +6,40 @@ const TTL = 60_000
 const cache = new Map<string, { meta: GroupMeta; at: number }>()
 const pending = new Map<string, Promise<GroupMeta>>()
 
+// Metadatos "crudos" tal como los devuelve WhatsApp. Baileys los necesita para cada mensaje que el bot manda a un grupo
+// (lista de participantes para cifrar). Sin esta copia pide los datos a WhatsApp ANTES de cada respuesta en un grupo.
+const RAW_TTL = 10 * 60_000
+const RAW_MAX = 200
+const rawCache = new Map<string, { raw: any; at: number }>()
+const rawPending = new Map<string, Promise<any>>()
+
+function fetchRaw(sock: Sock, jid: string): Promise<any> {
+  const inFlight = rawPending.get(jid)
+  if (inFlight) return inFlight
+  const p = sock.groupMetadata(jid)
+    .then((raw: any) => {
+      rawCache.delete(jid)
+      rawCache.set(jid, { raw, at: Date.now() })
+      if (rawCache.size > RAW_MAX) rawCache.delete(rawCache.keys().next().value as string)
+      return raw
+    })
+    .finally(() => rawPending.delete(jid))
+  rawPending.set(jid, p)
+  return p
+}
+
+/** Para la opción cachedGroupMetadata de Baileys: devuelve la copia o la pide una sola vez. Si falla, Baileys lo intenta por su cuenta. */
+export async function cachedGroup(sock: Sock | undefined, jid: string): Promise<any> {
+  if (!sock || !jid.endsWith('@g.us')) return undefined
+  const hit = rawCache.get(jid)
+  if (hit && Date.now() - hit.at < RAW_TTL) return hit.raw
+  try {
+    return await fetchRaw(sock, jid)
+  } catch {
+    return undefined
+  }
+}
+
 const norm = (jid: string) => (jid ? jidNormalizedUser(jid) : jid)
 
 export function getGroup(sock: Sock, jid: string, force = false): Promise<GroupMeta> {
@@ -13,7 +47,7 @@ export function getGroup(sock: Sock, jid: string, force = false): Promise<GroupM
   if (!force && hit && hit.at + TTL > Date.now()) return Promise.resolve(hit.meta)
   const inFlight = pending.get(jid)
   if (inFlight) return inFlight
-  const p = sock.groupMetadata(jid)
+  const p = fetchRaw(sock, jid)
     .then((raw: any) => {
       const meta: GroupMeta = {
         id: raw.id,
@@ -36,7 +70,7 @@ export function getGroup(sock: Sock, jid: string, force = false): Promise<GroupM
   return p
 }
 
-export const dropGroup = (jid: string) => cache.delete(jid)
+export const dropGroup = (jid: string) => { rawCache.delete(jid); return cache.delete(jid) } // cambió algo del grupo: se vuelve a pedir
 
 export const findParticipant = (meta: GroupMeta | undefined, jid: string): Participant | null => {
   const id = norm(jid)

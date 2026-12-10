@@ -155,6 +155,10 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   if (cmd.group && !isGroup) return reply(denied('Este comando solo funciona en grupos.'))
   if (cmd.private && isGroup) return reply(denied('Este comando solo funciona en privado.'))
 
+  // La cuenta se pide ya, en paralelo con los datos del grupo: así no se esperan una detrás de la otra
+  const accountReady = getAccount(sender)
+  accountReady.catch(() => {})
+
   if (isGroup && (cmd.admin || cmd.botAdmin || settings.soloAdmins)) {
     const meta = await getGroup(sock, from)
     ctx.meta = meta
@@ -166,7 +170,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   }
 
   step('banderas ok, cargando cuenta')
-  ctx.account = await getAccount(sender)
+  ctx.account = await accountReady
   step('cuenta cargada')
   if (!fromMe) rememberName(sender, msg.pushName).catch(() => {})
   ctx.save = () => saveAccount(sender)

@@ -10,7 +10,7 @@ import type { Sock } from './types.js'
 import { useAuth, clearSignalSessions, wipeSession } from './auth.js'
 import { handleMessage } from './handler.js'
 import { loadAliases, learnParticipants } from './identity.js'
-import { getGroup, dropGroup } from './groups.js'
+import { getGroup, dropGroup, cachedGroup } from './groups.js'
 import { status } from './server.js'
 import { registry } from './loader.js'
 
@@ -54,6 +54,7 @@ export async function connect(): Promise<Sock | undefined> {
     log.warn(`No pude obtener la versión de WhatsApp Web (${errMsg(err)}), uso la de la librería`)
   }
 
+  const holder: { sock?: Sock } = {} // el socket aún no existe cuando se arma la configuración
   const sock = makeWASocket({
     ...(version ? { version } : {}),
     logger: silent,
@@ -67,8 +68,11 @@ export async function connect(): Promise<Sock | undefined> {
     markOnlineOnConnect: false,
     syncFullHistory: false,
     generateHighQualityLinkPreview: false,
-    keepAliveIntervalMs: 30_000
+    keepAliveIntervalMs: 30_000,
+    // Con la lista de participantes en memoria, responder en un grupo ya no espera una consulta a WhatsApp
+    cachedGroupMetadata: (jid: string) => cachedGroup(holder.sock, jid)
   })
+  holder.sock = sock
 
   // ───── Vinculación por código (sin QR) ─────
   let closed = false
