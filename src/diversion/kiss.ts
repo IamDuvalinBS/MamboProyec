@@ -137,7 +137,7 @@ async function dibujar(img: any): Promise<Buffer> {
   const w = Math.round(img.width * s)
   const h = Math.round(img.height * s)
   ctx.drawImage(img, Math.round((W - w) / 2), Math.round((H - h) / 2), w, h)
-  return lienzo.toBuffer('image/jpeg', 78)
+  return Buffer.from(await lienzo.encode('jpeg', 78)) // encode no bloquea el bot mientras comprime
 }
 
 async function bajarImagen(url: string): Promise<any> {
