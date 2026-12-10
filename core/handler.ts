@@ -123,7 +123,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
 
   const ctx = {
     sock, msg, from, sender, number: number(sender), body, isGroup, reply, config,
-    isOwner: fromMe || ownerCheck(sender),
+    isOwner: ownerCheck(sender) || (fromMe && !sock.esSubbot), // lo que escribe el dueño de un subbot desde su cel NO lo hace owner del bot
     isAdmin: false,
     isBotAdmin: false,
     cmd, command: command ?? '', usedPrefix: prefix ?? config.prefix, args, text: args.join(' ')
