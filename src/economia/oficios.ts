@@ -2,7 +2,7 @@ import { card, waitText } from '../../core/style.js'
 import { money, pick, rand, fmt, getTarget, tag } from '../../core/utils.js'
 import { addCoins, getAccount, saveAccount, useCooldown } from '../../core/database.js'
 import { addXp, getProfile } from '../../core/profile.js'
-import type { Plugin } from '../../core/types.js'
+import type { Account, Plugin } from '../../core/types.js'
 import { ensureKarma, failChance } from './daily.js'
 import { bonosDeGanancia, registrarTrabajo, type ResultadoJornada, BONO_OFICIO_POR_NIVEL, NIVEL_OFICIO_MAX, REPS_POR_NIVEL, VICTORIAS_PARA_RACHA, bonoOficioPct, bonoVictorias, nivelOficio, rachasDeVictorias, resumenOficios } from './sueldo.js'
 
@@ -25,6 +25,8 @@ export interface Trabajo {
   aliases?: string[]
   description: string
   usage?: string
+  /** Categoría del menú (por defecto, la carpeta). Ej. 'Niñero' para que tenga su propio menú. */
+  categoria?: string
   emoji: string
   tituloExito: string
   tituloFallo?: string
@@ -34,7 +36,29 @@ export interface Trabajo {
   chanceFallo?: number
   exitos: Suceso[]
   fallos?: Suceso[]
+  /** Motor propio (niñero, albañil, explorar, pesca...): decide el resultado con su estado (tienda, energía...).
+   *  Usa el mismo cooldown, maestría, racha, XP, sueldo y .allw que los demás trabajos. */
+  motor?: Motor
+  /** Antes de gastar la espera: devuelve un texto de error (ej. zona bloqueada) o null si todo va bien. */
+  validar?: (c: { sender: string; cuenta: Account; args: string[] }) => Promise<string | null> | string | null
 }
+
+export interface ResultadoMotor {
+  exito: boolean
+  relato: string
+  /** Éxito: paga base (antes de maestría/racha). Fallo: lo que se pierde. */
+  monto: number
+  /** ¿Cuenta como victoria para la racha? (por defecto = exito) */
+  victoria?: boolean
+  titulo?: string
+  emoji?: string
+  /** Líneas extra de la tarjeta (energía, confianza, desgaste del equipo...) */
+  lineas?: string[]
+  tip?: string | string[]
+  /** Espera extra en ms (ej. un desmayo) */
+  esperaExtra?: number
+}
+export type Motor = (c: { sender: string; cuenta: Account; args: string[] }) => Promise<ResultadoMotor> | ResultadoMotor
 
 export const trabajosRegistrados = new Map<string, Trabajo>()
 
@@ -55,13 +79,38 @@ export type ResultadoTrabajo =
   | {
       enEspera: false; exito: boolean; relato: string; monto: number; xp: number
       subioNivel: boolean; nivel: number; carrera: ResultadoJornada; bonoRacha: number
+      titulo?: string; emoji?: string; lineas?: string[]; tip?: string | string[]
     }
 
 /** Ejecuta un trabajo. conRacha=false (.allw): no suma, no rompe y no usa la racha de victorias. */
-export async function ejecutarTrabajo(sender: string, t: Trabajo, { conRacha = true } = {}): Promise<ResultadoTrabajo> {
+export async function ejecutarTrabajo(sender: string, t: Trabajo, { conRacha = true, args = [] as string[] } = {}): Promise<ResultadoTrabajo> {
   const cuenta = await getAccount(sender)
+  // Si el trabajo no se puede hacer ahora (sin caña, zona bloqueada...) se salta sin gastar la espera (así también en .allw)
+  if (t.validar && (await t.validar({ sender, cuenta, args }))) return { enEspera: true, espera: 0 }
   const espera = useCooldown(sender, cuenta, t.clave, t.cooldownMs)
   if (espera > 0) return { enEspera: true, espera }
+
+  if (t.motor) {
+    const m = await t.motor({ sender, cuenta, args })
+    const base = Math.max(0, Math.round(m.monto))
+    const victoria = m.victoria ?? m.exito
+    const extra = { titulo: m.titulo, emoji: m.emoji, lineas: m.lineas, tip: m.tip }
+    if (m.esperaExtra) { cuenta.cooldowns[t.clave] = (cuenta.cooldowns[t.clave] || Date.now()) + m.esperaExtra; saveAccount(sender) }
+    if (m.exito) {
+      const bonos = await bonosDeGanancia(sender, t.clave, { victoria, conRacha })
+      const monto = Math.round(base * bonos.multiplicador)
+      await addCoins(sender, monto)
+      const xp = Math.max(1, Math.round(monto / 10))
+      const { leveledUp, newLevel } = await addXp(sender, xp)
+      const carrera = await registrarTrabajo(sender, t.clave, { victoria, conRacha })
+      return { enEspera: false, exito: true, relato: m.relato, monto, xp, subioNivel: leveledUp, nivel: newLevel, carrera, bonoRacha: bonos.racha, ...extra }
+    }
+    const perdida = Math.min(cuenta.wallet, base)
+    cuenta.wallet -= perdida
+    saveAccount(sender)
+    const carrera = await registrarTrabajo(sender, t.clave, { victoria: false, conRacha })
+    return { enEspera: false, exito: false, relato: m.relato, monto: perdida, xp: 0, subioNivel: false, nivel: (await getProfile(sender)).level, carrera, bonoRacha: 0, ...extra }
+  }
 
   const chance = t.chanceFallo || 0
   // La suerte del karma sube o baja el riesgo de fallar
@@ -113,7 +162,7 @@ export function lineasDeCarrera(r: Extract<ResultadoTrabajo, { enEspera: false }
 /** Crea el plugin de un trabajo a partir de su definición. */
 export function crearTrabajo(def: Trabajo): Plugin {
   const t: Trabajo = { chanceFallo: 0, fallos: [], ...def }
-  if ((t.chanceFallo || 0) > 0 && !t.fallos?.length) throw new Error(`El trabajo "${t.clave}" tiene riesgo de fallo pero no define fallos.`)
+  if (!t.motor && (t.chanceFallo || 0) > 0 && !t.fallos?.length) throw new Error(`El trabajo "${t.clave}" tiene riesgo de fallo pero no define fallos.`)
   trabajosRegistrados.set(t.clave, t)
 
   return {
@@ -121,20 +170,25 @@ export function crearTrabajo(def: Trabajo): Plugin {
     aliases: t.aliases,
     description: t.description,
     usage: t.usage,
-    async run({ sender, reply }) {
+    category: t.categoria,
+    async run({ sender, args, account, reply }) {
       await ensureKarma()
-      const r = await ejecutarTrabajo(sender, t)
+      if (t.validar) {
+        const error = await t.validar({ sender, cuenta: account, args })
+        if (error) return reply(error)
+      }
+      const r = await ejecutarTrabajo(sender, t, { args })
       if (r.enEspera) return reply(waitText(r.espera))
       if (!r.exito) {
         return reply(card({
-          emoji: t.emojiFallo || '⚠️', title: t.tituloFallo!, story: r.relato,
-          lines: [LINEAS.perdida(r.monto), LINEAS.jornada(r.carrera), ...lineasDeCarrera(r)], tip: LINEAS.tipFallo
+          emoji: r.emoji || t.emojiFallo || '⚠️', title: r.titulo || t.tituloFallo!, story: r.relato,
+          lines: [LINEAS.perdida(r.monto), ...(r.lineas || []), LINEAS.jornada(r.carrera), ...lineasDeCarrera(r)], tip: r.tip || LINEAS.tipFallo
         }))
       }
       await reply(card({
-        emoji: t.emoji, title: t.tituloExito, story: r.relato,
-        lines: [LINEAS.ganancia(r.monto), LINEAS.experiencia(r.xp), LINEAS.jornada(r.carrera), ...(r.carrera.subioOficio ? [LINEAS.oficio(r.carrera)] : []), ...lineasDeCarrera(r)],
-        tip: LINEAS.tipExito
+        emoji: r.emoji || t.emoji, title: r.titulo || t.tituloExito, story: r.relato,
+        lines: [LINEAS.ganancia(r.monto), LINEAS.experiencia(r.xp), ...(r.lineas || []), LINEAS.jornada(r.carrera), ...(r.carrera.subioOficio ? [LINEAS.oficio(r.carrera)] : []), ...lineasDeCarrera(r)],
+        tip: r.tip || LINEAS.tipExito
       }))
       if (r.subioNivel) await reply(avisoNivel(r.nivel))
     }
