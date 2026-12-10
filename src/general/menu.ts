@@ -10,11 +10,15 @@ import type { Plugin, Sock, Msg } from '../../core/types.js'
 
 // ═════════ Grupos del menú ═════════
 // "categorias" = títulos de categoría (carpeta de /src). "titulo" = lo único que se ve. El orden de la lista es el orden del menú.
-interface Group { titulo: string; icono: string; descripcion: string; categorias: string[]; alias: string[] }
+interface Group { titulo: string; icono: string; descripcion: string; categorias: string[]; alias: string[]; /** Solo se abre con .menu <alias> (no sale repetido en el menú completo) */ aparte?: boolean }
 
 const GRUPOS: Group[] = [
   { titulo: 'INFOBOT', icono: '⚙️', descripcion: 'Información del bot y herramientas generales.', categorias: ['General', 'Utilidad'], alias: ['infobot', 'general', 'utilidad', 'utility'] },
-  { titulo: 'ECONOMY', icono: '🪙', descripcion: 'Gana, trabaja, apuesta y administra tus monedas.', categorias: ['Economía', 'Trabajos', 'Apuestas', 'Negocios'], alias: ['economy', 'economia', 'trabajos', 'trabajo', 'jobs', 'job', 'work', 'apuestas', 'apuesta', 'casino', 'bets', 'betting', 'negocios'] },
+  { titulo: 'ECONOMY', icono: '🪙', descripcion: 'Gana, trabaja, apuesta y administra tus monedas.', categorias: ['Economía', 'Trabajos', 'Niñero', 'Superalbañil', 'Explorar', 'Pesca', 'Apuestas', 'Negocios'], alias: ['economy', 'economia', 'trabajos', 'trabajo', 'jobs', 'job', 'work', 'apuestas', 'apuesta', 'casino', 'bets', 'betting', 'negocios'] },
+  { titulo: 'NIÑERO', icono: '🍼', descripcion: 'Cuida a la bebé de Duva y Sarita: tienda, lore y rangos.', categorias: ['Niñero'], alias: ['niñero', 'ninero', 'bebe', 'nanny'], aparte: true },
+  { titulo: 'SUPERALBAÑIL', icono: '🧱', descripcion: 'Obras con energía, caídas y equipo de seguridad.', categorias: ['Superalbañil'], alias: ['superalbañil', 'superalbanil', 'albañil', 'albanil', 'obra'], aparte: true },
+  { titulo: 'EXPLORAR', icono: '🗺️', descripcion: 'Zonas, peligros, armamento de defensa y tesoros.', categorias: ['Explorar'], alias: ['explorar', 'exploracion', 'explorador'], aparte: true },
+  { titulo: 'PESCA', icono: '🎣', descripcion: 'Cañas, carnada, zonas y peces con precio de mercado.', categorias: ['Pesca'], alias: ['pesca', 'pescar', 'fish'], aparte: true },
   { titulo: 'GACHA', icono: '🎴', descripcion: 'Colecciona waifus, pokémon, brawlers y más.', categorias: ['Gacha'], alias: ['gacha', 'rw', 'pokemon', 'brawl'] },
   { titulo: 'WAIFUS', icono: '💖', descripcion: 'Tira, reclama, colecciona y vota por tus waifus.', categorias: ['Waifu'], alias: ['waifus', 'waifu'] },
   { titulo: 'PETS', icono: '🐾', descripcion: 'Incuba huevos, cuida a tus mascotas y mira cómo crecen.', categorias: ['Pets'], alias: ['pets', 'pet', 'mascotas', 'mascota'] },
@@ -144,7 +148,7 @@ function fullMenu(cats: Record<string, string[]>): string {
     '╚≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈⧽⧽'
   ].join('\n')
 
-  const blocks = GRUPOS.map(g => [g, commandsOf(g, cats)] as const).filter(([, c]) => c.length).map(([g, c]) => groupBlock(g, c))
+  const blocks = GRUPOS.filter(g => !g.aparte).map(g => [g, commandsOf(g, cats)] as const).filter(([, c]) => c.length).map(([g, c]) => groupBlock(g, c))
   return `${header}\n\n\n${blocks.join('\n\n')}`
 }
 
