@@ -1,4 +1,4 @@
-import { addCoins, getAccount, groupCfg, saveAccount } from '../../core/database.js'
+import { addCoins, getAccount, groupCfg, isAfk, saveAccount } from '../../core/database.js'
 import { longTime, money, tag } from '../../core/utils.js'
 import type { Plugin } from '../../core/types.js'
 
@@ -35,7 +35,7 @@ export default {
   // Cualquier mensaje (que no sea .afk) saca a la persona del AFK y le paga
   async before({ cmd, msg, from, sender, reply }) {
     if (cmd?.name === 'afk' || msg.key.fromMe || groupCfg(from).apagado) return
-    if (!(await getAccount(sender)).afk) return
+    if (!isAfk(sender)) return // en memoria: no consulta Mongo por cada mensaje
     await reply({ text: await salirDeAfk(sender), mentions: [sender] })
   },
 
