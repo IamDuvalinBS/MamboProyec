@@ -57,6 +57,30 @@ const warnOff = (group: string, name: string) => {
   log.warn(`.${name} ignorado: el bot está APAGADO en ${group}. Usa .mambo on en ese grupo`)
 }
 
+// Descargas (carpeta src/descargas): máx. 3 a la vez en todo el bot y 1 por persona.
+// Las demás esperan en cola, así no se llena la RAM si varios piden video/audio al mismo tiempo.
+const MAX_DESCARGAS = 3
+let descargasActivas = 0
+const descargando = new Set<string>()
+const colaDescargas: Array<() => void> = []
+
+async function entrarDescargas(sender: string, avisar: () => Promise<unknown>): Promise<(() => void) | null> {
+  if (descargando.has(sender)) return null
+  descargando.add(sender)
+  if (descargasActivas >= MAX_DESCARGAS) {
+    avisar().catch(() => {})
+    await new Promise<void>(resolve => colaDescargas.push(resolve)) // el que termina nos pasa su lugar
+  } else {
+    descargasActivas++
+  }
+  return () => {
+    descargando.delete(sender)
+    const siguiente = colaDescargas.shift()
+    if (siguiente) siguiente() // el lugar pasa directo al siguiente en la cola
+    else descargasActivas--
+  }
+}
+
 export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   if (!msg.message) { if (DEBUG) log.info(`[DEBUG] sin contenido (stub ${msg.messageStubType ?? '-'})`); return }
   msg.message = unwrapMessage(msg.message)
@@ -151,6 +175,13 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
     sock.sendPresenceUpdate('composing', from).then(() => sleep(800)).then(() => sock.sendPresenceUpdate('paused', from)).catch(() => {})
   }
 
+  let liberar: (() => void) | undefined
+  if (cmd.category === 'descargas' && !ctx.isOwner) {
+    const turno = await entrarDescargas(sender, () => reply('⏳ Hay varias descargas en curso, tu pedido quedó en cola.'))
+    if (!turno) return reply('⏳ Ya tienes una descarga en curso, espera a que termine.')
+    liberar = turno
+  }
+
   step('ejecutando comando')
   log.info(`▶ .${cmd.name} de ${ctx.number}${isGroup ? ' (grupo)' : ''}`)
   const states = registry.hooks.map(p => safe(() => p.hooks?.beforeCommand?.(ctx)))
@@ -161,5 +192,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   } catch (err) {
     log.error(`Comando "${cmd.name}":`, err instanceof Error ? err.stack || err.message : err)
     await reply('❌ Ocurrió un error interno ejecutando ese comando.').catch(() => {})
+  } finally {
+    liberar?.()
   }
 }
