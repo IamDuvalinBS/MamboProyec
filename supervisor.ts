@@ -33,7 +33,8 @@ function lanzar() {
   hijo = spawn(process.execPath, [`--max-old-space-size=${RAM_MB}`, '--import', 'tsx', 'index.ts'], {
     cwd: RAIZ,
     stdio: 'inherit',
-    env: { ...process.env, MAMBO_SUPERVISADO: '1' }
+    // 8 hilos en vez de 4 para disco, DNS y compresión: así una descarga lenta no atrasa las respuestas
+    env: { UV_THREADPOOL_SIZE: '8', ...process.env, MAMBO_SUPERVISADO: '1' }
   })
   hijo.on('error', err => {
     console.log('No pude arrancar el bot:', err.message)
