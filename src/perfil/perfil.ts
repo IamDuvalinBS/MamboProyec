@@ -20,6 +20,7 @@ const FIRMA = 'Estilo de Bardera ✿'
 const NOMBRE_BOT = '𝑀𝑎𝑚𝑏𝑜 - 𝑃𝑟𝑜𝑦𝑒𝑐'
 const FOTO_DEFECTO = path.join(ROOT, 'assets', 'botpic.jpg')
 
+const pad = (n: number) => String(n).padStart(2, '0')
 const fechaCortaNum = (ms: number) => {
   const d = new Date(ms)
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${pad(d.getFullYear() % 100)}`
