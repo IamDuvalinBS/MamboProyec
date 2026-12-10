@@ -20,6 +20,7 @@ const silent = pino({ level: 'silent' })
 let aliasesLoaded = false
 let connecting = false
 let lastWipe = 0
+let lastGroupSync = 0
 
 async function askNumber() {
   if (config.pairingNumber) return config.pairingNumber
@@ -104,6 +105,9 @@ export async function connect(): Promise<Sock | undefined> {
         aliasesLoaded = true
         loadAliases().catch((err: unknown) => log.warn('Identidades:', errMsg(err)))
       }
+      // Bajar todos los grupos es pesado: en reconexiones seguidas solo se hace cada 30 min
+      if (Date.now() - lastGroupSync > 30 * 60_000) lastGroupSync = Date.now()
+      else return
       setTimeout(() => sock.groupFetchAllParticipating().then((g: Record<string, any>) => Object.values(g).forEach(x => learnParticipants(x.participants))).catch(() => {}), 15_000)
     }
 

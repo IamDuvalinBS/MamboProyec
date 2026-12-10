@@ -21,6 +21,8 @@ export async function connectDB(retries = 5): Promise<Db | undefined> {
       db = client.db(config.dbName)
       log.ok(`MongoDB conectado (${config.dbName})`)
       await Promise.all([loadConfig(), loadGroups(), loadBans()])
+      createIndexes() // en segundo plano: si ya existen no hace nada
+      await loadAfk().catch(err => log.warn('No pude cargar la lista de AFK:', errMsg(err)))
       return db
     } catch (err) {
       client.close().catch(() => {})
@@ -53,8 +55,8 @@ export async function saveConfig() {
 export async function reloadMemory() {
   if (timer) clearTimeout(timer)
   timer = null
-  cache.clear(); saved.clear(); dirty.clear(); loading.clear()
-  await Promise.all([loadConfig(), loadGroups(), loadBans()])
+  cache.clear(); saved.clear(); optSnap.clear(); nuevos.clear(); dirty.clear(); loading.clear()
+  await Promise.all([loadConfig(), loadGroups(), loadBans(), loadAfk()])
 }
 
 // ═════════ Cuentas (economía, perfil, rachas...) ═════════
@@ -71,11 +73,42 @@ const saved = new Map<string, { wallet: number; bank: number }>() // ya guardado
 const dirty = new Set<string>()
 let timer: ReturnType<typeof setTimeout> | null = null
 
+// Lo último que se guardó de cada campo opcional (como texto): al guardar solo se manda lo que cambió,
+// en vez de reescribir perfil, mascotas, negocios... completos cada vez que alguien gana una moneda.
+const optSnap = new Map<string, Record<string, string>>()
+const nuevos = new Set<string>() // cuentas que todavía no existen en Mongo
+const optText = (v: unknown) => (v === undefined || v === null || (typeof v === 'object' && Object.keys(v as object).length === 0) ? '' : JSON.stringify(v))
+
+// Quién está AFK, en memoria: así el gancho de AFK no consulta Mongo con cada mensaje de cada persona.
+const afkSet = new Set<string>()
+export const isAfk = (jid: string) => afkSet.has(jid)
+const trackAfk = (jid: string, acc: { afk?: unknown }) => void (acc.afk ? afkSet.add(jid) : afkSet.delete(jid))
+
+async function loadAfk() {
+  afkSet.clear()
+  for (const d of await col('accounts').find({ afk: { $type: 'object' } }, { projection: { _id: 1 } }).toArray()) afkSet.add(String(d._id))
+  log.info(`Usuarios AFK: ${afkSet.size}`)
+}
+
+// Índices para las búsquedas que se repiten (antes recorrían toda la colección, p. ej. el aviso de rachas cada 5 min)
+function createIndexes() {
+  const accounts = col('accounts')
+  return Promise.all([
+    accounts.createIndex({ 'cooldowns.daily': 1 }, { sparse: true }),
+    accounts.createIndex({ 'profile.marriedTo': 1 }, { sparse: true }),
+    accounts.createIndex({ afk: 1 }, { sparse: true })
+  ]).catch(err => log.warn('No pude crear índices:', errMsg(err)))
+}
+
 const blank = (): Account => ({ wallet: 0, bank: 0, cooldowns: {}, rachas: {}, negocios: {}, afk: null })
 
 export function getAccount(jid: string): Promise<Account> {
   const hit = cache.get(jid)
-  if (hit) return Promise.resolve(hit)
+  if (hit) {
+    cache.delete(jid) // se mueve al final: las cuentas más usadas son las últimas en salir de la memoria
+    cache.set(jid, hit)
+    return Promise.resolve(hit)
+  }
   const inFlight = loading.get(jid)
   if (inFlight) return inFlight
   const p = col('accounts').findOne({ _id: jid as any }).then((doc: any) => {
@@ -86,6 +119,9 @@ export function getAccount(jid: string): Promise<Account> {
     acc.negocios ||= {}
     cache.set(jid, acc)
     saved.set(jid, { wallet: acc.wallet || 0, bank: acc.bank || 0 })
+    optSnap.set(jid, Object.fromEntries(OPTIONAL.map(k => [k, optText((rest as any)[k])])))
+    if (!doc) nuevos.add(jid)
+    trackAfk(jid, acc)
     evict()
     return acc
   }).finally(() => loading.delete(jid))
@@ -97,11 +133,13 @@ function evict() {
   if (cache.size <= CACHE_MAX) return
   for (const jid of cache.keys()) {
     if (cache.size <= CACHE_MAX * 0.8) break
-    if (!dirty.has(jid)) { cache.delete(jid); saved.delete(jid) }
+    if (!dirty.has(jid)) { cache.delete(jid); saved.delete(jid); optSnap.delete(jid); nuevos.delete(jid) }
   }
 }
 
 export function saveAccount(jid: string) {
+  const acc = cache.get(jid)
+  if (acc) trackAfk(jid, acc)
   dirty.add(jid)
   timer ??= setTimeout(flushAccounts, SAVE_DELAY)
 }
@@ -109,16 +147,20 @@ export function saveAccount(jid: string) {
 function buildOp(jid: string) {
   const acc = cache.get(jid)!
   const base = saved.get(jid) || { wallet: 0, bank: 0 }
+  const known = optSnap.get(jid) // si no se conoce lo guardado, se manda todo (como antes)
   const now = Date.now()
   for (const k of Object.keys(acc.cooldowns)) if (now - acc.cooldowns[k] > COOLDOWN_MAX_AGE) delete acc.cooldowns[k]
 
   const dWallet = (acc.wallet || 0) - base.wallet
   const dBank = (acc.bank || 0) - base.bank
   const $set: Record<string, any> = {}, $unset: Record<string, any> = {}, $inc: Record<string, any> = {}, $setOnInsert: Record<string, any> = {}
+  const snap: Record<string, string> = { ...known }
   for (const k of OPTIONAL) {
     const v = (acc as any)[k]
-    const empty = v === undefined || v === null || (typeof v === 'object' && Object.keys(v).length === 0)
-    if (empty) $unset[k] = ''
+    const text = optText(v)
+    if (known && known[k] === text) continue // sin cambios: no se manda
+    snap[k] = text
+    if (text === '') $unset[k] = ''
     else $set[k] = v
   }
   if (dWallet) $inc.wallet = dWallet; else $setOnInsert.wallet = acc.wallet || 0
@@ -126,9 +168,12 @@ function buildOp(jid: string) {
 
   const update: Record<string, any> = {}
   for (const [k, v] of Object.entries({ $set, $unset, $inc, $setOnInsert })) if (Object.keys(v).length) update[k] = v
+  // Cuenta que ya existe y no cambió nada: no hace falta ir a Mongo
+  const nada = !!known && !nuevos.has(jid) && !Object.keys($set).length && !Object.keys($unset).length && !Object.keys($inc).length
   return {
     next: { wallet: acc.wallet || 0, bank: acc.bank || 0 },
-    op: { updateOne: { filter: { _id: jid as any }, update, upsert: true } }
+    snap,
+    op: nada ? null : { updateOne: { filter: { _id: jid as any }, update, upsert: true } }
   }
 }
 
@@ -139,12 +184,27 @@ export async function flushAccounts() {
   const batch = [...dirty].filter(j => cache.has(j))
   dirty.clear()
   const items = batch.map(jid => ({ jid, ...buildOp(jid) }))
+  const sent = items.filter(i => i.op)
+  const done = (i: { jid: string; next: { wallet: number; bank: number }; snap: Record<string, string> }) => {
+    saved.set(i.jid, i.next)
+    optSnap.set(i.jid, i.snap)
+    nuevos.delete(i.jid)
+  }
+  for (const i of items) if (!i.op) done(i)
+  if (!sent.length) return
   try {
-    await col('accounts').bulkWrite(items.map(i => i.op), { ordered: false })
-    for (const i of items) saved.set(i.jid, i.next)
+    await col('accounts').bulkWrite(sent.map(i => i.op!), { ordered: false })
+    for (const i of sent) done(i)
   } catch (err) {
+    // Si Mongo dice cuáles fallaron, solo esos se reintentan: reenviar los que sí entraron duplicaría las monedas ($inc)
+    const raw = (err as any)?.writeErrors
+    const list: any[] = Array.isArray(raw) ? raw : raw ? [raw] : []
+    const failed = list.length && list.every(e => typeof e?.index === 'number') ? new Set<number>(list.map(e => e.index)) : null
+    sent.forEach((i, idx) => {
+      if (failed && !failed.has(idx)) return done(i)
+      dirty.add(i.jid)
+    })
     log.error('No pude guardar cuentas (reintento en 10 s):', errMsg(err))
-    for (const i of items) dirty.add(i.jid)
     timer = setTimeout(flushAccounts, SAVE_DELAY * 5)
   }
 }
@@ -203,7 +263,9 @@ export async function mergeAccounts(from: string, to: string): Promise<boolean> 
   await col('accounts').replaceOne({ _id: to }, merged, { upsert: true })
   await col('accounts').updateMany({ 'profile.marriedTo': from }, { $set: { 'profile.marriedTo': to } })
   await col('accounts').deleteOne({ _id: from })
-  for (const j of [from, to]) { cache.delete(j); saved.delete(j); dirty.delete(j) }
+  for (const j of [from, to]) { cache.delete(j); saved.delete(j); optSnap.delete(j); nuevos.delete(j); dirty.delete(j) }
+  afkSet.delete(from)
+  if (merged.afk) afkSet.add(to); else afkSet.delete(to)
   return true
 }
 
