@@ -78,6 +78,6 @@ export const CATEGORY_TITLES: Record<string, string> = {
   negocios: 'Negocios',
   grupos: 'Grupos',
   diversion: 'Diversión',
-  stickers: 'Stickers',
+  pets: 'Pets',
   owner: 'Owner'
 }

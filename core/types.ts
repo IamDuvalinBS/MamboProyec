@@ -1,3 +1,4 @@
+import type { EstadoPets } from './PetsBase.js'
 // Tipos compartidos del bot. Si un comando necesita algo nuevo en `ctx`, agrégalo aquí.
 export type Sock = any // socket de Baileys (el fork no trae tipos)
 export type Msg = any // mensaje de Baileys
@@ -13,7 +14,7 @@ export interface Account {
   profile?: any
   gachaClaim?: any
   prestamo?: any
-  mascotas?: any
+  mascotas?: EstadoPets
   stats?: { comandos: number; desde: number }
 }
 
