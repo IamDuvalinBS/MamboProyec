@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { config } from '../../core/config.js'
 import { log, errMsg } from '../../core/logger.js'
+import { card } from '../../core/style.js'
 import { cargarBaileys } from './s.js'
 import type { Plugin } from '../../core/types.js'
 
@@ -13,6 +14,10 @@ const MAX_BOOM_LIMIT = 50
 const BURST_DELAY_MS = 110
 
 if (!fs.existsSync(CACHE_DIR)) fs.mkdirSync(CACHE_DIR, { recursive: true })
+
+// Estilo principal del bot: las tarjetas de core/style.ts (⧼emoji⧽ ```##``` *TÍTULO*, relato y tips en cita).
+const tarjeta = ({ emoji, titulo, relato, lineas, tip }: { emoji: string; titulo: string; relato?: string; lineas?: string[]; tip?: string | string[] }) =>
+  card({ emoji, title: titulo, story: relato, lines: lineas, tip })
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -188,89 +193,117 @@ export default {
     const quotedRoot = unwrapMessage(context?.quotedMessage)
     const quotedSticker = quotedRoot?.stickerMessage
 
+    const ayudaComandos = [
+      `• *${prefix}rs save <nombre>* — Guardar sticker`,
+      `• *${prefix}rs <nombre>* — Reaccionar con un sticker`,
+      `• *${prefix}rs boom <nombre> <cantidad>* — Enviar ráfaga`,
+      `• *${prefix}rs boom2 <rondas>* — Usar todos los stickers`,
+      `• *${prefix}rs list* — Ver stickers guardados`,
+      `• *${prefix}rs del <nombre>* — Eliminar sticker`
+    ]
+
     try {
       if (sub === 'list' || sub === 'lista') {
         const names = loadAllStickers().map(item => item.name)
         if (!names.length) {
           return reply(
-            `「📂」 STICKERS GUARDADOS\n\n` +
-              `No tienes stickers guardados.\n\n` +
-              `📌 Para guardar uno:\n` +
-              `• Responde a un sticker con ${prefix}rs save <nombre>`
+            tarjeta({
+              emoji: '📂',
+              titulo: 'STICKERS GUARDADOS',
+              relato: 'No tienes stickers guardados.',
+              tip: `Para guardar uno responde a un sticker con *${prefix}rs save <nombre>*.`
+            })
           )
         }
         return reply(
-          `「🎯」 STICKERS DE REACCIÓN\n\n` +
-            `📂 Stickers guardados: ${names.length}\n` +
-            names.map((name, index) => `• ${index + 1}. ${name}`).join('\n') +
-            `\n\n📌 Comandos:\n` +
-            `• ${prefix}rs <nombre> — Reaccionar con un sticker\n` +
-            `• ${prefix}rs boom <nombre> <cantidad> — Enviar ráfaga\n` +
-            `• ${prefix}rs boom2 <rondas> — Usar todos los stickers\n` +
-            `• ${prefix}rs del <nombre> — Eliminar sticker`
+          tarjeta({
+            emoji: '🎯',
+            titulo: 'STICKERS DE REACCIÓN',
+            relato: `Stickers guardados: ${names.length}`,
+            lineas: names.map((name, index) => `• ${index + 1}. ${name}`),
+            tip: [
+              `*${prefix}rs <nombre>* — Reaccionar con un sticker`,
+              `*${prefix}rs boom <nombre> <cantidad>* — Enviar ráfaga`,
+              `*${prefix}rs boom2 <rondas>* — Usar todos los stickers`,
+              `*${prefix}rs del <nombre>* — Eliminar sticker`
+            ]
+          })
         )
       }
 
       if (['del', 'delete', 'rm', 'eliminar'].includes(sub)) {
         const name = sanitizeKey(args.slice(1).join(''))
         if (!name) {
-          return reply(`「⚠️」 NOMBRE REQUERIDO\n\n` + `Indica el nombre del sticker.\n\n` + `📌 Ejemplo:\n` + `• ${prefix}rs del gatoxd`)
+          return reply(tarjeta({ emoji: '⚠️', titulo: 'NOMBRE REQUERIDO', relato: 'Indica el nombre del sticker.', tip: `Ejemplo: *${prefix}rs del gatoxd*` }))
         }
         const file = path.join(CACHE_DIR, `${name}.json`)
         if (!fs.existsSync(file)) {
-          return reply(`「❌」 STICKER NO ENCONTRADO\n\n` + `No existe el sticker: ${name}`)
+          return reply(tarjeta({ emoji: '❌', titulo: 'STICKER NO ENCONTRADO', relato: `No existe el sticker: ${name}` }))
         }
         fs.unlinkSync(file)
         await react('🗑️')
-        return reply(`「🗑️」 STICKER ELIMINADO\n\n` + `📂 Sticker: ${name}\n` + `✅ Se eliminó correctamente.`)
+        return reply(tarjeta({ emoji: '🗑️', titulo: 'STICKER ELIMINADO', lineas: [`• *Sticker:* ${name}`], tip: 'Se eliminó correctamente.' }))
       }
 
       if (sub === 'save' || sub === 'guardar') {
         const name = sanitizeKey(args.slice(1).join(''))
         if (!name) {
           return reply(
-            `「⚠️」 NOMBRE REQUERIDO\n\n` + `Escribe el nombre para guardar el sticker.\n\n` + `📌 Ejemplo:\n` + `• ${prefix}rs save gatoxd`
+            tarjeta({ emoji: '⚠️', titulo: 'NOMBRE REQUERIDO', relato: 'Escribe el nombre para guardar el sticker.', tip: `Ejemplo: *${prefix}rs save gatoxd*` })
           )
         }
         if (!quotedSticker) {
           return reply(
-            `「⚠️」 STICKER NO DETECTADO\n\n` +
-              `Responde directamente a un sticker para guardarlo.\n\n` +
-              `📌 Ejemplo:\n` +
-              `• ${prefix}rs save ${name}`
+            tarjeta({
+              emoji: '⚠️',
+              titulo: 'STICKER NO DETECTADO',
+              relato: 'Responde directamente a un sticker para guardarlo.',
+              tip: `Ejemplo: *${prefix}rs save ${name}*`
+            })
           )
         }
         const payload = cleanStickerPayload(quotedSticker)
         if (!payload.mediaKey || (!payload.directPath && !payload.url)) {
-          return reply(`「❌」 NO SE PUDO GUARDAR\n\n` + `El sticker no contiene los metadatos necesarios.`)
+          return reply(tarjeta({ emoji: '❌', titulo: 'NO SE PUDO GUARDAR', relato: 'El sticker no contiene los metadatos necesarios.' }))
         }
         const duplicate = findDuplicate(getSha256Hex(payload))
         saveSticker(name, payload)
         await react('💾')
         return reply(
           duplicate && duplicate !== name
-            ? `「💾」 STICKER GUARDADO\n\n` + `📂 Nombre: ${name}\n` + `⚠️ El mismo sticker también existe como: ${duplicate}`
-            : `「💾」 STICKER GUARDADO\n\n` +
-                `📂 Nombre: ${name}\n` +
-                `✅ Ya puedes usarlo para reaccionar.\n\n` +
-                `📌 Comando:\n` +
-                `• ${prefix}rs ${name}`
+            ? tarjeta({
+                emoji: '💾',
+                titulo: 'STICKER GUARDADO',
+                lineas: [`• *Nombre:* ${name}`],
+                tip: `El mismo sticker también existe como: ${duplicate}`
+              })
+            : tarjeta({
+                emoji: '💾',
+                titulo: 'STICKER GUARDADO',
+                lineas: [`• *Nombre:* ${name}`],
+                tip: [`Ya puedes usarlo para reaccionar.`, `Comando: *${prefix}rs ${name}*`]
+              })
         )
       }
 
       if (sub === 'boom' || sub === 'boom2') {
         if (!context?.stanzaId) {
           return reply(
-            `「⚠️」 MENSAJE REQUERIDO\n\n` +
-              `Responde al mensaje al que quieres enviar las reacciones.\n\n` +
-              `📌 Comando:\n` +
-              `• ${prefix}rs ${sub}`
+            tarjeta({
+              emoji: '⚠️',
+              titulo: 'MENSAJE REQUERIDO',
+              relato: 'Responde al mensaje al que quieres enviar las reacciones.',
+              tip: `Comando: *${prefix}rs ${sub}*`
+            })
           )
         }
         const parentKey = buildParentKey(sock, from, msg, context)
         const saved = loadAllStickers()
         let stickers: any[] = []
         let count = DEFAULT_BOOM_COUNT
+
+        const sinStickers = (relato: string) =>
+          tarjeta({ emoji: '📂', titulo: 'SIN STICKERS GUARDADOS', relato, tip: `Comando: *${prefix}rs save <nombre>*` })
 
         if (sub === 'boom') {
           const nameArg = String(args[1] || '').trim()
@@ -280,7 +313,12 @@ export default {
             const found = loadSticker(nameArg)
             if (!found) {
               return reply(
-                `「❌」 STICKER NO ENCONTRADO\n\n` + `No se encontró: ${sanitizeKey(nameArg)}\n\n` + `📌 Usa ${prefix}rs list para ver los guardados.`
+                tarjeta({
+                  emoji: '❌',
+                  titulo: 'STICKER NO ENCONTRADO',
+                  relato: `No se encontró: ${sanitizeKey(nameArg)}`,
+                  tip: `Usa *${prefix}rs list* para ver los guardados.`
+                })
               )
             }
             stickers = [found.stickerMessage]
@@ -290,19 +328,17 @@ export default {
           } else if (saved.length) {
             stickers = [saved[0].stickerMessage]
           } else {
-            return reply(`「📂」 SIN STICKERS GUARDADOS\n\n` + `Guarda primero un sticker.\n\n` + `📌 Comando:\n` + `• ${prefix}rs save <nombre>`)
+            return reply(sinStickers('Guarda primero un sticker.'))
           }
           // Corrección: en el original, "boom <número>" sin nombre dejaba la lista vacía y fallaba; ahora usa el sticker citado o el primero guardado.
           if (!stickers.length) {
             if (quotedSticker) stickers = [cleanStickerPayload(quotedSticker)]
             else if (saved.length) stickers = [saved[0].stickerMessage]
-            else {
-              return reply(`「📂」 SIN STICKERS GUARDADOS\n\n` + `Guarda primero un sticker.\n\n` + `📌 Comando:\n` + `• ${prefix}rs save <nombre>`)
-            }
+            else return reply(sinStickers('Guarda primero un sticker.'))
           }
         } else {
           if (!saved.length) {
-            return reply(`「📂」 SIN STICKERS GUARDADOS\n\n` + `No hay stickers para enviar.\n\n` + `📌 Comando:\n` + `• ${prefix}rs save <nombre>`)
+            return reply(sinStickers('No hay stickers para enviar.'))
           }
           const roundsRaw = Number.parseInt(String(args[1] || '1'), 10)
           const rounds = Number.isFinite(roundsRaw) && roundsRaw > 0 ? Math.min(MAX_BOOM_LIMIT, roundsRaw) : 1
@@ -323,7 +359,14 @@ export default {
       if (requested) {
         const found = loadSticker(requested)
         if (!found) {
-          return reply(`「❌」 STICKER NO ENCONTRADO\n\n` + `No se encontró: ${requested}\n\n` + `📌 Usa ${prefix}rs list para ver los stickers guardados.`)
+          return reply(
+            tarjeta({
+              emoji: '❌',
+              titulo: 'STICKER NO ENCONTRADO',
+              relato: `No se encontró: ${requested}`,
+              tip: `Usa *${prefix}rs list* para ver los stickers guardados.`
+            })
+          )
         }
         const parentKey = buildParentKey(sock, from, msg, context)
         await sendAssociation(sock, from, parentKey, found.stickerMessage)
@@ -338,20 +381,11 @@ export default {
         return
       }
 
-      return reply(
-        `「🎯」 REACSTICKER\n\n` +
-          `📌 Comandos:\n` +
-          `• ${prefix}rs save <nombre> — Guardar sticker\n` +
-          `• ${prefix}rs <nombre> — Reaccionar con un sticker\n` +
-          `• ${prefix}rs boom <nombre> <cantidad> — Enviar ráfaga\n` +
-          `• ${prefix}rs boom2 <rondas> — Usar todos los stickers\n` +
-          `• ${prefix}rs list — Ver stickers guardados\n` +
-          `• ${prefix}rs del <nombre> — Eliminar sticker`
-      )
+      return reply(tarjeta({ emoji: '🎯', titulo: 'REACSTICKER', lineas: ayudaComandos }))
     } catch (error: any) {
       await react('❌')
       log.warn(`[reacsticker] Error: ${errMsg(error)}`)
-      return reply(`「❌」 ERROR EN REACSTICKER\n\n` + `📌 Detalle: ${error?.message || String(error)}`)
+      return reply(tarjeta({ emoji: '❌', titulo: 'ERROR EN REACSTICKER', relato: `Detalle: ${error?.message || String(error)}` }))
     }
   }
 } satisfies Plugin
