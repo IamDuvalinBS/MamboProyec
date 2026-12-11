@@ -17,9 +17,11 @@
     "@fer2809fl/baileys": "github:Fer2809fl/baileys#main",
     "@napi-rs/canvas": "^0.1.53",
     "@vreden/youtube_scraper": "latest",
+    "btch-downloader": "latest",
     "mongodb": "^6.10.0",
     "pino": "^9.4.0",
     "tsx": "^4.19.0",
+    "undici": "^6.21.0",
     "youtubei.js": "latest"
   },
   "devDependencies": {

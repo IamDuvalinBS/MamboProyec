@@ -3,12 +3,16 @@ services:
   - type: web
     name: mambo-bot
     runtime: node
-    buildCommand: npm install
+    buildCommand: npm install && mkdir -p bin && (curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux -o bin/yt-dlp && chmod +x bin/yt-dlp || echo 'sin yt-dlp')
     startCommand: npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
         value: 22
+      - key: YTDLP_BIN # yt-dlp se baja en el build
+        value: ./bin/yt-dlp
+      - key: PROXY_URL # opcional: proxy para las descargas si la IP del hosting está bloqueada (http://usuario:clave@host:puerto)
+        sync: false
       - key: TZ
         value: America/Mexico_City
       - key: ESPEJO_SESION_MONGO # la sesión de WhatsApp se guarda en Mongo (el disco de Render se borra en cada deploy)

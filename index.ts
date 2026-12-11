@@ -22,6 +22,14 @@ if (!config.mongoUri) {
   process.exit(1)
 }
 
+// Si el hosting tiene la IP bloqueada (403 en tikwm, etc.), PROXY_URL manda por un proxy todas las peticiones fetch del bot
+// (descargas, APIs). No toca la conexión de WhatsApp. Formato: http://usuario:clave@host:puerto
+if (process.env.PROXY_URL) {
+  const { ProxyAgent, setGlobalDispatcher } = await import('undici')
+  setGlobalDispatcher(new ProxyAgent(process.env.PROXY_URL))
+  log.ok('Proxy activo para las descargas.')
+}
+
 startServer()
 await connectDB()
 await Promise.all([loadFunados(), loadFoto()])
