@@ -28,7 +28,7 @@ export default {
       xpTotal += r.xp
       if (r.subioNivel) nivel = r.nivel
       const emoji = r.emoji || (r.exito ? t.emoji : t.emojiFallo || '⚠️')
-      lineas.push(`${emoji} *${nombreDe(t)}* ›› ${conSigno(delta)}`)
+      lineas.push(`${emoji} *${nombreDe(t)}* ›› ${r.exito && r.pago ? r.pago : conSigno(delta)}`)
     }
 
     if (!realizados) return reply('⏳ Todos los trabajos se encuentran en espera. Intenta nuevamente más tarde.')

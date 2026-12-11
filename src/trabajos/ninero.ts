@@ -1,10 +1,10 @@
-import { card } from '../../core/style.js'
-import { money, fmt, pick, rand } from '../../core/utils.js'
+import { card, waitText } from '../../core/style.js'
+import { fmt, pick, rand, tag } from '../../core/utils.js'
 import { saveAccount } from '../../core/database.js'
 import type { Plugin } from '../../core/types.js'
 import { failChance } from '../economia/daily.js'
 import { crearTrabajo, type Suceso } from '../economia/oficios.js'
-import { barra, crearTienda, estadoTrabajo, gastar, menuTrabajo, tiene, type Articulo, type EstadoBase } from './tiendas.js'
+import { barra, crearTienda, estadoTrabajo, gastar, medalla, menuTrabajo, tiene, topTrabajo, type Articulo, type EstadoBase } from './tiendas.js'
 
 // ═════════ .niñero — cuidar a Mochi, la bebé de Duva y Sarita ═════════
 // Cada turno Mochi necesita 1 a 3 cosas (se ven antes con .bebe). Si llevas lo que pide, el turno sale mejor:
@@ -19,13 +19,29 @@ const BEBE = 'Mochi'
 interface EstadoNinero extends EstadoBase {
   turnos: number
   confianza: number // 0-100: qué tanto confían Duva y Sarita en ti
-  animo: number // 0-100: ánimo de la bebé
+  animo: number // 0-100: ánimo de la bebé (solo sube con .mimar y baja con las horas)
+  animoTs: number
+  mimarTs: number
   perfectos: number // turnos perfectos seguidos
+  mejorPerfectos: number
+  exitos: number
+  fallos: number
   necesidades: string[] // lo que pedirá en el próximo turno
 }
 
-const inicial = () => ({ turnos: 0, confianza: 20, animo: 60, perfectos: 0, necesidades: [] as string[] })
-const cargar = (jid: string) => estadoTrabajo<EstadoNinero>(jid, CLAVE, inicial)
+const inicial = () => ({ turnos: 0, confianza: 20, animo: 40, animoTs: Date.now(), mimarTs: 0, perfectos: 0, mejorPerfectos: 0, exitos: 0, fallos: 0, necesidades: [] as string[] })
+const ANIMO_BAJA_POR_HORA = 2
+const MIMAR_ESPERA = 20 * 60_000
+/** Bono de paga por el ánimo de la bebé: +1% por cada 5 de ánimo (máx. +20%) */
+const bonoAnimo = (a: number) => Math.min(20, Math.floor(a / 5))
+async function cargar(jid: string) {
+  const e = await estadoTrabajo<EstadoNinero>(jid, CLAVE, inicial)
+  e.animoTs ??= Date.now(); e.mimarTs ??= 0; e.exitos ??= 0; e.fallos ??= 0; e.mejorPerfectos ??= e.perfectos || 0
+  // El ánimo baja solo con las horas: hay que mimarla para mantener el bono
+  e.animo = clamp(e.animo - ((Date.now() - e.animoTs) / 3_600_000) * ANIMO_BAJA_POR_HORA)
+  e.animoTs = Date.now()
+  return e
+}
 
 // ───────────── Catálogo ─────────────
 const ARTICULOS: Articulo[] = [
@@ -196,12 +212,12 @@ const ninero = crearTrabajo({
       if (tiene(e, 'primerosauxilios')) perdida = Math.round(perdida / 2)
       deltaConf = -3
       e.perfectos = 0
-      e.animo = clamp(e.animo - 15)
+      e.fallos++
       resultado = { exito: false, relato, monto: perdida }
     } else {
       const s = pick(EXITOS)
       const perfecto = sinAtender.length === 0
-      let bono = rango.bono + Math.min(10, Math.floor(e.confianza / 10)) + atendidas * 8
+      let bono = rango.bono + Math.min(10, Math.floor(e.confianza / 10)) + atendidas * 8 + bonoAnimo(e.animo)
       if (tiene(e, 'cuentos')) bono += 10
       if (tiene(e, 'cuna')) bono += 5
       if (tiene(e, 'gafete')) bono += 15
@@ -216,7 +232,8 @@ const ninero = crearTrabajo({
       }
       deltaConf = perfecto ? 2 : 1
       e.perfectos = perfecto ? e.perfectos + 1 : 0
-      e.animo = clamp(e.animo + (perfecto ? 10 : 5))
+      e.mejorPerfectos = Math.max(e.mejorPerfectos, e.perfectos)
+      e.exitos++
       resultado = {
         exito: true, relato, monto: Math.round(rand(s.min, s.max) * (1 + bono / 100)),
         victoria: perfecto, titulo: perfecto ? 'CUIDADO PERFECTO' : 'CUIDADO EXITOSO', emoji: perfecto ? '🥰' : '🍼'
@@ -227,7 +244,7 @@ const ninero = crearTrabajo({
     const antesConf = e.confianza
     e.confianza = clamp(e.confianza + deltaConf)
     lineas.push(`🤝 *Confianza* ›› ${e.confianza}/100 (${e.confianza >= antesConf ? '+' : ''}${e.confianza - antesConf})`)
-    lineas.push(`${animoEmoji(e.animo)} *Ánimo de ${BEBE}* ›› ${barra(e.animo)} ${e.animo}%`)
+    lineas.push(`${animoEmoji(e.animo)} *Ánimo de ${BEBE}* ›› ${barra(e.animo)} ${Math.round(e.animo)}% (+${bonoAnimo(e.animo)}% de paga · sube con *.mimar*)`)
     if (e.perfectos >= 2) lineas.push(`🌟 *Turnos perfectos seguidos* ›› ${e.perfectos}`)
     if (rango.nombre !== antesRango.nombre) lineas.push(`🎖️ *¡Ascendiste!* ›› ${rango.emoji} ${rango.nombre} (+${rango.bono}% de paga)`)
     const nuevos = CAPITULOS.filter(c => c.desde > antesTurnos && c.desde <= e.turnos)
@@ -285,13 +302,93 @@ const bebe = {
       emoji: '👶', title: `${BEBE.toUpperCase()}, LA BEBÉ`,
       story: pick(e.necesidades.map(id => NECESIDADES[id].nota)),
       lines: [
-        `${animoEmoji(e.animo)} *Ánimo* ›› ${barra(e.animo)} ${e.animo}%`,
-        `🤝 *Confianza de Duva y Sarita* ›› ${barra(e.confianza)} ${e.confianza}/100`,
+        `${animoEmoji(e.animo)} *Ánimo* ›› ${barra(e.animo)} ${Math.round(e.animo)}% (+${bonoAnimo(e.animo)}% de paga)`,
+        `🤝 *Confianza de Duva y Sarita* ›› ${barra(e.confianza)} ${Math.round(e.confianza)}/100`,
         `${r.emoji} *Rango* ›› ${r.nombre} · ${fmt(e.turnos)} turnos${sig ? ` (siguiente a los ${sig.desde})` : ' (máximo)'}`,
         '', '*PRÓXIMO TURNO*', ...pedido
       ],
       tip: faltan.length ? `Te falta cubrir ${faltan.length}. Compra en *.tiendaniñero* y luego usa *.niñero*.` : 'Vas preparado: usa *.niñero* cuando se acabe la espera.'
     }))
+  }
+} satisfies Plugin
+
+const mimar = {
+  name: 'mimar',
+  aliases: ['mimarbebe', 'consentir'],
+  category: CATEGORIA,
+  description: `Mima a ${BEBE}: sube su ánimo y tu ganancia como niñero (cada 20 min)`,
+  async run({ sender, reply }) {
+    const e = await cargar(sender)
+    const falta = e.mimarTs + MIMAR_ESPERA - Date.now()
+    if (falta > 0) return reply(waitText(falta))
+    let sube = 15
+    const extra: string[] = []
+    if (gastar(e, 'sonajero')) { sube += 10; extra.push(`🪇 *Sonajero* ›› jugaron juntos (+10 extra · ${e.inv.sonajero || 0} usos)`) }
+    const antes = e.animo
+    e.animo = clamp(e.animo + sube)
+    e.mimarTs = Date.now()
+    saveAccount(sender)
+    await reply(card({
+      emoji: animoEmoji(e.animo), title: `MIMASTE A ${BEBE.toUpperCase()}`,
+      story: pick([`${BEBE} te abrazó el cuello y no te quería soltar.`, `${BEBE} se rió tanto que le dio hipo.`, `Le cantaste una canción inventada y ${BEBE} aplaudió.`, `${BEBE} te enseñó su juguete favorito con muchísima seriedad.`]),
+      lines: [`💖 *Ánimo* ›› ${barra(e.animo)} ${Math.round(antes)}% → ${Math.round(e.animo)}%`, `💰 *Bono de paga* ›› +${bonoAnimo(e.animo)}% en tu próximo *.niñero*`, ...extra],
+      tip: `El ánimo baja ${ANIMO_BAJA_POR_HORA} por hora; vuelve a mimarla cada 20 minutos.`
+    }))
+  }
+} satisfies Plugin
+
+const estado = {
+  name: 'estadoniñero',
+  aliases: ['estadoninero', 'statusniñero', 'statusninero', 'perfilniñero', 'perfilninero'],
+  category: CATEGORIA,
+  description: `Tu estado completo como niñero y el de ${BEBE}: nivel, rango, bonos y más`,
+  async run({ sender, reply }) {
+    const e = await cargar(sender)
+    const r = rangoDe(e.turnos)
+    const sig = siguienteRango(e.turnos)
+    const nivel = 1 + Math.floor(e.turnos / 5)
+    const bonos = [
+      `rango +${r.bono}%`, `confianza +${Math.min(10, Math.floor(e.confianza / 10))}%`, `ánimo +${bonoAnimo(e.animo)}%`,
+      ...(tiene(e, 'cuentos') ? ['cuentos +10%'] : []), ...(tiene(e, 'cuna') ? ['cuna +5%'] : []), ...(tiene(e, 'gafete') ? ['gafete +15%'] : [])
+    ]
+    const total = r.bono + Math.min(10, Math.floor(e.confianza / 10)) + bonoAnimo(e.animo) + (tiene(e, 'cuentos') ? 10 : 0) + (tiene(e, 'cuna') ? 5 : 0) + (tiene(e, 'gafete') ? 15 : 0)
+    const intentos = e.exitos + e.fallos
+    const equipo = ARTICULOS.filter(a => a.tipo === 'permanente' && tiene(e, a.id)).map(a => a.emoji).join(' ') || 'ninguno'
+    const faltan = e.necesidades.filter(id => !cubierta(e, id))
+    await reply(card({
+      emoji: '👶', title: 'ESTADO DEL NIÑERO',
+      lines: [
+        '*TÚ*',
+        `${r.emoji} *Rango* ›› ${r.nombre}${sig ? ` · siguiente: ${sig.nombre} a los ${sig.desde} turnos` : ' (máximo)'}`,
+        `⭐ *Nivel* ›› ${nivel} ${barra(e.turnos % 5, 5, 5)} (${e.turnos % 5}/5 turnos)`,
+        `📅 *Turnos* ›› ${fmt(e.turnos)} · ✅ ${e.exitos} bien · ❌ ${e.fallos} mal${intentos ? ` (${Math.round((e.exitos / intentos) * 100)}% de éxito)` : ''}`,
+        `🌟 *Perfectos seguidos* ›› ${e.perfectos} (récord ${e.mejorPerfectos})`,
+        `🤝 *Confianza* ›› ${barra(e.confianza)} ${Math.round(e.confianza)}/100`,
+        `💰 *Bonos de paga* ›› +${total}% (${bonos.join(', ')})`,
+        `🛠️ *Equipo permanente* ›› ${equipo}`,
+        `📖 *Capítulos* ›› ${CAPITULOS.filter(c => e.turnos >= c.desde).length}/${CAPITULOS.length}`,
+        '', `*${BEBE.toUpperCase()}*`,
+        `${animoEmoji(e.animo)} *Ánimo* ›› ${barra(e.animo)} ${Math.round(e.animo)}%`,
+        `${e.necesidades.map(id => NECESIDADES[id].emoji).join(' ') || '—'} *Pedirá en el próximo turno* ›› ${faltan.length ? `te falta cubrir ${faltan.length}` : 'ya lo tienes todo'}`
+      ],
+      tip: ['Sube el ánimo con *.mimar*, mira lo que pedirá con *.bebe* y compara con *.topniñeros*.']
+    }))
+  }
+} satisfies Plugin
+
+const top = {
+  name: 'topniñeros',
+  aliases: ['topninero', 'topniñero', 'topninos', 'topniñeras'],
+  category: CATEGORIA,
+  description: 'Ranking de los mejores niñeros por turnos y confianza',
+  async run({ reply }) {
+    const filas = await topTrabajo(CLAVE, 'turnos', 'confianza')
+    if (!filas.length) return reply('Todavía nadie ha cuidado a Mochi. Sé el primero con *.niñero*.')
+    await reply(card({
+      emoji: '🏆', title: 'TOP NIÑEROS',
+      story: `Quienes más han cuidado a ${BEBE}.`,
+      lines: filas.map((f, i) => `${medalla(i)} ${tag(f.jid)} ›› ${rangoDe(f.e.turnos).emoji} ${fmt(f.e.turnos)} turnos · 🤝 ${Math.round(f.e.confianza || 0)}`)
+    }), { mentions: filas.map(f => f.jid) })
   }
 } satisfies Plugin
 
@@ -329,13 +426,16 @@ const menu = {
     comandos: [
       ['.niñero', 'Haz tu turno de cuidado (cada 1 hora)'],
       ['.bebe', `Mira cómo está ${BEBE} y qué pedirá el próximo turno`],
+      ['.mimar', `Sube el ánimo de ${BEBE} y tu bono de paga (cada 20 min)`],
+      ['.estadoniñero', 'Tu nivel, rango, bonos y el estado de la bebé'],
+      ['.topniñeros', 'Ranking de los mejores niñeros'],
       ['.tiendaniñero', 'Biberones, pañales, juguetes y equipo profesional'],
       ['.comprarniñero <artículo> [cantidad]', 'Compra en la tienda'],
       ['.mochilaniñero', 'Tu inventario, rango y confianza'],
       ['.lorebebe [número]', 'La historia de Duva, Sarita y la bebé']
     ],
-    tips: ['Si no llevas lo que ella pide, el turno sale mal y pierdes dinero.', 'Con más confianza llegan las propinas de Duva y Sarita.']
+    tips: ['Si no llevas lo que ella pide, el turno sale mal y pierdes dinero.', 'Con más confianza llegan las propinas de Duva y Sarita.', 'El ánimo de la bebé ya no sube cuidándola: mímala con *.mimar* para ganar más.']
   }))
 } satisfies Plugin
 
-export default [ninero, menu, bebe, tienda, comprar, mochila, lore] satisfies Plugin[]
+export default [ninero, menu, bebe, mimar, estado, top, tienda, comprar, mochila, lore] satisfies Plugin[]

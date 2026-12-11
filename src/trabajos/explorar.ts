@@ -1,10 +1,10 @@
-import { card } from '../../core/style.js'
+import { card, waitText } from '../../core/style.js'
 import { fmt, pick, rand } from '../../core/utils.js'
 import { saveAccount } from '../../core/database.js'
 import type { Plugin } from '../../core/types.js'
 import { failChance } from '../economia/daily.js'
 import { crearTrabajo, type Suceso } from '../economia/oficios.js'
-import { crearTienda, estadoTrabajo, gastar, menuTrabajo, tiene, type Articulo, type EstadoBase } from './tiendas.js'
+import { barra, crearTienda, estadoTrabajo, gastar, menuTrabajo, tiene, type Articulo, type EstadoBase } from './tiendas.js'
 
 // ═════════ .explorar — zonas que se desbloquean, peligros y armamento de defensa ═════════
 // Cada zona usa un tramo de los hallazgos del bot original (más profundo = mejor botín) y tiene su peligro.
@@ -13,9 +13,16 @@ import { crearTienda, estadoTrabajo, gastar, menuTrabajo, tiene, type Articulo, 
 const CLAVE = 'explorar'
 const CATEGORIA = 'Explorar'
 
-interface EstadoExp extends EstadoBase { exploraciones: number; ataques: number; repelidos: number }
-const inicial = () => ({ exploraciones: 0, ataques: 0, repelidos: 0 })
-const cargar = (jid: string) => estadoTrabajo<EstadoExp>(jid, CLAVE, inicial)
+interface EstadoExp extends EstadoBase { exploraciones: number; ataques: number; repelidos: number; vida: number; curarTs: number }
+const inicial = () => ({ exploraciones: 0, ataques: 0, repelidos: 0, vida: 100, curarTs: 0 })
+const VIDA_MINIMA = 20 // por debajo de esto estás muy herido para explorar
+const CURAR_ESPERA = 30 * 60_000
+const CURAR_VIDA = 30
+async function cargar(jid: string) {
+  const e = await estadoTrabajo<EstadoExp>(jid, CLAVE, inicial)
+  e.vida ??= 100; e.curarTs ??= 0 // cuentas de la versión anterior
+  return e
+}
 
 interface Zona { id: string; nombre: string; emoji: string; desde: number; peligro: number; perdida: [number, number]; tramo: [number, number]; amenazas: string[] }
 const ZONAS: Zona[] = [
@@ -75,8 +82,9 @@ const explorar = crearTrabajo({
   cooldownMs: 90 * 60 * 1000,
   exitos: EXITOS,
   async validar({ sender, args }) {
-    if (!args[0]) return null
     const e = await cargar(sender)
+    if (e.vida <= VIDA_MINIMA) return `🩸 Estás muy herido (${Math.round(e.vida)}% de vida). Cúrate con *.curar* antes de volver a explorar.`
+    if (!args[0]) return null
     const z = buscarZona(args[0])
     if (!z) return `⚠️ No conozco esa zona. Mira las zonas con *.zonas*.`
     if (e.exploraciones < z.desde) return `🔒 *${z.nombre}* se desbloquea a las ${z.desde} exploraciones (llevas ${e.exploraciones}).`
@@ -90,7 +98,7 @@ const explorar = crearTrabajo({
     const lineas: string[] = [`${z.emoji} *Zona* ›› ${z.nombre} · defensa ${def}`]
 
     // ¿Te atacan?
-    const p = Math.max(0.02, z.peligro * (1 - Math.min(0.7, def / 12)))
+    const p = Math.max(0.02, z.peligro * (1 - Math.min(0.7, def / 12)) * (e.vida < 50 ? 1.4 : 1)) // herido = más expuesto
     if (Math.random() < failChance(p, sender)) {
       e.ataques++
       // El mejor arma que tengas se desgasta
@@ -103,6 +111,12 @@ const explorar = crearTrabajo({
       if (gastar(e, 'botiquin')) { perdida = 0; lineas.push('🩹 *Botiquín* ›› te curaste a tiempo y no perdiste nada') }
       else if (!arma) lineas.push('⚠️ *Sin defensa* ›› compra armamento en *.tiendaexplorar*')
       if (perdida === 0) e.repelidos++
+      // Daño aleatorio: una emboscada duele mucho; la defensa y el botiquín lo suavizan
+      const zi = ZONAS.indexOf(z)
+      let dano = Math.round(rand(12, 30) * (1 + zi * 0.15) * (1 - Math.min(0.6, def / 12)))
+      if (perdida === 0) dano = Math.round(dano / 2)
+      e.vida = Math.max(1, e.vida - dano)
+      lineas.push(`❤️ *Vida* ›› ${barra(e.vida)} ${Math.round(e.vida)}% (-${dano})`)
       saveAccount(sender)
       return { exito: false, monto: perdida, relato: pick(z.amenazas), lineas, titulo: 'EMBOSCADA EN LA EXPEDICIÓN', emoji: z.emoji, tip: def ? undefined : 'Sin armamento todo ataque te sale caro.' }
     }
@@ -116,6 +130,12 @@ const explorar = crearTrabajo({
     if (tiene(e, 'mochilaexp')) bono += 15
     if (gastar(e, 'mapa')) { bono += 30; lineas.push('🗺️ *Mapa* ›› seguiste el mapa de la región (+30%)') }
     if (bono) lineas.push(`🎒 *Equipo* ›› +${bono}% de botín`)
+    // Daño aleatorio: cuanto peor el hallazgo (menos botín), más te desgastaste
+    const tramo = EXITOS.slice(a, b + 1)
+    const malo = 1 - tramo.indexOf(s) / Math.max(1, tramo.length - 1)
+    const dano = Math.round(rand(0, 8) * (0.4 + 0.6 * malo) * (1 + ZONAS.indexOf(z) * 0.2) * (1 - Math.min(0.6, def / 12)))
+    e.vida = Math.max(1, e.vida - dano)
+    lineas.push(`❤️ *Vida* ›› ${barra(e.vida)} ${Math.round(e.vida)}%${dano ? ` (-${dano})` : ''}`)
     const prox = ZONAS.find(x => x.desde > e.exploraciones)
     lineas.push(`🧭 *Exploraciones* ›› ${fmt(e.exploraciones)}${prox ? ` (siguiente zona: ${prox.nombre} a las ${prox.desde})` : ''}`)
     saveAccount(sender)
@@ -138,6 +158,7 @@ const [tienda, comprar, mochila] = crearTienda({
   },
   inicial,
   detalles: (e: EstadoExp) => [
+    `❤️ *Vida* ›› ${barra(e.vida ?? 100)} ${Math.round(e.vida ?? 100)}%`,
     `${zonaDe(e).emoji} *Zona actual* ›› ${zonaDe(e).nombre}`,
     `🧭 *Exploraciones* ›› ${fmt(e.exploraciones)} · ⚔️ ataques: ${e.ataques}`,
     `🛡️ *Defensa total* ›› ${defensaTotal(e)}`
@@ -160,6 +181,29 @@ const zonas = {
   }
 } satisfies Plugin
 
+const curar = {
+  name: 'curar',
+  aliases: ['curarme', 'sanar'],
+  category: CATEGORIA,
+  description: `Recupera ${CURAR_VIDA}% de vida tras explorar (cada 30 minutos)`,
+  async run({ sender, reply }) {
+    const e = await cargar(sender)
+    if (e.vida >= 100) return reply('❤️ Ya tienes la vida al 100%. No necesitas curarte.')
+    const falta = e.curarTs + CURAR_ESPERA - Date.now()
+    if (falta > 0) return reply(waitText(falta))
+    const antes = e.vida
+    e.vida = Math.min(100, e.vida + CURAR_VIDA)
+    e.curarTs = Date.now()
+    saveAccount(sender)
+    await reply(card({
+      emoji: '🩹', title: 'TE CURASTE',
+      story: pick(['Te vendaste las heridas y descansaste a la sombra de un árbol.', 'Limpiaste los rasguños con agua del río y te echaste una siesta.', 'Te curaste con hierbas y un poco de paciencia.']),
+      lines: [`❤️ *Vida* ›› ${Math.round(antes)}% → ${barra(e.vida)} ${Math.round(e.vida)}%`],
+      tip: e.vida >= 100 ? 'Estás al 100%: listo para volver a explorar.' : `Puedes curarte de nuevo en 30 minutos (+${CURAR_VIDA}%).`
+    }))
+  }
+} satisfies Plugin
+
 const menu = {
   name: 'menuexplorar',
   aliases: ['menuexploracion', 'menuexplorador'],
@@ -170,13 +214,14 @@ const menu = {
     historia: 'Recorre zonas cada vez más profundas, esquiva emboscadas con tu armamento y vuelve con tesoro. Entra en *.allw*, *.oficios* y tu *.sueldo*.',
     comandos: [
       ['.explorar [zona]', 'Sal de expedición (cada 1 h 30 min)'],
+      ['.curar', `Recupera ${CURAR_VIDA}% de vida (cada 30 min). Cada exploración te daña`],
       ['.zonas', 'Zonas, requisitos y peligro'],
       ['.tiendaexplorar', 'Armamento de defensa, mapas y equipo'],
       ['.comprarexplorar <artículo> [cantidad]', 'Compra en la tienda'],
       ['.mochilaexplorar', 'Tu equipo, defensa y progreso']
     ],
-    tips: ['El armamento se desgasta con cada ataque; revísalo en tu mochila.', 'Los botiquines y mapas se usan solos.']
+    tips: ['Cada exploración te quita vida (más si te va mal); con poca vida eres más vulnerable y bajo el 20% no puedes salir.', 'El armamento reduce el daño y se desgasta con cada ataque; revísalo en tu mochila.', 'Los botiquines y mapas se usan solos.']
   }))
 } satisfies Plugin
 
-export default [explorar, menu, zonas, tienda, comprar, mochila] satisfies Plugin[]
+export default [explorar, menu, curar, zonas, tienda, comprar, mochila] satisfies Plugin[]

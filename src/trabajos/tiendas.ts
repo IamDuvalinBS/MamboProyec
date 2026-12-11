@@ -1,7 +1,7 @@
 import { card } from '../../core/style.js'
 import { fmt, money } from '../../core/utils.js'
 import { getProfile } from '../../core/profile.js'
-import { saveAccount } from '../../core/database.js'
+import { col, flushAccounts, saveAccount } from '../../core/database.js'
 import type { Plugin } from '../../core/types.js'
 
 // ═════════ Código compartido (c-tiendas) ═════════
@@ -131,7 +131,7 @@ export function crearTienda(c: ConfigTienda): Plugin[] {
         await reply(card({
           emoji: '🛍️', title: 'COMPRA REALIZADA',
           story: `Compraste ${cantidad > 1 ? `${cantidad} × ` : ''}*${a.nombre}* ${a.emoji}.`,
-          lines: [`💸 *COSTO::* -${money(costo)}`, `⛁ *CARTERA::* ${money(account.wallet)}`, a.tipo === 'permanente' ? '🎒 *TIENES::* permanente' : `🎒 *TIENES::* ${fmt(e.inv[a.id])} ${a.tipo === 'durable' ? 'usos' : 'unidades'}`],
+          lines: [`💸 *COSTO::* -${money(costo)}`, `⛁ *CARTERA::* ${money(account.wallet)}`, a.tipo === 'permanente' ? '🎒 *TIENES::* permanente' : `🎒 *TIENES::* ${fmt(e.inv[a.id])} ${a.tipo === 'durable' ? 'usos' : e.inv[a.id] === 1 ? 'unidad' : 'unidades'}`],
           tip: `Mira todo lo que tienes con *.${nm}*.`
         }))
       }
@@ -166,3 +166,15 @@ export function menuTrabajo(o: { emoji: string; titulo: string; historia: string
     tip: o.tips
   })
 }
+
+/** Ranking de un trabajo: lee profile.eco.trabajos[clave] de todas las cuentas y ordena por `campo` (desc), luego por `desempate`. */
+export async function topTrabajo(clave: string, campo: string, desempate: string, limite = 10): Promise<{ jid: string; e: any }[]> {
+  await flushAccounts()
+  const ruta = `profile.eco.trabajos.${clave}`
+  const filas = await col('accounts').find({ [`${ruta}.${campo}`]: { $gt: 0 } }).project({ [ruta]: 1 }).maxTimeMS(30000).toArray()
+  return filas
+    .map((f: Record<string, any>) => ({ jid: String(f._id), e: f.profile?.eco?.trabajos?.[clave] || {} }))
+    .sort((a, b) => (b.e[campo] || 0) - (a.e[campo] || 0) || (b.e[desempate] || 0) - (a.e[desempate] || 0))
+    .slice(0, limite)
+}
+export const medalla = (i: number) => ['🥇', '🥈', '🥉'][i] || `*${i + 1}*`
