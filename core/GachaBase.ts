@@ -933,17 +933,22 @@ const imagenEnCache = (url: string) => {
   return buf || null
 }
 
-// Límite de descargas simultáneas
-let activas = 0
-const cola: (() => void)[] = []
-async function conCupo<T>(fn: () => Promise<T>): Promise<T> {
-  if (activas >= MAX_DESCARGAS_SIMULTANEAS) await new Promise<void>(r => cola.push(r))
-  activas++
+// Límite de descargas simultáneas. Cada tipo tiene su propio cupo: abrir un .harem (decenas de miniaturas)
+// ya no hace esperar a quien tira un .rw.
+type TipoCupo = 'tirada' | 'miniaturas'
+const cupos: Record<TipoCupo, { activas: number; cola: (() => void)[]; max: number }> = {
+  tirada: { activas: 0, cola: [], max: MAX_DESCARGAS_SIMULTANEAS },
+  miniaturas: { activas: 0, cola: [], max: MAX_DESCARGAS_SIMULTANEAS + 3 }
+}
+async function conCupo<T>(fn: () => Promise<T>, tipo: TipoCupo = 'tirada'): Promise<T> {
+  const c = cupos[tipo]
+  if (c.activas >= c.max) await new Promise<void>(r => c.cola.push(r))
+  c.activas++
   try {
     return await fn()
   } finally {
-    activas--
-    cola.shift()?.()
+    c.activas--
+    c.cola.shift()?.()
   }
 }
 
@@ -1077,7 +1082,7 @@ function descargaCompartida(url: string, limite: number): Promise<Buffer> {
 }
 
 /** Devuelve la imagen de la primera URL que funcione (en caché o descargándola). */
-function prepararImagen(urls: (string | null | undefined)[]): Promise<Buffer> {
+function prepararImagen(urls: (string | null | undefined)[], tipo: TipoCupo = 'tirada'): Promise<Buffer> {
   return conCupo(async () => {
     let ultimoError = new Error('sin imágenes')
     const limite = Date.now() + PRESUPUESTO_IMAGEN_MS
@@ -1092,7 +1097,22 @@ function prepararImagen(urls: (string | null | undefined)[]): Promise<Buffer> {
       }
     }
     throw ultimoError
-  })
+  }, tipo)
+}
+
+/** Miniatura ya reducida por el proxy (unos KB) en vez de bajar la imagen original de varios MB. Si falla, devuelve null y se usa la descarga normal. */
+async function bajarChica(url: string): Promise<Buffer | null> {
+  const base = PROXIES[0]
+  if (!base) return null
+  const control = new AbortController()
+  const temporizador = setTimeout(() => control.abort(), 5000)
+  try {
+    return await conCupo(() => pedir(`${base}${encodeURIComponent(url)}&w=192&h=192&fit=inside&output=jpg&q=80&bg=white`, control.signal, Date.now() + 5000), 'miniaturas')
+  } catch {
+    return null
+  } finally {
+    clearTimeout(temporizador)
+  }
 }
 
 
@@ -1200,6 +1220,7 @@ async function enviarPersonaje({ reply, personaje, titulo, lineasExtra = [], men
   const enviarResto = async () => { if (resto) await reply({ text: resto, mentions }) }
 
   let imagen: Buffer
+  const t0 = Date.now()
   try {
     imagen = await prepararImagen([personaje.img, ...(personaje.meta?.alt || [])])
   } catch (err) {
@@ -1211,7 +1232,9 @@ async function enviarPersonaje({ reply, personaje, titulo, lineasExtra = [], men
     return enviado
   }
 
+  const t1 = Date.now()
   const enviado = await reply({ image: imagen, caption: principal, mentions })
+  log.info(`[gacha] ${personaje.nombre}: imagen de ${Math.round(imagen.length / 1024)} KB lista en ${t1 - t0} ms, enviada en ${Date.now() - t1} ms`)
   await enviarResto()
   return enviado
 }
@@ -1226,6 +1249,7 @@ function tarjetaTicket(sender: string, cat: (typeof CAT)[string], p: string) {
 }
 
 // ═════════ Precarga: mientras esperas, el bot ya prepara tu siguiente tirada ═════════
+const COLECCION_EN_PAGINA = process.env.GACHA_HTML_PAGINA === '1'
 const PRECARGA_ACTIVA = process.env.GACHA_PRECARGA !== '0'
 const precargas = new Map<string, Personaje>()
 
@@ -2185,7 +2209,10 @@ async function miniaturaDe(c: Pick<Personaje, 'categoria' | 'id' | 'img' | 'nomb
   const lib = await cargarCanvas()
   if (!lib) return ''
   try {
-    const buf = await prepararImagen([c.img, ...(c.meta?.alt || [])])
+    const fuentes = [c.img, ...(c.meta?.alt || [])].filter(Boolean) as string[]
+    let buf: Buffer | null = null
+    for (const u of fuentes.slice(0, 2)) { buf = await bajarChica(u); if (buf) break }
+    if (!buf) buf = await prepararImagen(fuentes, 'miniaturas')
     const origen = await lib.loadImage(buf)
     const lado = 128
     const lienzo = lib.createCanvas(lado, lado)
@@ -2195,9 +2222,9 @@ async function miniaturaDe(c: Pick<Personaje, 'categoria' | 'id' | 'img' | 'nomb
     const h = Math.round(origen.height * k)
     ctx.drawImage(origen, Math.round((lado - w) / 2), Math.round((lado - h) / 2), w, h)
     try {
-      uri = 'data:image/webp;base64,' + Buffer.from(await lienzo.encode('webp', 70)).toString('base64')
+      uri = 'data:image/webp;base64,' + lienzo.toBuffer('image/webp', 70).toString('base64')
     } catch {
-      uri = 'data:image/png;base64,' + Buffer.from(await lienzo.encode('png')).toString('base64')
+      uri = 'data:image/png;base64,' + lienzo.toBuffer('image/png').toString('base64')
     }
   } catch (err) {
     log.warn(`[gacha] Miniatura omitida (${c.nombre}): ${errMsg(err)}`)
@@ -2277,6 +2304,25 @@ async function enviarColeccionHtml({ sock, from, msg, categoria, dueno, p, pagin
   const html = htmlColeccionGeneral(datos)
   const encabezadoCol = `${cat.emoji} ${titulo || cat.tituloColeccion}`
 
+  // Igual que MaxiProyec: la colección se abre dentro del chat (HTML embebido), sin mandarte a una página web.
+  // La página con el botón "Abrir colección" queda solo de respaldo si el HTML embebido falla.
+  // Para volver al comportamiento de antes (primero la página): GACHA_HTML_PAGINA=1
+  const embeber = () => enviarHtmlEmbebido({ sock, from, msg, titulo: encabezadoCol, html, pestana: 'MI COLECCIÓN' })
+  const siguiente = parte < partes && !ajena ? `${p}${cat.coleccionCmd} ${parte + 1}` : null
+
+  if (!COLECCION_EN_PAGINA && await embeber()) {
+    // Con varias páginas: un botón "Siguiente" para pasar a la próxima sin escribir el comando
+    if (siguiente) {
+      await enviarNativeFlow({
+        sock, from, msg,
+        texto: `> Página ${parte} de ${partes}`,
+        footer: encabezadoCol,
+        botones: [{ name: 'quick_reply', params: { display_text: 'Siguiente ▶', id: siguiente } }]
+      }).catch(() => {})
+    }
+    return true
+  }
+
   const url = publicarHtml(html)
   if (url) {
     const resumen = [
@@ -2291,12 +2337,12 @@ async function enviarColeccionHtml({ sock, from, msg, categoria, dueno, p, pagin
       footer: ajena ? 'Toca el botón para abrir su colección' : 'Toca el botón para abrir tu colección',
       titulo: encabezadoCol,
       url,
-      siguiente: parte < partes && !ajena ? `${p}${cat.coleccionCmd} ${parte + 1}` : null
+      siguiente
     })
     if (enviado) return true
   }
 
-  if (await enviarHtmlEmbebido({ sock, from, msg, titulo: encabezadoCol, html, pestana: 'MI COLECCIÓN' })) return true
+  if (COLECCION_EN_PAGINA && await embeber()) return true
 
   // El fork de Baileys de Fer trae sock.sendHtml
   await sock.sendHtml(from, html, [], msg, {})
