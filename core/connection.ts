@@ -17,6 +17,27 @@ import { registry } from './loader.js'
 const DEBUG = process.env.DEBUG_MSG === '1' // préndelo con: DEBUG_MSG=1 npm start
 
 const silent = pino({ level: 'silent' })
+
+// Caché en RAM de los dispositivos de cada usuario (Baileys la usa al cifrar mensajes a grupos).
+// Sin ella, cada envío a un grupo vuelve a preguntarle a WhatsApp qué dispositivos tiene cada miembro.
+const DEVICES_TTL = 30 * 60_000
+const DEVICES_MAX = 5000
+const devicesCache = new Map<string, { v: any; at: number }>()
+const userDevicesCache = {
+  get: (k: string) => {
+    const h = devicesCache.get(k)
+    if (!h) return undefined
+    if (Date.now() - h.at > DEVICES_TTL) { devicesCache.delete(k); return undefined }
+    return h.v
+  },
+  set: (k: string, v: any) => {
+    devicesCache.delete(k)
+    devicesCache.set(k, { v, at: Date.now() })
+    if (devicesCache.size > DEVICES_MAX) devicesCache.delete(devicesCache.keys().next().value as string)
+  },
+  del: (k: string) => { devicesCache.delete(k) },
+  flushAll: () => devicesCache.clear()
+}
 let aliasesLoaded = false
 let connecting = false
 let lastWipe = 0
@@ -70,7 +91,8 @@ export async function connect(): Promise<Sock | undefined> {
     generateHighQualityLinkPreview: false,
     keepAliveIntervalMs: 30_000,
     // Con la lista de participantes en memoria, responder en un grupo ya no espera una consulta a WhatsApp
-    cachedGroupMetadata: (jid: string) => cachedGroup(holder.sock, jid)
+    cachedGroupMetadata: (jid: string) => cachedGroup(holder.sock, jid),
+    userDevicesCache: userDevicesCache as any
   })
   holder.sock = sock
 
