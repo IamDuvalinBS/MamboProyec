@@ -57,6 +57,10 @@ export interface ResultadoMotor {
   tip?: string | string[]
   /** Espera extra en ms (ej. un desmayo) */
   esperaExtra?: number
+  /** Reemplaza la línea de ganancia (y lo que muestra .allw), ej. cuando no paga al instante */
+  pago?: string
+  /** XP fija (por defecto, 10% de lo ganado) */
+  xp?: number
 }
 export type Motor = (c: { sender: string; cuenta: Account; args: string[] }) => Promise<ResultadoMotor> | ResultadoMotor
 
@@ -79,7 +83,7 @@ export type ResultadoTrabajo =
   | {
       enEspera: false; exito: boolean; relato: string; monto: number; xp: number
       subioNivel: boolean; nivel: number; carrera: ResultadoJornada; bonoRacha: number
-      titulo?: string; emoji?: string; lineas?: string[]; tip?: string | string[]
+      titulo?: string; emoji?: string; lineas?: string[]; tip?: string | string[]; pago?: string
     }
 
 /** Ejecuta un trabajo. conRacha=false (.allw): no suma, no rompe y no usa la racha de victorias. */
@@ -94,13 +98,13 @@ export async function ejecutarTrabajo(sender: string, t: Trabajo, { conRacha = t
     const m = await t.motor({ sender, cuenta, args })
     const base = Math.max(0, Math.round(m.monto))
     const victoria = m.victoria ?? m.exito
-    const extra = { titulo: m.titulo, emoji: m.emoji, lineas: m.lineas, tip: m.tip }
+    const extra = { titulo: m.titulo, emoji: m.emoji, lineas: m.lineas, tip: m.tip, pago: m.pago }
     if (m.esperaExtra) { cuenta.cooldowns[t.clave] = (cuenta.cooldowns[t.clave] || Date.now()) + m.esperaExtra; saveAccount(sender) }
     if (m.exito) {
       const bonos = await bonosDeGanancia(sender, t.clave, { victoria, conRacha })
       const monto = Math.round(base * bonos.multiplicador)
       await addCoins(sender, monto)
-      const xp = Math.max(1, Math.round(monto / 10))
+      const xp = m.xp ?? Math.max(1, Math.round(monto / 10))
       const { leveledUp, newLevel } = await addXp(sender, xp)
       const carrera = await registrarTrabajo(sender, t.clave, { victoria, conRacha })
       return { enEspera: false, exito: true, relato: m.relato, monto, xp, subioNivel: leveledUp, nivel: newLevel, carrera, bonoRacha: bonos.racha, ...extra }
@@ -182,12 +186,12 @@ export function crearTrabajo(def: Trabajo): Plugin {
       if (!r.exito) {
         return reply(card({
           emoji: r.emoji || t.emojiFallo || '⚠️', title: r.titulo || t.tituloFallo!, story: r.relato,
-          lines: [LINEAS.perdida(r.monto), ...(r.lineas || []), LINEAS.jornada(r.carrera), ...lineasDeCarrera(r)], tip: r.tip || LINEAS.tipFallo
+          lines: [r.pago || LINEAS.perdida(r.monto), ...(r.lineas || []), LINEAS.jornada(r.carrera), ...lineasDeCarrera(r)], tip: r.tip || LINEAS.tipFallo
         }))
       }
       await reply(card({
         emoji: r.emoji || t.emoji, title: r.titulo || t.tituloExito, story: r.relato,
-        lines: [LINEAS.ganancia(r.monto), LINEAS.experiencia(r.xp), ...(r.lineas || []), LINEAS.jornada(r.carrera), ...(r.carrera.subioOficio ? [LINEAS.oficio(r.carrera)] : []), ...lineasDeCarrera(r)],
+        lines: [r.pago || LINEAS.ganancia(r.monto), LINEAS.experiencia(r.xp), ...(r.lineas || []), LINEAS.jornada(r.carrera), ...(r.carrera.subioOficio ? [LINEAS.oficio(r.carrera)] : []), ...lineasDeCarrera(r)],
         tip: r.tip || LINEAS.tipExito
       }))
       if (r.subioNivel) await reply(avisoNivel(r.nivel))
