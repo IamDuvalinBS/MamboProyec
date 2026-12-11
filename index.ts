@@ -1,6 +1,8 @@
 import { config } from './core/config.js'
 import { log, errMsg } from './core/logger.js'
 import { connectDB, flushAll } from './core/database.js'
+import { loadFunados } from './core/funados.js'
+import { loadFoto } from './core/foto.js'
 import { loadPlugins, watchPlugins } from './core/loader.js'
 import { startServer } from './core/server.js'
 import { connect } from './core/connection.js'
@@ -22,6 +24,7 @@ if (!config.mongoUri) {
 
 startServer()
 await connectDB()
+await Promise.all([loadFunados(), loadFoto()])
 await loadPlugins()
 if (config.hotReload) watchPlugins()
 await connect()
