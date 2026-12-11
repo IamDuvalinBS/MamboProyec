@@ -2,7 +2,7 @@
 // El código compartido (descarga, envío, fábrica de comandos) vive en tiktok.ts.
 import type { Plugin } from '../../core/types.js'
 import { log } from '../../core/logger.js'
-import { crearComandoRed, jsonDe, primeraLinea, mediaConYtDlp, type Media } from './tiktok.js'
+import { crearComandoRed, jsonDe, primeraLinea, mediaConYtDlp, bajarVideoTikTok, borrar, type Media } from './tiktok.js'
 
 const idDeTweet = (link: string) => link.match(/(?:twitter|x)\.com\/[^/?#]+\/status(?:es)?\/(\d+)/i)?.[1] ?? null
 const tokenTweet = (id: string) => ((Number(id) / 1e15) * Math.PI).toString(6 ** 2).replace(/(0+|\.)/g, '')
@@ -10,6 +10,18 @@ const mejorMp4 = (variantes: any[] = []) =>
   variantes
     .filter(v => (v.type || v.content_type) === 'video/mp4' && (v.src || v.url))
     .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0]
+
+// Baja y comprueba cada video antes de aceptar el motor: si el archivo viene malo, se pasa al siguiente motor.
+async function validar(medias: Media[]): Promise<Media[]> {
+  const listos: Media[] = []
+  try {
+    for (const m of medias.slice(0, 10)) listos.push(m.type === 'video' ? await bajarVideoTikTok({ ...m, referer: 'https://x.com/' }) : m)
+  } catch (e) {
+    listos.forEach(m => borrar(m.ruta))
+    throw e
+  }
+  return listos
+}
 
 async function obtenerMediaTwitter(link: string): Promise<Media[]> {
   const id = idDeTweet(link)
@@ -31,7 +43,7 @@ async function obtenerMediaTwitter(link: string): Promise<Media[]> {
       if (v) medias.push({ type: 'video', url: v.src || v.url })
     }
     if (!medias.length) for (const foto of data?.photos || []) medias.push({ type: 'image', url: foto.url })
-    if (medias.length) return medias.slice(0, 10)
+    if (medias.length) return await validar(medias)
   } catch (e) {
     log.warn(`[redes] Syndication de X falló: ${primeraLinea(e)}`)
   }
@@ -44,7 +56,7 @@ async function obtenerMediaTwitter(link: string): Promise<Media[]> {
       ...(m?.videos || []).map((v: any): Media => ({ type: 'video', url: v.url })),
       ...(m?.photos || []).map((f: any): Media => ({ type: 'image', url: f.url }))
     ].filter(x => x.url)
-    if (medias.length) return medias.slice(0, 10)
+    if (medias.length) return await validar(medias)
   } catch (e) {
     log.warn(`[redes] fxtwitter falló: ${primeraLinea(e)}`)
   }
@@ -56,7 +68,7 @@ async function obtenerMediaTwitter(link: string): Promise<Media[]> {
     const medias: Media[] = (data?.media_extended || [])
       .filter((m: any) => m?.url)
       .map((m: any): Media => ({ type: m.type === 'image' ? 'image' : 'video', url: m.url }))
-    if (medias.length) return medias.slice(0, 10)
+    if (medias.length) return await validar(medias)
   } catch (e) {
     log.warn(`[redes] vxtwitter falló: ${primeraLinea(e)}`)
   }

@@ -15,6 +15,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { fmt } from '../../core/utils.js'
+import { rutaYtDlp, cookiesYtDlp } from './tiktok.js'
 import { log, errMsg } from '../../core/logger.js'
 import type { Plugin, Sock, Msg } from '../../core/types.js'
 
@@ -173,14 +174,13 @@ function linksFromResponse(node: unknown, out: string[] = [], depth = 0): string
 }
 
 // 0) yt-dlp local (principal)
-const YTDLP = process.env.YTDLP_BIN || 'yt-dlp'
-const YTDLP_COOKIES = process.env.YTDLP_COOKIES || ''
 let ffmpegOk: boolean | null = null
 const hasFfmpeg = () => (ffmpegOk ??= spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0)
 
-function runYtDlp(args: string[], timeoutMs: number): Promise<string> {
+async function runYtDlp(args: string[], timeoutMs: number): Promise<string> {
+  const bin = await rutaYtDlp() // si no está instalado, se descarga solo
   return new Promise((resolve, reject) => {
-    const child = spawn(YTDLP, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     let err = ''
     const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`yt-dlp no terminó en ${Math.round(timeoutMs / 1000)}s`)) }, timeoutMs)
@@ -195,7 +195,9 @@ function runYtDlp(args: string[], timeoutMs: number): Promise<string> {
       if (code === 0) return resolve(out)
       const lines = err.split('\n').map(l => l.trim()).filter(Boolean)
       const line = [...lines].reverse().find(l => /error/i.test(l)) || lines.pop() || `código ${code}`
-      reject(new Error(`yt-dlp: ${line.replace(/^ERROR:\s*/i, '').slice(0, 300)}`))
+      reject(new Error(/sign in|not a bot|cookies/i.test(line)
+        ? 'YouTube pide iniciar sesión porque bloquea la IP del servidor (hacen falta cookies o un proxy)'
+        : `yt-dlp: ${line.replace(/^ERROR:\s*/i, '').slice(0, 300)}`))
     })
   })
 }
@@ -212,7 +214,7 @@ async function viaYtDlp(link: string, kind: Kind, deadline: number): Promise<str
     '--no-playlist', '--no-warnings', '--no-progress', '--socket-timeout', '20', '--max-filesize', `${DOC_LIMIT_MB}M`,
     '-f', format,
     ...(kind === 'video' && ffmpegReady ? ['--merge-output-format', 'mp4'] : []),
-    ...(YTDLP_COOKIES ? ['--cookies', YTDLP_COOKIES] : []),
+    ...(cookiesYtDlp() ? ['--cookies', cookiesYtDlp()] : []),
     ...(process.env.PROXY_URL ? ['--proxy', process.env.PROXY_URL] : []),
     '-o', `${base}.%(ext)s`, '--print', 'after_move:filepath', '--no-simulate', link
   ]

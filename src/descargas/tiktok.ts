@@ -7,7 +7,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Plugin, Ctx } from '../../core/types.js'
@@ -115,6 +115,34 @@ function tipoDeArchivo(ruta: string): 'video' | 'imagen' | 'audio' | 'desconocid
   return 'desconocido'
 }
 
+/** Revisa que el mp4 esté completo: sus "cajas" deben llegar hasta el final y tener moov. Si no, WhatsApp dice "problema con el archivo de video". */
+function mp4Completo(ruta: string): boolean {
+  try {
+    const total = fs.statSync(ruta).size
+    const fd = fs.openSync(ruta, 'r')
+    try {
+      const cab = Buffer.alloc(16)
+      let pos = 0
+      let moov = false
+      while (pos < total) {
+        if (fs.readSync(fd, cab, 0, 16, pos) < 8) break
+        if (pos === 0 && cab.toString('latin1', 4, 8) !== 'ftyp') return true // no es mp4 (webm/mkv): no se revisa
+        let tam = cab.readUInt32BE(0)
+        if (tam === 1) tam = Number(cab.readBigUInt64BE(8))
+        else if (tam === 0) tam = total - pos
+        if (tam < 8) break
+        if (cab.toString('latin1', 4, 8) === 'moov') moov = true
+        pos += tam
+      }
+      return moov && pos <= total
+    } finally {
+      fs.closeSync(fd)
+    }
+  } catch {
+    return false
+  }
+}
+
 export function enlacesDe(valor: any, salida: string[] = []): string[] {
   if (!valor) return salida
   if (typeof valor === 'string') { if (/^https?:\/\//i.test(valor)) salida.push(valor) }
@@ -208,15 +236,16 @@ const fotosTikTok = (info: any, enlace: string): Media[] =>
   }))
 
 /** Baja el video ya (si el enlace está muerto falla AQUÍ y la cadena sigue con el siguiente método). */
-async function bajarVideoTikTok(m: Media): Promise<Media> {
+export async function bajarVideoTikTok(m: Media): Promise<Media> {
   const urls = (m.urls?.length ? m.urls : [m.url]).filter(Boolean) as string[]
   let ultimo: unknown = null
   for (const u of urls) {
     let temporal: string | null = null
     try {
-      temporal = await bajarATemporal([u], 'mp4', { Referer: 'https://www.tiktok.com/', ...(m.cookie ? { Cookie: m.cookie } : {}) })
+      temporal = await bajarATemporal([u], 'mp4', { Referer: m.referer || 'https://www.tiktok.com/', ...(m.cookie ? { Cookie: m.cookie } : {}) })
       const tipo = tipoDeArchivo(temporal)
       if (tipo === 'video') {
+        if (!mp4Completo(temporal)) throw new Error('el video bajó incompleto')
         const { url: _u, urls: _us, ...resto } = m
         return { ...resto, ruta: temporal }
       }
@@ -300,19 +329,76 @@ async function tiktokConApis(link: string): Promise<Media[]> {
   throw new Error(errores.join(' · ') || 'sin APIs configuradas')
 }
 
-// ───────────── yt-dlp (opcional): lo usan TikTok, X e Instagram cuando los servicios de terceros fallan ─────────────
-// Render: se instala en el build (render.yaml) y se apunta con YTDLP_BIN. Termux: pkg install yt-dlp. Cookies opcionales en YTDLP_COOKIES.
+// ───────────── yt-dlp: lo usan YouTube, TikTok, X e Instagram ─────────────
+// Se instala solo: si no está en el sistema (ni en YTDLP_BIN), se baja el binario oficial a ./bin (o a /tmp) y se renueva cada 3 días.
+const probarBin = (bin: string) => spawnSync(bin, ['--version'], { stdio: 'ignore', timeout: 20000 }).status === 0
+let ytdlpListo: Promise<string> | null = null
+
+export function rutaYtDlp(): Promise<string> {
+  return (ytdlpListo ??= resolverYtDlp().catch(e => { ytdlpListo = null; throw e }))
+}
+
+async function resolverYtDlp(): Promise<string> {
+  const pedido = process.env.YTDLP_BIN
+  if (pedido && probarBin(pedido)) return pedido
+  if (probarBin('yt-dlp')) return 'yt-dlp'
+  if (process.platform !== 'linux') throw new Error('yt-dlp no está instalado')
+
+  const url = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${process.arch === 'arm64' ? 'yt-dlp_linux_aarch64' : 'yt-dlp_linux'}`
+  let ultimo: unknown = new Error('sin carpeta donde guardarlo')
+  for (const dir of [path.join(process.cwd(), 'bin'), path.join(os.tmpdir(), 'yt-dlp')]) {
+    const destino = path.join(dir, 'yt-dlp')
+    try {
+      const existe = fs.existsSync(destino)
+      if (!existe || Date.now() - fs.statSync(destino).mtimeMs > 3 * 24 * 3600 * 1000) {
+        try {
+          fs.mkdirSync(dir, { recursive: true })
+          const parcial = `${destino}.descarga`
+          const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(2 * 60 * 1000) })
+          if (!res.ok || !res.body) throw new ErrorHttp(res.status)
+          await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(parcial))
+          fs.chmodSync(parcial, 0o755)
+          fs.renameSync(parcial, destino)
+          log.ok(`[redes] yt-dlp descargado en ${dir}`)
+        } catch (e) {
+          if (!existe) throw e // si ya había uno viejo, se usa ese
+        }
+      }
+      if (probarBin(destino)) return destino
+      throw new Error('el yt-dlp descargado no se pudo ejecutar aquí')
+    } catch (e) {
+      ultimo = e
+      log.warn(`[redes] No se pudo preparar yt-dlp en ${dir}: ${primeraLinea(e)}`)
+    }
+  }
+  throw new Error(`No se pudo instalar yt-dlp (${primeraLinea(ultimo)})`)
+}
+
+// Cookies para YouTube: YTDLP_COOKIES (ruta a un cookies.txt) o YTDLP_COOKIES_B64 (el contenido del cookies.txt en base64, para hostings sin archivos).
+let cookiesTmp = ''
+export function cookiesYtDlp(): string {
+  if (process.env.YTDLP_COOKIES) return process.env.YTDLP_COOKIES
+  const b64 = process.env.YTDLP_COOKIES_B64
+  if (!b64) return ''
+  if (!cookiesTmp || !fs.existsSync(cookiesTmp)) {
+    cookiesTmp = path.join(os.tmpdir(), 'yt_cookies.txt')
+    fs.writeFileSync(cookiesTmp, Buffer.from(b64, 'base64'), { mode: 0o600 })
+  }
+  return cookiesTmp
+}
+
 export async function bajarConYtDlp(link: string): Promise<string> {
   const base = path.join(os.tmpdir(), `ytdlp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
   const args = [
     '--no-playlist', '--no-warnings', '--no-progress', '--socket-timeout', '20', '--max-filesize', `${LIMITE_DOCUMENTO_MB}M`,
     '-f', 'b[ext=mp4]/b',
-    ...(process.env.YTDLP_COOKIES ? ['--cookies', process.env.YTDLP_COOKIES] : []),
+    ...(cookiesYtDlp() ? ['--cookies', cookiesYtDlp()] : []),
     ...(process.env.PROXY_URL ? ['--proxy', process.env.PROXY_URL] : []),
     '-o', `${base}.%(ext)s`, '--print', 'after_move:filepath', '--no-simulate', link
   ]
+  const bin = await rutaYtDlp()
   return new Promise<string>((resolve, reject) => {
-    const hijo = spawn(process.env.YTDLP_BIN || 'yt-dlp', args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    const hijo = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] })
     let salida = ''
     let errores = ''
     const reloj = setTimeout(() => { hijo.kill('SIGKILL'); reject(new Error('yt-dlp no terminó en 3 minutos')) }, 3 * 60 * 1000)
@@ -472,6 +558,8 @@ async function dejarEnDisco(m: Media): Promise<Listo> {
     ruta = await bajarATemporal(urls, m.type === 'video' ? 'mp4' : 'jpg', headers)
   }
   const real = tipoDeArchivo(ruta)
+  if (m.type === 'video' && real !== 'video' && real !== 'imagen') { borrar(ruta); throw new Error(`lo descargado no es un video (es ${real})`) }
+  if (real === 'video' && !mp4Completo(ruta)) { borrar(ruta); throw new Error('el video bajó incompleto') }
   const type: 'video' | 'image' = real === 'imagen' ? 'image' : real === 'video' ? 'video' : m.type
   return { type, ruta, titulo: m.titulo }
 }
