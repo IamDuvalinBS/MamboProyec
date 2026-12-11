@@ -1,8 +1,8 @@
-// X (Twitter): videos y fotos de un post, por enlace. Motores: syndication de X → fxtwitter.
+// X (Twitter): videos y fotos de un post, por enlace. Motores: syndication de X → fxtwitter → vxtwitter → yt-dlp.
 // El código compartido (descarga, envío, fábrica de comandos) vive en tiktok.ts.
 import type { Plugin } from '../../core/types.js'
 import { log } from '../../core/logger.js'
-import { crearComandoRed, jsonDe, primeraLinea, type Media } from './tiktok.js'
+import { crearComandoRed, jsonDe, primeraLinea, mediaConYtDlp, type Media } from './tiktok.js'
 
 const idDeTweet = (link: string) => link.match(/(?:twitter|x)\.com\/[^/?#]+\/status(?:es)?\/(\d+)/i)?.[1] ?? null
 const tokenTweet = (id: string) => ((Number(id) / 1e15) * Math.PI).toString(6 ** 2).replace(/(0+|\.)/g, '')
@@ -49,7 +49,26 @@ async function obtenerMediaTwitter(link: string): Promise<Media[]> {
     log.warn(`[redes] fxtwitter falló: ${primeraLinea(e)}`)
   }
 
-  throw new Error('Ese tweet no tiene foto ni video, o es privado.')
+  // 3) vxtwitter
+  try {
+    const usuario = link.match(/(?:twitter|x)\.com\/([^/?#]+)\/status/i)?.[1] || 'i'
+    const data = await jsonDe(`https://api.vxtwitter.com/${usuario}/status/${id}`, { ms: 15000 })
+    const medias: Media[] = (data?.media_extended || [])
+      .filter((m: any) => m?.url)
+      .map((m: any): Media => ({ type: m.type === 'image' ? 'image' : 'video', url: m.url }))
+    if (medias.length) return medias.slice(0, 10)
+  } catch (e) {
+    log.warn(`[redes] vxtwitter falló: ${primeraLinea(e)}`)
+  }
+
+  // 4) yt-dlp
+  try {
+    return await mediaConYtDlp(link)
+  } catch (e) {
+    log.warn(`[redes] yt-dlp (X) falló: ${primeraLinea(e)}`)
+  }
+
+  throw new Error('Ese tweet no tiene foto ni video, es privado, o los servicios no respondieron desde esta conexión.')
 }
 
 

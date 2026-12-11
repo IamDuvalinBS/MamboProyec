@@ -1,4 +1,4 @@
-// Instagram: reels, fotos y carruseles, por enlace. Motores: ASTA → btch-downloader.
+// Instagram: reels, fotos y carruseles, por enlace. Motores: ASTA → btch-downloader → yt-dlp (para reels de cuentas públicas; si pide login, define YTDLP_COOKIES).
 // El código compartido (descarga, envío, fábrica de comandos) vive en tiktok.ts.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises'
 import type { Plugin } from '../../core/types.js'
 import { log } from '../../core/logger.js'
 import { sleep } from '../../core/utils.js'
-import { crearComandoRed, borrar, enlacesDe, primeraLinea, HEADERS, MB, type Media } from './tiktok.js'
+import { crearComandoRed, borrar, enlacesDe, primeraLinea, mediaConYtDlp, HEADERS, MB, type Media } from './tiktok.js'
 
 // La clave es la de tu MaxiProyec; también se puede definir con ASTA_API_KEY.
 const ASTA_URL = process.env.ASTA_API_URL || 'https://astabot.hidenplay.net/api/v1/dl/instagram'
@@ -88,7 +88,7 @@ async function instagramConBtch(link: string): Promise<Media[]> {
 
 async function obtenerMediaInstagram(link: string): Promise<Media[]> {
   const errores: string[] = []
-  for (const [nombre, motor] of [['ASTA', instagramConAsta], ['btch-downloader', instagramConBtch]] as const) {
+  for (const [nombre, motor] of [['ASTA', instagramConAsta], ['btch-downloader', instagramConBtch], ['yt-dlp', mediaConYtDlp]] as const) {
     try {
       const r = await motor(link)
       if (r.length) return r

@@ -30,11 +30,11 @@ const LOCAL_CLIENTS = ['TV', 'WEB_EMBEDDED', 'MWEB', 'WEB']
 const apiList = (env: string | undefined, fallback: string) => (env || fallback).split(',').map(x => x.trim()).filter(Boolean)
 const AUDIO_APIS = apiList(
   process.env.YT_API_AUDIO,
-  'https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=mp3,https://api.delirius.store/download/ytmp3?url={url},https://api-faa.my.id/faa/ytmp3?url={url}'
+  'https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=mp3,https://api-faa.my.id/faa/ytmp3?url={url}'
 )
 const VIDEO_APIS = apiList(
   process.env.YT_API_VIDEO,
-  'https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=videos,https://api.delirius.store/download/ytmp4?url={url},https://api-faa.my.id/faa/ytmp4?url={url}'
+  'https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=videos,https://api-faa.my.id/faa/ytmp4?url={url}'
 )
 
 type Kind = 'audio' | 'video'
@@ -213,6 +213,7 @@ async function viaYtDlp(link: string, kind: Kind, deadline: number): Promise<str
     '-f', format,
     ...(kind === 'video' && ffmpegReady ? ['--merge-output-format', 'mp4'] : []),
     ...(YTDLP_COOKIES ? ['--cookies', YTDLP_COOKIES] : []),
+    ...(process.env.PROXY_URL ? ['--proxy', process.env.PROXY_URL] : []),
     '-o', `${base}.%(ext)s`, '--print', 'after_move:filepath', '--no-simulate', link
   ]
   const timeout = Math.max(90_000, deadline - Date.now())

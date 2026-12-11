@@ -2,11 +2,12 @@
 // Este archivo también tiene el código que comparten ig y x (descarga a disco, envío con álbum y la fábrica de comandos):
 // instagram.ts y twitter.ts lo importan de aquí.
 //
-// Motores (los mismos de MaxiProyec, sin yt-dlp ni axios): tikwm (4 variantes) → btch-downloader → APIs de respaldo
+// Motores: tikwm (4 variantes) → tiktok.com directo → yt-dlp → btch-downloader → APIs de respaldo
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { spawn } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Plugin, Ctx } from '../../core/types.js'
@@ -27,6 +28,7 @@ export interface Media {
   titulo?: string
   campos?: Campo[]
   referer?: string
+  cookie?: string // cookies que TikTok pide para entregar el archivo (viene de la página del video)
 }
 
 export const MB = 1024 * 1024
@@ -212,7 +214,7 @@ async function bajarVideoTikTok(m: Media): Promise<Media> {
   for (const u of urls) {
     let temporal: string | null = null
     try {
-      temporal = await bajarATemporal([u], 'mp4', { Referer: 'https://www.tiktok.com/' })
+      temporal = await bajarATemporal([u], 'mp4', { Referer: 'https://www.tiktok.com/', ...(m.cookie ? { Cookie: m.cookie } : {}) })
       const tipo = tipoDeArchivo(temporal)
       if (tipo === 'video') {
         const { url: _u, urls: _us, ...resto } = m
@@ -261,7 +263,7 @@ async function tiktokConBtch(link: string): Promise<Media[]> {
 }
 
 // APIs de terceros (fotos y videos). Se pueden cambiar con TIKTOK_APIS (plantillas con {url} separadas por coma).
-const APIS_TIKTOK = (process.env.TIKTOK_APIS || 'https://api.delirius.store/download/tiktok?url={url},https://api-faa.my.id/faa/tiktok?url={url}')
+const APIS_TIKTOK = (process.env.TIKTOK_APIS || 'https://api-faa.my.id/faa/tiktok?url={url},https://api.siputzx.my.id/api/d/tiktok?url={url}')
   .split(',').map(x => x.trim()).filter(Boolean)
 const EXT_FOTO = /\.(jpe?g|png|webp|heic)(\?|$)/i
 
@@ -298,6 +300,85 @@ async function tiktokConApis(link: string): Promise<Media[]> {
   throw new Error(errores.join(' · ') || 'sin APIs configuradas')
 }
 
+// ───────────── yt-dlp (opcional): lo usan TikTok, X e Instagram cuando los servicios de terceros fallan ─────────────
+// Render: se instala en el build (render.yaml) y se apunta con YTDLP_BIN. Termux: pkg install yt-dlp. Cookies opcionales en YTDLP_COOKIES.
+export async function bajarConYtDlp(link: string): Promise<string> {
+  const base = path.join(os.tmpdir(), `ytdlp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
+  const args = [
+    '--no-playlist', '--no-warnings', '--no-progress', '--socket-timeout', '20', '--max-filesize', `${LIMITE_DOCUMENTO_MB}M`,
+    '-f', 'b[ext=mp4]/b',
+    ...(process.env.YTDLP_COOKIES ? ['--cookies', process.env.YTDLP_COOKIES] : []),
+    ...(process.env.PROXY_URL ? ['--proxy', process.env.PROXY_URL] : []),
+    '-o', `${base}.%(ext)s`, '--print', 'after_move:filepath', '--no-simulate', link
+  ]
+  return new Promise<string>((resolve, reject) => {
+    const hijo = spawn(process.env.YTDLP_BIN || 'yt-dlp', args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    let salida = ''
+    let errores = ''
+    const reloj = setTimeout(() => { hijo.kill('SIGKILL'); reject(new Error('yt-dlp no terminó en 3 minutos')) }, 3 * 60 * 1000)
+    hijo.stdout.on('data', d => { salida += d })
+    hijo.stderr.on('data', d => { errores = (errores + d).slice(-3000) })
+    hijo.on('error', e => {
+      clearTimeout(reloj)
+      reject((e as NodeJS.ErrnoException).code === 'ENOENT' ? new Error('yt-dlp no está instalado') : e)
+    })
+    hijo.on('close', codigo => {
+      clearTimeout(reloj)
+      const ruta = salida.trim().split('\n').pop()?.trim() || ''
+      if (codigo === 0 && ruta && fs.existsSync(ruta)) return resolve(ruta)
+      const lineas = errores.split('\n').map(l => l.trim()).filter(Boolean)
+      const linea = [...lineas].reverse().find(l => /error/i.test(l)) || lineas.pop() || `código ${codigo}`
+      reject(new Error(`yt-dlp: ${linea.replace(/^ERROR:\s*/i, '').slice(0, 200)}`))
+    })
+  })
+}
+
+export async function mediaConYtDlp(link: string): Promise<Media[]> {
+  const ruta = await bajarConYtDlp(link)
+  const tipo = tipoDeArchivo(ruta)
+  if (tipo !== 'video') { borrar(ruta); throw new Error(`yt-dlp no entregó un video (es ${tipo})`) }
+  return [{ type: 'video', ruta, titulo: 'video', campos: [['🔗', 'Link del video', link]] }]
+}
+
+// Página pública del video en tiktok.com: de ahí salen el video y las fotos sin pasar por servicios de terceros.
+async function tiktokDirecto(link: string): Promise<Media[]> {
+  const res = await fetch(link, {
+    headers: { ...HEADERS, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(20000)
+  })
+  if (!res.ok) throw new ErrorHttp(res.status)
+  const cookie = (res.headers.getSetCookie?.() || []).map(c => c.split(';')[0]).join('; ')
+  const html = await res.text()
+  const json = html.match(/<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/)?.[1]
+  if (!json) throw new Error('TikTok no entregó la página del video (captcha o bloqueo)')
+  const item = JSON.parse(json)?.__DEFAULT_SCOPE__?.['webapp.video-detail']?.itemInfo?.itemStruct
+  if (!item) throw new Error('TikTok no entregó los datos del video')
+
+  const v = {
+    id: item.id,
+    title: item.desc,
+    author: { unique_id: item.author?.uniqueId },
+    duration: item.video?.duration,
+    play_count: item.stats?.playCount,
+    digg_count: item.stats?.diggCount,
+    create_time: item.createTime
+  }
+  const campos = camposTikTok(v, link)
+  const referer = 'https://www.tiktok.com/'
+
+  const fotos: string[] = (item.imagePost?.images || []).map((i: any) => i?.imageURL?.urlList?.[0]).filter(Boolean)
+  if (fotos.length) return fotos.map((u, i): Media => ({ type: 'image', url: u, cookie, referer, ...(i === 0 ? { campos } : {}) }))
+
+  const urls = [
+    item.video?.downloadAddr,
+    item.video?.playAddr,
+    ...(item.video?.bitrateInfo || []).flatMap((b: any) => b?.PlayAddr?.UrlList || [])
+  ].filter(Boolean)
+  if (!urls.length) throw new Error('TikTok no dio enlace de video')
+  return [await bajarVideoTikTok({ type: 'video', url: urls[0], urls: [...new Set<string>(urls)].slice(0, 4), titulo: tituloTikTok(v, item.id), campos, referer, cookie })]
+}
+
 async function obtenerMediaTikTok(linkOriginal: string): Promise<Media[]> {
   const link = await resolverEnlaceTikTok(linkOriginal)
   const fallos: string[] = []
@@ -321,10 +402,16 @@ async function obtenerMediaTikTok(linkOriginal: string): Promise<Media[]> {
     }
   }
 
-  // 2) btch-downloader
+  // 2) la página pública de TikTok (no depende de terceros)
+  try { return await tiktokDirecto(link) } catch (e) { anotarFallo('tiktok.com directo', e) }
+
+  // 3) yt-dlp
+  try { return await mediaConYtDlp(link) } catch (e) { anotarFallo('yt-dlp', e) }
+
+  // 4) btch-downloader
   try { return await Promise.all((await tiktokConBtch(link)).map(bajarVideoTikTok)) } catch (e) { anotarFallo('btch-downloader', e) }
 
-  // 3) APIs de respaldo
+  // 5) APIs de respaldo
   try { return await tiktokConApis(link) } catch (e) { anotarFallo('APIs de respaldo', e) }
 
   throw new Error(`No se pudo obtener ese TikTok (${link}).\n${fallos.map(f => `• ${f}`).join('\n')}`)
@@ -381,7 +468,7 @@ async function dejarEnDisco(m: Media): Promise<Listo> {
   let ruta = m.ruta
   if (!ruta) {
     const urls = (m.urls?.length ? m.urls : [m.url]).filter(Boolean) as string[]
-    const headers = m.referer ? { Referer: m.referer } : {}
+    const headers = { ...(m.referer ? { Referer: m.referer } : {}), ...(m.cookie ? { Cookie: m.cookie } : {}) }
     ruta = await bajarATemporal(urls, m.type === 'video' ? 'mp4' : 'jpg', headers)
   }
   const real = tipoDeArchivo(ruta)
