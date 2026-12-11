@@ -10,14 +10,14 @@ import type { Plugin, Sock, Msg } from '../../core/types.js'
 
 // ═════════ Grupos del menú ═════════
 // "categorias" = títulos de categoría (carpeta de /src). "titulo" = lo único que se ve. El orden de la lista es el orden del menú.
-interface Group { titulo: string; icono: string; descripcion: string; categorias: string[]; alias: string[]; /** Solo se abre con .menu <alias> (no sale repetido en el menú completo) */ aparte?: boolean }
+interface Group { titulo: string; icono: string; descripcion: string; categorias: string[]; alias: string[]; /** Solo se abre con .menu <alias> (no sale repetido en el menú completo, porque ya está dentro de otro grupo) */ aparte?: boolean }
 
 const GRUPOS: Group[] = [
   { titulo: 'INFOBOT', icono: '⚙️', descripcion: 'Información del bot y herramientas generales.', categorias: ['General', 'Utilidad'], alias: ['infobot', 'general', 'utilidad', 'utility'] },
-  { titulo: 'ECONOMY', icono: '🪙', descripcion: 'Gana, trabaja, apuesta y administra tus monedas.', categorias: ['Economía', 'Trabajos', 'Niñero', 'Superalbañil', 'Explorar', 'Pesca', 'Apuestas', 'Negocios'], alias: ['economy', 'economia', 'trabajos', 'trabajo', 'jobs', 'job', 'work', 'apuestas', 'apuesta', 'casino', 'bets', 'betting', 'negocios'] },
-  { titulo: 'NIÑERO', icono: '🍼', descripcion: 'Cuida a la bebé de Duva y Sarita: tienda, lore y rangos.', categorias: ['Niñero'], alias: ['niñero', 'ninero', 'bebe', 'nanny'], aparte: true },
-  { titulo: 'SUPERALBAÑIL', icono: '🧱', descripcion: 'Obras con energía, caídas y equipo de seguridad.', categorias: ['Superalbañil'], alias: ['superalbañil', 'superalbanil', 'albañil', 'albanil', 'obra'], aparte: true },
-  { titulo: 'EXPLORAR', icono: '🗺️', descripcion: 'Zonas, peligros, armamento de defensa y tesoros.', categorias: ['Explorar'], alias: ['explorar', 'exploracion', 'explorador'], aparte: true },
+  { titulo: 'ECONOMY', icono: '🪙', descripcion: 'Gana, trabaja, apuesta y administra tus monedas.', categorias: ['Economía', 'Trabajos', 'Pesca', 'Apuestas', 'Negocios'], alias: ['economy', 'economia', 'trabajos', 'trabajo', 'jobs', 'job', 'work', 'apuestas', 'apuesta', 'casino', 'bets', 'betting', 'negocios'] },
+  { titulo: 'NIÑERO', icono: '🍼', descripcion: 'Cuida a la bebé de Duva y Sarita: tienda, lore y rangos.', categorias: ['Niñero'], alias: ['niñero', 'ninero', 'bebe', 'nanny'] },
+  { titulo: 'SUPERALBAÑIL', icono: '🧱', descripcion: 'Obras con energía, caídas y equipo de seguridad.', categorias: ['Superalbañil'], alias: ['superalbañil', 'superalbanil', 'albañil', 'albanil', 'obra'] },
+  { titulo: 'EXPLORAR', icono: '🗺️', descripcion: 'Zonas, peligros, armamento de defensa y tesoros.', categorias: ['Explorar'], alias: ['explorar', 'exploracion', 'explorador'] },
   { titulo: 'PESCA', icono: '🎣', descripcion: 'Cañas, carnada, zonas y peces con precio de mercado.', categorias: ['Pesca'], alias: ['pesca', 'pescar', 'fish'], aparte: true },
   { titulo: 'GACHA', icono: '🎴', descripcion: 'Colecciona waifus, pokémon, brawlers y más.', categorias: ['Gacha'], alias: ['gacha', 'rw', 'pokemon', 'brawl'] },
   { titulo: 'WAIFUS', icono: '💖', descripcion: 'Tira, reclama, colecciona y vota por tus waifus.', categorias: ['Waifu'], alias: ['waifus', 'waifu'] },
