@@ -5,6 +5,7 @@ import type { Plugin } from '../../core/types.js'
 
 // .idinfo            -> tus IDs (jid / lid / número) y lo que tienes en Mongo
 // .idinfo json       -> igual, pero además manda el documento crudo de Mongo
+// .idinfo buscar     -> además busca otras cuentas con los mismos últimos 10 dígitos o el mismo nombre
 // .idinfo @user      -> (solo owner) lo mismo de otra persona (mención, respuesta o número)
 const PN = '@s.whatsapp.net'
 const isLid = (j: string) => j.endsWith('@lid')
@@ -26,7 +27,7 @@ function resumenCuenta(d: any): string[] {
   return [
     `   ⛁ Mano: ${fmt(d.wallet || 0)} | Banco: ${fmt(d.bank || 0)}`,
     `   ✦ Nivel ${p.level ?? 1} (xp ${p.xp ?? 0})${p.name ? ` · nombre: ${p.name}` : ''}${p.marriedTo ? ` · casado con ${number(p.marriedTo)}` : ''}`,
-    `   ⌘ Comandos usados: ${d.stats?.comandos ?? 0} | Cooldowns: ${Object.keys(d.cooldowns || {}).length} | Mascotas: ${d.mascotas ? 'sí' : 'no'} | Préstamo: ${d.prestamo ? 'sí' : 'no'}`,
+    `   ⌘ Comandos usados: ${d.stats?.comandos ?? 0} | Cooldowns: ${Object.keys(d.cooldowns || {}).length} | Negocios: ${Object.keys(d.negocios || {}).length} | Mascotas: ${d.mascotas ? 'sí' : 'no'} | Préstamo: ${d.prestamo ? 'sí' : 'no'}`,
     `   ▤ Campos: ${campos.join(', ') || '(vacío)'}`
   ]
 }
@@ -35,9 +36,8 @@ export default {
   name: 'idinfo',
   aliases: ['miid', 'whoami', 'miinfo', 'lid'],
   description: 'Ver tus IDs de WhatsApp (jid/lid/número) y tus datos en la base de datos',
-  usage: '| json | @usuario (owner)',
+  usage: '| json | buscar | @usuario (owner)',
   category: 'general',
-  owner: true,
   async run({ sock, msg, from, sender, args, isOwner, isGroup, reply }) {
     const wantsJson = args.some(a => a.toLowerCase() === 'json')
     const target = getTarget(msg, args)
@@ -64,7 +64,7 @@ export default {
       const d = await alias.findOne({ _id: who as any })
       if (d?.pn) { pn = String(d.pn); origenMapa = 'alias_lid (Mongo)' }
     }
-    if (pn) for (const d of await alias.find({ pn }).toArray()) lids.add(String(d._id))
+    if (pn) for (const d of await alias.find({ pn: { $in: variants(pn) } }).toArray()) lids.add(String(d._id))
 
     const mapa = sock.signalRepository?.lidMapping
     try {
@@ -109,6 +109,36 @@ export default {
     if (!porId.has(who)) avisos.push(conDatos.length ? 'El bot usa un ID que no tiene cuenta, pero otro ID tuyo sí. Ahí se te pierden datos.' : 'Aún no tienes cuenta guardada (se crea al usar un comando de economía).')
     if (conDatos.length > 1) avisos.push('Hay varias cuentas para la misma persona (no se unificaron). Se unifican cuando el bot aprende el LID ↔ número.')
     if (isLid(who) && !pn) avisos.push('El bot no pudo convertir este LID a número, por eso trabaja con la cuenta @lid.')
+
+    // ───── 3b. Búsqueda amplia (.idinfo buscar): cuentas con los mismos últimos 10 dígitos o el mismo nombre ─────
+    if (args.some(a => /^(buscar|search)$/i.test(a))) {
+      const ult = number(pn || who).slice(-10)
+      const nombre = dato(porId.get(who)?.profile?.name)
+      const filtro: any[] = []
+      if (/^\d{10}$/.test(ult)) filtro.push({ _id: { $regex: ult } })
+      if (nombre) filtro.push({ 'profile.name': nombre })
+      const extra: any[] = filtro.length
+        ? await col('accounts').find({ $or: filtro, _id: { $nin: ids as any } }).limit(10).maxTimeMS(15000).toArray().catch(() => [] as any[])
+        : []
+      lineas.push('', '*Búsqueda amplia (mismos últimos 10 dígitos o mismo nombre):*')
+      if (!extra.length) lineas.push('   ▫️ No hay otras cuentas parecidas.')
+      for (const d of extra) lineas.push(`🔎 ${d._id}`, ...resumenCuenta(d))
+      if (extra.length) avisos.push('Hay cuentas parecidas con otro ID: ahí pueden estar los datos viejos.')
+      docs.push(...extra)
+
+      // Copias guardadas por .respaldo (colección `respaldos`): ahí puede estar lo que se perdió
+      const claves = [...new Set([...ids, ...extra.map(d => String(d._id))])].map(i => `accounts/${i}`)
+      const copias: any[] = await col('respaldos').find({ _id: { $in: claves as any } }).toArray().catch(() => [] as any[])
+      lineas.push('', '*Copias en respaldos (colección respaldos):*')
+      if (!copias.length) lineas.push('   ▫️ No hay copias de estos IDs.')
+      for (const c of copias) {
+        let d: any = {}
+        try { d = JSON.parse(c.datos) } catch {}
+        const cuando = c.actualizado ? new Date(c.actualizado).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' }) : 'fecha desconocida'
+        lineas.push(`💾 ${c.id} · copia del ${cuando}`, ...resumenCuenta(d))
+        docs.push({ _copiaRespaldo: c.id, ...d })
+      }
+    }
 
     // ───── 4. Advertencias en este grupo ─────
     if (isGroup) {
