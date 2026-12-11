@@ -1,5 +1,6 @@
 import { card } from '../../core/style.js'
 import { HEADERS } from '../descargas/tiktok.js'
+import { spawnSync } from 'node:child_process'
 import type { Plugin } from '../../core/types.js'
 
 // .redtest — prueba desde el servidor del bot si los servicios de los que dependen las descargas le responden.
@@ -18,10 +19,9 @@ const PRUEBAS: Prueba[] = [
   { nombre: 'X · fxtwitter', url: 'https://api.fxtwitter.com/' },
   { nombre: 'Spotify', url: 'https://open.spotify.com/' },
   { nombre: 'Deezer (api)', url: 'https://api.deezer.com/search?q=mambo&limit=1' },
-  { nombre: 'API · delirius', url: 'https://api.delirius.store/' },
   { nombre: 'API · api-faa', url: 'https://api-faa.my.id/' },
   { nombre: 'API · stellarwa', url: 'https://api.stellarwa.xyz/' },
-  { nombre: 'API · hidenplay', url: 'https://astabot.hidenplay.net/' }
+  { nombre: 'X · vxtwitter', url: 'https://api.vxtwitter.com/' }
 ]
 
 async function probar({ url }: Prueba): Promise<{ estado: string; ms: number; bloqueo: boolean; ok: boolean }> {
@@ -44,7 +44,7 @@ async function datosDeRed(): Promise<string> {
   try {
     const r = await fetch('https://ipinfo.io/json', { signal: AbortSignal.timeout(8000) })
     const d: any = await r.json()
-    return `${d.ip} · ${[d.city, d.region, d.country].filter(Boolean).join(', ')}${d.org ? ` · ${d.org}` : ''}`
+    return `${d.ip} · ${[d.city, d.region, d.country].filter(Boolean).join(', ')}${d.org ? ` · ${d.org}` : ''}${process.env.PROXY_URL ? ' · (vía proxy)' : ''}`
   } catch {
     try {
       return await (await fetch('https://api.ipify.org', { signal: AbortSignal.timeout(8000) })).text()
@@ -67,6 +67,8 @@ export default {
       const r = resultados[i]
       return `${r.ok ? '✅' : r.bloqueo ? '🚫' : '❌'} *${p.nombre}* ›› ${r.estado}${r.ok ? ` (${r.ms} ms)` : ''}`
     })
+    const v = spawnSync(process.env.YTDLP_BIN || 'yt-dlp', ['--version'], { encoding: 'utf8' })
+    const ytdlp = v.status === 0 ? `instalado (${v.stdout.trim()})` : 'no instalado'
     const bloqueados = resultados.filter(r => r.bloqueo).length
     const caidos = resultados.filter(r => !r.ok && !r.bloqueo).length
 
@@ -79,7 +81,7 @@ export default {
     await reply(card({
       emoji: '📡',
       title: 'DIAGNÓSTICO DE RED',
-      lines: [`🌐 *IP DEL SERVIDOR::* ${red}`, '', ...lineas],
+      lines: [`🌐 *IP DEL SERVIDOR::* ${red}`, `🧰 *yt-dlp::* ${ytdlp}`, '', ...lineas],
       tip: veredicto
     }))
   }
