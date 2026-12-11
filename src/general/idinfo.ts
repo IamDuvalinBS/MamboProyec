@@ -35,7 +35,7 @@ function resumenCuenta(d: any): string[] {
 
 export default {
   name: 'idinfo',
-  aliases: ['miid', 'whoami', 'miinfo', 'lid'],
+  aliases: ['miid', 'whoami', 'miinfo', 'lid', 'idcuenta'],
   description: 'Ver tus IDs de WhatsApp (jid/lid/número) y tus datos en la base de datos',
   usage: '| json | buscar | dueño <personaje> | @usuario (owner)',
   category: 'general',

@@ -5,6 +5,7 @@ import { registry, categoryTitle } from '../../core/loader.js'
 import { config, ROOT } from '../../core/config.js'
 import { formatUptime } from '../../core/utils.js'
 import { log, errMsg } from '../../core/logger.js'
+import { getFotoBot } from '../../core/foto.js'
 import { generateWAMessageFromContent, prepareWAMessageMedia, proto } from '../../core/baileys.js'
 import type { Plugin, Sock, Msg } from '../../core/types.js'
 
@@ -109,6 +110,14 @@ function commandsByCategory(): Record<string, string[]> {
   return out
 }
 
+/** Menú privado de owners/dueños (.menuowner / .menudueño): lista los comandos que se le pasan, con el mismo estilo del menú. */
+export function privateMenu(titulo: string, icono: string, descripcion: string, plugins: Plugin[], vacio: string): string {
+  const commands = [...plugins]
+    .sort((a, b) => a.name!.localeCompare(b.name!))
+    .map(p => `✿ *${labelOf(p)}*\n> ${shortDesc(p.description)}`)
+  return groupBlock({ titulo, icono, descripcion, categorias: [], alias: [] }, commands.length ? commands : [`> ${vacio}`])
+}
+
 const commandsOf = (g: Group, cats: Record<string, string[]>) => g.categorias.flatMap(c => cats[c] || [])
 
 function findGroup(word: string): Group | null {
@@ -142,7 +151,7 @@ function fullMenu(cats: Record<string, string[]>): string {
     '︴ *⨳⌗۵ : sіs𝗍ᥱmᥲ / ᥣᥱᥒgᥙᥲȷᥱ ::*',
     '> Node.js + TypeScript',
     '︴ *⨳⌗۵ : ᥴ᥆mᥲᥒძ᥆s 𝗍᥆𝗍ᥲᥣᥱs ::*',
-    `> ${registry.plugins.filter(p => !p.hidden).length} comandos`,
+    `> ${registry.plugins.filter(p => !p.hidden && !p.owner && !p.dueno).length} comandos`,
     '︴ *⨳⌗۵ : ᥙ⍴𝗍іmᥱ / һ᥆rᥲs ::*',
     `> ${formatUptime()}`,
     '╚≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈⧽⧽'
@@ -180,7 +189,8 @@ const readFile = (...parts: string[]): Buffer | null => {
 }
 
 let menuImage: Buffer | null | undefined
-const getImage = () => (menuImage !== undefined ? menuImage : (menuImage = readFile('assets', 'menu.jpg') || readFile('assets', 'botpic.jpg')))
+// La foto elegida con .setfoto (guardada en Mongo) manda; si no hay, la de assets/
+const getImage = () => getFotoBot() || (menuImage !== undefined ? menuImage : (menuImage = readFile('assets', 'menu.jpg') || readFile('assets', 'botpic.jpg')))
 
 let menuVideo: Buffer | null | undefined
 const getVideo = () => (menuVideo !== undefined ? menuVideo : (menuVideo = readFile('assets', 'menu.mp4')))
