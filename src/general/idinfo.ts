@@ -129,6 +129,26 @@ export default {
       // Copias guardadas por .respaldo (colección `respaldos`): ahí puede estar lo que se perdió
       const claves = [...new Set([...ids, ...extra.map(d => String(d._id))])].map(i => `accounts/${i}`)
       const copias: any[] = await col('respaldos').find({ _id: { $in: claves as any } }).toArray().catch(() => [] as any[])
+      // Gacha / Pokémon: colección gacha_propiedad (usuario|char_id) con los nombres en gacha_personajes
+      const idsGacha = [...new Set([...ids, ...extra.map(d => String(d._id))])]
+      const filtroGacha: any[] = [{ usuario: { $in: idsGacha } }]
+      if (/^\d{10}$/.test(ult)) filtroGacha.push({ usuario: { $regex: ult } })
+      const propias: any[] = await col('gacha_propiedad').find({ $or: filtroGacha }).limit(200).maxTimeMS(15000).toArray().catch(() => [] as any[])
+      lineas.push('', '*Gacha / Pokémon (gacha_propiedad):*')
+      if (!propias.length) lineas.push('   ▫️ No hay personajes bajo estos IDs.')
+      const porUsuario = new Map<string, any[]>()
+      for (const f of propias) porUsuario.set(String(f.usuario), [...(porUsuario.get(String(f.usuario)) || []), f])
+      const nombres = new Map<number, string>()
+      if (propias.length) {
+        const chars = await col('gacha_personajes').find({ _id: { $in: [...new Set(propias.map(f => Number(f.char_id)))] as any } }).project({ nombre: 1 }).toArray().catch(() => [] as any[])
+        for (const c of chars) nombres.set(Number(c._id), String(c.nombre))
+      }
+      for (const [u, filas] of porUsuario) {
+        const lista = filas.slice(0, 15).map(f => `${nombres.get(Number(f.char_id)) ?? '#' + f.char_id} (nv ${f.nivel ?? 1})`).join(', ')
+        lineas.push(`🎴 ${u}${u === who ? '  ← la que usa el bot' : ''}`, `   ${filas.length} personaje(s): ${lista}${filas.length > 15 ? '…' : ''}`)
+      }
+      if (porUsuario.size && ![...porUsuario.keys()].includes(who)) avisos.push('Sus personajes están bajo un ID distinto al que usa el bot.')
+
       lineas.push('', '*Copias en respaldos (colección respaldos):*')
       if (!copias.length) lineas.push('   ▫️ No hay copias de estos IDs.')
       for (const c of copias) {
