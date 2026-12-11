@@ -86,19 +86,34 @@ const contadorCmd = {
 
 const ICONOS = ['🥇', '🥈', '🥉', '✨', '🌟', '💫', '🔥', '⚡', '💎', '🎯']
 
+const TITULO = '📊 Top 10 Comandos Más Usados'
+
 const topcomandosCmd = {
   name: 'topcomandos',
   aliases: ['topcmd'],
   description: 'Ver los 10 comandos más usados del bot',
-  async run({ reply }) {
+  async run({ sock, from, reply }) {
     const { top, total } = await topComandos(10)
     if (!top.length) return reply('⚠️ Todavía no hay comandos registrados.')
-    const maximo = top[0].usos
-    const lineas = top.map((c, i) => {
-      const llenos = Math.max(1, Math.round((c.usos / maximo) * 10))
-      return `${ICONOS[i]} *${c._id}* — ${Math.round((c.usos / total) * 100)}% (${fmt(c.usos)})\n${'█'.repeat(llenos)}${'░'.repeat(10 - llenos)}`
-    })
-    await reply(`📊 *Top 10 Comandos Más Usados*\n\n${lineas.join('\n\n')}`)
+    const porcentaje = (usos: number) => Math.round((usos / total) * 100)
+
+    // Se muestra como el resultado de una encuesta (gráfica de barras de WhatsApp), igual que en Maxi
+    try {
+      await sock.relayMessage(from, {
+        pollResultSnapshotMessage: {
+          name: TITULO,
+          pollVotes: top.map((c, i) => ({ optionName: `${ICONOS[i]} ${c._id} — ${porcentaje(c.usos)}%`, optionVoteCount: c.usos }))
+        }
+      }, {})
+    } catch {
+      // Si esta versión de WhatsApp o de Baileys no lo soporta, cae a texto con barras
+      const maximo = top[0].usos
+      const lineas = top.map((c, i) => {
+        const llenos = Math.max(1, Math.round((c.usos / maximo) * 10))
+        return `${ICONOS[i]} *${c._id}* — ${porcentaje(c.usos)}% (${fmt(c.usos)})\n${'█'.repeat(llenos)}${'░'.repeat(10 - llenos)}`
+      })
+      await reply(`${TITULO}\n\n${lineas.join('\n\n')}`)
+    }
   }
 } satisfies Plugin
 
