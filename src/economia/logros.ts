@@ -9,7 +9,7 @@ import { contadoresCarrera } from './sueldo.js'
 import { log, errMsg } from '../../core/logger.js'
 
 // ═════════ Misiones e insignias ═════════
-// tareas, hitos, recuperarmisiones y los ganchos que registran el avance.
+// tareas, hitos y los ganchos que registran el avance.
 // Cada comando sigue siendo independiente: se exporta un arreglo y el loader los registra por separado.
 
 // ───────────── Lógica y ganchos ─────────────
@@ -545,24 +545,4 @@ const hitosCmd = {
   }
 } satisfies Plugin
 
-// ───────────── Comando .recuperarmisiones ─────────────
-
-const recuperarmisionesCmd = {
-  name: 'recuperarmisiones',
-  description: 'Cuenta las misiones hechas antes de corregir el registro',
-  owner: true,
-  async run({ reply }) {
-    const r = await recuperarMisionesDiarias()
-    await reply([
-      '📋 *MISIONES RECUPERADAS*',
-      '',
-      `Cuentas con misiones vigentes:: *${r.revisadas}*`,
-      `Cuentas corregidas:: *${r.cuentas}*`,
-      `Misiones actualizadas:: *${r.misiones}*`,
-      '',
-      '> Solo se recuperan cofre, daily, semanal, trivia y trabajos hechos después de que empezaron sus misiones del día.'
-    ].join('\n'))
-  }
-} satisfies Plugin
-
-export default [logrosHooks, tareasCmd, hitosCmd, recuperarmisionesCmd] satisfies Plugin[]
+export default [logrosHooks, tareasCmd, hitosCmd] satisfies Plugin[]

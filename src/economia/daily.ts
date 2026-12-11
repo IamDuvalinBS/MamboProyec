@@ -8,7 +8,7 @@ import { card, waitText } from '../../core/style.js'
 import { formatTime, pause, tag, money, getTarget } from '../../core/utils.js'
 
 // ═════════ Daily y rachas ═════════
-// daily, dailypara y el aviso de racha en riesgo (más el karma, que ya vivía aquí).
+// daily y el aviso de racha en riesgo (más el karma, que ya vivía aquí). .dailypara vive en src/owner/dailypara.ts.
 // Cada comando sigue siendo independiente: se exporta un arreglo y el loader los registra por separado.
 
 // ───────────── Rachas y aviso de racha en riesgo ─────────────
@@ -395,7 +395,7 @@ const YEAR_BONUS = 2_000_000
 const DAY = 86_400_000
 const WINDOW = 2 * DAY
 
-const dailyCmd = {
+export const dailyCmd = {
   name: 'daily',
   aliases: ['diario'],
   description: 'Reclamar la recompensa diaria y mantener tu racha',
@@ -463,55 +463,4 @@ const dailyCmd = {
   }
 } satisfies Plugin
 
-// ───────────── Comando .dailypara ─────────────
-
-const OPTIONS = ['pagar', 'reiniciar']
-
-// Un mismo número de México llega como 521… o 52…: se usa el que ya tenga cuenta.
-async function resolveNumber(number: string): Promise<string> {
-  const variants = /^521\d{10}$/.test(number) ? [number, `52${number.slice(3)}`]
-    : /^52\d{10}$/.test(number) ? [`521${number.slice(2)}`, number]
-    : [number]
-  const jids = variants.map(n => `${n}@s.whatsapp.net`)
-  const found = await col('accounts').findOne({ _id: { $in: jids } as any }, { projection: { _id: 1 } })
-  return found ? String(found._id) : jids[0]
-}
-
-const dailyparaCmd = {
-  name: 'dailypara',
-  aliases: ['dailyde', 'claimdaily'],
-  description: 'Reclama el daily de otro usuario (solo dueños): el dinero y la racha son de esa persona',
-  usage: '@usuario | .dailypara 5219611234567 | .dailypara @usuario pagar',
-  owner: true,
-  async run(ctx) {
-    const { msg, args, reply } = ctx
-
-    let target = getTarget(msg)
-    if (!target) {
-      const digits = args.map(a => a.replace(/\D/g, '')).find(d => d.length >= 8 && d.length <= 15)
-      if (digits) target = await resolveNumber(digits)
-    }
-    if (!target) {
-      return reply('❌ Indica a quién reclamar el daily: etiqueta al usuario, responde a su mensaje o escribe su número.\nEjemplo: .dailypara @usuario o .dailypara 5219611234567')
-    }
-
-    const option = args.map(a => a.toLowerCase()).find(a => OPTIONS.includes(a)) || ''
-    const owner = target
-    await dailyCmd.run({
-      ...ctx,
-      sender: owner,
-      args: option ? [option] : [],
-      account: await getAccount(owner),
-      save: () => saveAccount(owner),
-      reply: (content, extra = {}) => {
-        const body = typeof content === 'string' ? { text: content } : content
-        return reply(
-          { ...body, text: body.text ? `👤 *DAILY DE ${tag(owner)}* (reclamado por un dueño)\n\n${body.text}` : body.text },
-          { ...extra, mentions: [...(body.mentions || []), ...(extra.mentions || []), owner] }
-        )
-      }
-    })
-  }
-} satisfies Plugin
-
-export default [avisoRachaTask, dailyCmd, dailyparaCmd] satisfies Plugin[]
+export default [avisoRachaTask, dailyCmd] satisfies Plugin[]
