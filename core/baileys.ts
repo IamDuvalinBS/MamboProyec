@@ -14,7 +14,8 @@ export const {
   initAuthCreds,
   proto,
   generateWAMessageFromContent,
-  prepareWAMessageMedia
+  prepareWAMessageMedia,
+  downloadMediaMessage
 } = lib
 
 export const jidNormalizedUser =

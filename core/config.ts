@@ -11,13 +11,22 @@ const list = (text: string) => text.split(',').map(s => s.trim()).filter(Boolean
 // Base de datos de siempre (MongoDB Atlas). Se usa siempre esta; el .env no la cambia.
 const MONGO_URI_DEFAULT = 'mongodb+srv://jg0455748_db_user:ByDuvalincitoMC@cluster0.27mrbg5.mongodb.net/?appName=Cluster0'
 
-// Dueños (rango más alto). Pueden ser número (@s.whatsapp.net) o ID interno (@lid).
-const OWNERS = [
+// ═════════ Rangos ═════════
+// DUEÑOS: el rango más alto. Pueden usar TODO (comandos de dueños y de owners).
+// OWNERS: rango medio. Administran el bot, pero NO pueden usar los comandos exclusivos de dueños (los riesgosos: dar/quitar
+//         monedas, actualizar, respaldos, código...). Cada comando elige su nivel con `owner: true` o `dueno: true`.
+// Cada persona puede ser número (@s.whatsapp.net) o ID interno (@lid); los números de México valen con o sin el "1" (521… / 52…).
+// También se pueden agregar sin tocar el código con las variables DUENOS_EXTRA y OWNERS_EXTRA (números separados por coma).
+const DUENOS = [
   '5219613627169@s.whatsapp.net',
   '155345393565872@lid',
   '573019409307@s.whatsapp.net',
   '188639879372966@lid',
   '528719632704@s.whatsapp.net'
+]
+
+const OWNERS: string[] = [
+  // '5210000000000@s.whatsapp.net', // ← aquí van los owners
 ]
 
 interface Config {
@@ -32,6 +41,9 @@ interface Config {
   communityLink: string
   currency: string
   version: string
+  /** Rango más alto: pueden usar todo. */
+  duenos: string[]
+  /** Rango medio: comandos de owners (los de dueños no). */
   owners: string[]
   mongoUri: string
   dbName: string
@@ -43,7 +55,7 @@ interface Config {
 }
 
 // Estas claves se guardan en la colección "config" (doc "bot"), igual que en el bot anterior.
-export const EDITABLE: (keyof Config)[] = ['botNameShort', 'botNameLong', 'ownerName', 'prefix', 'prefixes', 'channelLink', 'groupLink', 'webLink']
+export const EDITABLE: (keyof Config)[] = ['botNameShort', 'botNameLong', 'ownerName', 'prefix', 'prefixes', 'channelLink', 'groupLink', 'webLink', 'currency']
 
 export const config: Config = {
   botNameShort: 'Mambo',
@@ -58,6 +70,7 @@ export const config: Config = {
 
   currency: '¥enes',
   version: '2.0',
+  duenos: [...DUENOS, ...list(env('DUENOS_EXTRA'))],
   owners: [...OWNERS, ...list(env('OWNERS_EXTRA'))],
 
   mongoUri: MONGO_URI_DEFAULT, // siempre la del código (ignora MONGO_URI del .env)

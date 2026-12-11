@@ -43,7 +43,10 @@ export interface Ctx {
   number: string
   body: string
   isGroup: boolean
+  /** Owner o dueño (los dueños también cuentan como owners). */
   isOwner: boolean
+  /** Solo dueños (el rango más alto). */
+  isDueno: boolean
   reply: Reply
   config: typeof import('./config.js').config
   cmd?: Plugin
@@ -68,7 +71,10 @@ export interface Plugin {
   usage?: string
   category?: string
   hidden?: boolean
+  /** Lo pueden usar owners y dueños. */
   owner?: boolean
+  /** Solo dueños (comandos riesgosos). Los owners no pueden. */
+  dueno?: boolean
   group?: boolean
   private?: boolean
   admin?: boolean

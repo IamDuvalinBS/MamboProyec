@@ -4,10 +4,11 @@ import { config } from './config.js'
 import { registry, categoryTitle } from './loader.js'
 import { getAccount, saveAccount, groupCfg, isBanned } from './database.js'
 import { resolveMessage } from './identity.js'
+import { isFunado } from './funados.js'
 import { getGroup, findParticipant, findBot } from './groups.js'
 import { denied } from './style.js'
 import { rememberName } from './profile.js'
-import { unwrapMessage, getText, getButtonId, isOwner as ownerCheck, number, sleep } from './utils.js'
+import { unwrapMessage, getText, getButtonId, isOwner as ownerCheck, isDueno as duenoCheck, number, sleep } from './utils.js'
 import { log, errMsg } from './logger.js'
 import type { Ctx, Msg, Sock } from './types.js'
 
@@ -95,6 +96,8 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   const isGroup = from.endsWith('@g.us')
   const raw = fromMe ? jidNormalizedUser(sock.user.id) : msg.key.participant || from
   const sender = await resolveMessage(sock, msg, raw)
+  // Funados (.funar): el bot ignora todo lo que escriben, sin responderles nada
+  if (!fromMe && isFunado(sender)) return
 
   // Si pulsó un botón, el id del botón es el comando (ej. ".menu")
   const body = (getButtonId(msg) || getText(msg)).trim()
@@ -121,9 +124,12 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
       .finally(() => clearTimeout(timer))
   }
 
+  // lo que escribe el dueño de un subbot desde su cel NO lo hace owner del bot; lo que escribe el cel del bot principal sí es de dueño
+  const isDueno = duenoCheck(sender) || (fromMe && !sock.esSubbot)
   const ctx = {
     sock, msg, from, sender, number: number(sender), body, isGroup, reply, config,
-    isOwner: ownerCheck(sender) || (fromMe && !sock.esSubbot), // lo que escribe el dueño de un subbot desde su cel NO lo hace owner del bot
+    isDueno,
+    isOwner: isDueno || ownerCheck(sender), // un dueño también cuenta como owner
     isAdmin: false,
     isBotAdmin: false,
     cmd, command: command ?? '', usedPrefix: prefix ?? config.prefix, args, text: args.join(' ')
@@ -151,6 +157,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   }
 
   // ───── Banderas del comando ─────
+  if (cmd.dueno && !ctx.isDueno) return reply(denied('Este comando solo puede ser utilizado por los dueños.'))
   if (cmd.owner && !ctx.isOwner) return reply(denied('Este comando solo puede ser utilizado por owners.'))
   if (cmd.group && !isGroup) return reply(denied('Este comando solo funciona en grupos.'))
   if (cmd.private && isGroup) return reply(denied('Este comando solo funciona en privado.'))

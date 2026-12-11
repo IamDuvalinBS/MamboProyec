@@ -29,10 +29,16 @@ export const normNumber = (text: unknown) => {
   return /^521\d{10}$/.test(n) ? `52${n.slice(3)}` : n
 }
 
-export function isOwner(jid: string): boolean {
+const inList = (list: string[], jid: string) => {
   const n = normNumber(number(jid))
-  return config.owners.some(o => o === jid || normNumber(number(o)) === n)
+  return list.some(o => o === jid || normNumber(number(o)) === n)
 }
+
+/** Dueño: el rango más alto (puede usar todo). */
+export const isDueno = (jid: string): boolean => inList(config.duenos, jid)
+
+/** Owner: tiene rango de owner O de dueño (un dueño siempre puede lo que puede un owner). */
+export const isOwner = (jid: string): boolean => isDueno(jid) || inList(config.owners, jid)
 
 // 1h 5m / 3m 20s / 7s (igual que el bot anterior)
 export function formatTime(ms: number): string {

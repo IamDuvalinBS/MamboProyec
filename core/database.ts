@@ -220,6 +220,29 @@ export function useCooldown(jid: string, acc: Account, key: string, ms: number):
   return 0
 }
 
+/** Quita esperas (cooldowns) de una cuenta o de todas. Devuelve cuántas cuentas tenían alguna de esas esperas. */
+export async function resetCooldowns(keys: string[], target?: string | null): Promise<number> {
+  if (!keys.length) return 0
+  await flushAccounts()
+  let affected = 0
+  const strip = (jid: string, acc: Account) => {
+    let had = false
+    for (const k of keys) if (k in acc.cooldowns) { delete acc.cooldowns[k]; had = true }
+    if (had) { affected++; saveAccount(jid) }
+  }
+  if (target) {
+    strip(target, await getAccount(target))
+    await flushAccounts()
+    return affected
+  }
+  // Primero Mongo (cuentas que no están en memoria) y luego las que sí están, para que ambas queden iguales.
+  const unset = Object.fromEntries(keys.map(k => [`cooldowns.${k}`, '']))
+  const res = await col('accounts').updateMany({ $or: keys.map(k => ({ [`cooldowns.${k}`]: { $exists: true } })) }, { $unset: unset })
+  for (const [jid, acc] of cache) for (const k of keys) if (k in acc.cooldowns) { delete acc.cooldowns[k]; saveAccount(jid); break }
+  await flushAccounts()
+  return Math.max(affected, res.modifiedCount)
+}
+
 export async function addCoins(jid: string, amount: number): Promise<Account> {
   const acc = await getAccount(jid)
   acc.wallet += amount
@@ -329,3 +352,12 @@ async function loadBans() {
 
 // name: sin prefijo ("daily"). categoryTitle: "Economía"
 export const isBanned = (name: string, categoryTitle: string) => bans.comandos.has(`.${name}`) || bans.categorias.has(categoryTitle)
+
+export const listBans = () => ({ comandos: [...bans.comandos].sort(), categorias: [...bans.categorias].sort() })
+
+/** Activa o quita un baneo global. `values`: comandos con punto (".play", todos sus alias) o títulos de categoría ("Descargas"). */
+export async function setBan(kind: 'comandos' | 'categorias', values: string[], on: boolean) {
+  const set = bans[kind]
+  for (const v of values) on ? set.add(v) : set.delete(v)
+  await col('baneos').updateOne({ _id: 'global' as any }, { $set: { comandos: [...bans.comandos], categorias: [...bans.categorias] } }, { upsert: true })
+}
