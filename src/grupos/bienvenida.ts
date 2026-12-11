@@ -7,7 +7,7 @@ import { ROOT } from '../../core/config.js'
 import { groupCfg, setGroupCfg } from '../../core/database.js'
 import { getGroup, findParticipant } from '../../core/groups.js'
 import { tag } from '../../core/utils.js'
-import { toggle, inList, inviteLink, notice } from './grupos.js'
+import { toggle, inList, inviteLink, notice, type DisenoInterruptor } from './grupos.js'
 import type { Ctx, Plugin, Sock } from '../../core/types.js'
 
 const FALLBACK_IMG = path.join(ROOT, 'assets', 'botpic.jpg')
@@ -63,6 +63,17 @@ const KINDS = {
   goodbye: { name: 'goodbye', aliases: ['despedida', 'setgoodbye', 'setbye', 'testbye'], emoji: '🪺', title: 'GOODBYE', on: 'despedida', tpl: 'plantillaDespedida' }
 } as const
 
+// Textos de la tarjeta al activar / desactivar (diseño de MaxiProyec)
+const diseno = (kind: 'welcome' | 'goodbye', p: string): DisenoInterruptor => kind === 'welcome'
+  ? {
+      on: { title: 'BIENVENIDA ACTIVADA', story: 'A partir de ahora se dará la bienvenida a cada nuevo integrante del grupo.', tip: [`Para personalizar el mensaje usa *${p}setwelcome* (admins).`, `Para probarlo usa *${p}testwelcome* (admins).`] },
+      off: { title: 'BIENVENIDA DESACTIVADA', story: 'Ya no se enviará un mensaje de bienvenida a los nuevos integrantes.', tip: `Para activarla nuevamente usa *${p}welcome on* (admins).` }
+    }
+  : {
+      on: { title: 'DESPEDIDA ACTIVADA', story: 'A partir de ahora se enviará un mensaje cuando un integrante abandone el grupo.', tip: [`Para personalizar el mensaje usa *${p}setgoodbye* (admins).`, `Para probarla usa *${p}testbye* (admins).`] },
+      off: { title: 'DESPEDIDA DESACTIVADA', story: 'Ya no se enviará un mensaje cuando un integrante abandone el grupo.', tip: `Para activarla nuevamente usa *${p}goodbye on* (admins).` }
+    }
+
 function command(kind: 'welcome' | 'goodbye'): Plugin {
   const k = KINDS[kind]
   return {
@@ -75,7 +86,7 @@ function command(kind: 'welcome' | 'goodbye'): Plugin {
       const sub = shortcut || (ctx.args[0] || '').toLowerCase()
       const text = ctx.body.replace(new RegExp(`^(\\S+\\s*){${shortcut ? 1 : 2}}`), '').trim() // conserva saltos de línea
 
-      if (sub === 'on' || sub === 'off') return toggle(ctx, k.on, k.emoji, k.title, sub)
+      if (sub === 'on' || sub === 'off') return toggle(ctx, k.on, k.emoji, k.title, sub, diseno(kind, ctx.usedPrefix))
       if (sub === 'test') { const me = findParticipant(ctx.meta, ctx.sender); return send(ctx.sock, ctx.from, ctx.sender, me ? me.ids : [ctx.sender], kind) }
       if (sub === 'reset') { await setGroupCfg(ctx.from, k.tpl, false); return say('Se restableció el mensaje predeterminado.') }
       if (sub === 'set') {

@@ -42,34 +42,46 @@ const listWarns = async (group: string) =>
     .map(([user, total]) => ({ user, total: Number(total) || 0 })).filter(r => r.total > 0).sort((x, y) => y.total - x.total)
 
 // ═════════ Administración ═════════
+// Diseño de las tarjetas igual al de MaxiProyec: título, relato, líneas (usuario / responsable) y un tip con el comando contrario.
 const rest = (ctx: Ctx) => ctx.body.replace(/^\S+\s*/, '').trim() // texto tras el comando (conserva saltos de línea)
 const base = { group: true, admin: true, botAdmin: true } as const
 
-/** Aviso con tarjeta: quién lo hizo y (opcional) sobre quién. */
-const done = (ctx: Ctx, emoji: string, title: string, story: string, who?: string) =>
-  ctx.reply({
-    text: card({ emoji, title, story, lines: [...(who ? ['⧼🐾⧽ *Usuario*::', `> ${tag(who)}`] : []), '⧼🎯⧽ *Responsable*::', `> ${tag(ctx.sender)}`] }),
-    mentions: who ? [who, ctx.sender] : [ctx.sender]
-  })
+interface Tarjeta { emoji: string; title: string; story?: string; lines?: string[]; tip?: string | string[]; mentions?: string[] }
+/** Responde con una tarjeta. Siempre menciona a quien ejecutó el comando. */
+const tarjeta = (ctx: Ctx, t: Tarjeta) =>
+  ctx.reply({ text: card({ emoji: t.emoji, title: t.title, story: t.story, lines: t.lines, tip: t.tip }), mentions: [...new Set([...(t.mentions || []), ctx.sender])] })
 
 // ───── Miembros ─────
 // kick / promote / demote comparten: buscar al objetivo, validar, ejecutar y avisar
-function memberAction(o: { name: string; aliases: string[]; action: 'remove' | 'promote' | 'demote'; emoji: string; title: string; story: string; description: string }): Plugin {
+interface AccionMiembro {
+  name: string; aliases: string[]; description: string; action: 'remove' | 'promote' | 'demote'
+  emoji: string; title: string; aviso: string; story: string
+  usuario: [emoji: string, etiqueta: string]; responsable: [emoji: string, frase: string]
+  tip: (p: string) => string
+  yo: string; bot: string; fallo: string
+}
+
+function memberAction(o: AccionMiembro): Plugin {
   return {
     name: o.name, aliases: o.aliases, description: o.description, usage: '@usuario | responder a un mensaje', ...base,
     async run(ctx) {
       const { sock, from, sender, meta } = ctx
+      const p = ctx.usedPrefix
       const target = getTarget(ctx.msg, ctx.args)
-      if (!target) return say(ctx, o.emoji, o.title, `Menciona a un usuario o responde a su mensaje.\n\n> Usa *${ctx.usedPrefix}${o.name} @usuario*`)
+      if (!target) return say(ctx, o.emoji, o.aviso, `Menciona a un usuario o responde a su mensaje.\n\n> Usa *${p}${o.name} @usuario*`)
       const who = await findMember(sock, from, meta, target)
-      if (!who) return say(ctx, o.emoji, o.title, 'Ese usuario no está en el grupo.')
-      if (o.action !== 'promote' && who === findBot(sock, meta)) return say(ctx, o.emoji, o.title, 'No es posible hacerlo con el propio bot.')
-      if (o.action === 'remove' && who === findParticipant(meta, sender)) return say(ctx, o.emoji, o.title, 'No puedes eliminarte a ti mismo.')
-      if (o.action === 'promote' && who.admin) return say(ctx, o.emoji, o.title, 'Ese usuario ya es administrador.')
-      if (o.action === 'demote' && !who.admin) return say(ctx, o.emoji, o.title, 'Ese usuario no es administrador.')
-      try { await sock.groupParticipantsUpdate(from, [who.id], o.action) } catch { return say(ctx, o.emoji, o.title, 'No fue posible completar la acción.') }
+      if (!who) return say(ctx, o.emoji, o.aviso, 'Ese usuario no está en el grupo.')
+      if (o.action === 'promote' && who.admin) return say(ctx, o.emoji, o.aviso, 'Ese usuario ya es administrador.')
+      if (o.action === 'demote' && !who.admin) return say(ctx, o.emoji, o.aviso, 'Ese usuario no es administrador.')
+      if (o.action !== 'promote' && who === findBot(sock, meta)) return say(ctx, o.emoji, o.aviso, o.bot)
+      if (o.action === 'remove' && who === findParticipant(meta, sender)) return say(ctx, o.emoji, o.aviso, o.yo)
+      try { await sock.groupParticipantsUpdate(from, [who.id], o.action) } catch { return say(ctx, o.emoji, o.aviso, o.fallo) }
       dropGroup(from)
-      return done(ctx, o.emoji, o.title, o.story, who.id)
+      return tarjeta(ctx, {
+        emoji: o.emoji, title: o.title, story: o.story, mentions: [who.id],
+        lines: [`⧼${o.usuario[0]}⧽ *${o.usuario[1]}*::`, `> ${tag(who.id)}`, `⧼${o.responsable[0]}⧽ *Responsable*::`, `> ${tag(sender)} ${o.responsable[1]}`],
+        tip: o.tip(p)
+      })
     }
   }
 }
@@ -77,35 +89,48 @@ function memberAction(o: { name: string; aliases: string[]; action: 'remove' | '
 const add: Plugin = {
   name: 'add', aliases: ['agregar'], description: 'Añadir a un usuario al grupo', usage: '<número> | responder a un mensaje', ...base,
   async run(ctx) {
-    const { sock, from, meta } = ctx
+    const { sock, from, sender, meta } = ctx
+    const p = ctx.usedPrefix
     const target = getTarget(ctx.msg, ctx.args)
-    if (!target) return say(ctx, '🦊', 'AGREGAR', `Indica el número del usuario.\n\n> Usa *${ctx.usedPrefix}add 521234567890*`)
+    if (!target) return say(ctx, '🦊', 'AGREGAR', `Indica el número del usuario o responde a su mensaje.\n\n> Usa *${p}agregar 521234567890*`)
     if (findParticipant(meta, target)) return say(ctx, '🦊', 'AGREGAR', 'Ese usuario ya está en el grupo.')
+    let jid: string
     try {
       const [row] = await sock.onWhatsApp(target)
       if (!row?.exists) return say(ctx, '🦊', 'AGREGAR', 'Ese número no está registrado en WhatsApp.')
-      const [res] = await sock.groupParticipantsUpdate(from, [row.jid], 'add')
-      const status = String(res?.status || '200')
-      dropGroup(from)
-      if (status === '200') return done(ctx, '🦊', 'USUARIO AGREGADO', 'Un nuevo integrante fue añadido al grupo.', row.jid)
-      if (status === '403') { // privacidad: se le manda la invitación por privado
-        const link = await inviteLink(sock, from)
-        if (link) {
-          await sock.sendMessage(row.jid, { text: `⧼🦊⧽ *INVITACIÓN*\n\n> Has sido invitado a unirte a *${meta.subject}*.\n\n> ${link}` }).catch(() => {})
-          return say(ctx, '🦊', 'AGREGAR', 'Por su privacidad no pude agregarlo; le envié una invitación por mensaje privado.')
-        }
-      }
-      return say(ctx, '🦊', 'AGREGAR', status === '408' ? 'Salió hace poco del grupo y no puede ser agregado todavía.' : 'No fue posible agregarlo por sus configuraciones de privacidad.')
+      jid = row.jid
+    } catch { return say(ctx, '🦊', 'AGREGAR', 'No fue posible verificar el número indicado.') }
+    let status: string
+    try {
+      const [res] = await sock.groupParticipantsUpdate(from, [jid], 'add')
+      status = String(res?.status || '200')
     } catch { return say(ctx, '🦊', 'AGREGAR', 'No fue posible agregar al usuario.') }
+    dropGroup(from)
+    if (status === '200') {
+      return tarjeta(ctx, {
+        emoji: '🦊', title: 'USUARIO AGREGADO', story: 'Un nuevo integrante fue añadido al grupo.', mentions: [jid],
+        lines: ['⧼🐾⧽ *Usuario agregado*::', `> ${tag(jid)}`, '⧼🎯⧽ *Responsable*::', `> ${tag(sender)} agregó al usuario.`],
+        tip: `Para remover esta acción usa *${p}kick* (admins).`
+      })
+    }
+    if (status === '403') { // privacidad: se le manda la invitación por privado
+      const link = await inviteLink(sock, from)
+      if (link) {
+        await sock.sendMessage(jid, { text: `⧼🦊⧽ *INVITACIÓN*\n\n> Has sido invitado a unirte a *${meta.subject}*.\n\n> ${link}` }).catch(() => {})
+        return say(ctx, '🦊', 'AGREGAR', 'La configuración de privacidad del usuario impidió agregarlo. Se le envió una invitación por mensaje privado.')
+      }
+    }
+    if (status === '408') return say(ctx, '🦊', 'AGREGAR', 'El usuario salió recientemente del grupo y no puede ser agregado todavía.')
+    return say(ctx, '🦊', 'AGREGAR', 'No fue posible agregar al usuario por sus configuraciones de privacidad.')
   }
 }
 
 // ───── Ajustes ─────
-const setting = (name: string, aliases: string[], emoji: string, title: string, mode: 'announcement' | 'not_announcement', story: string): Plugin => ({
-  name, aliases, description: mode === 'announcement' ? 'Cerrar el grupo: solo escriben los admins' : 'Abrir el grupo: todos pueden escribir', ...base,
+const setting = (o: { name: string; aliases: string[]; emoji: string; aviso: string; title: string; mode: 'announcement' | 'not_announcement'; description: string; story: (quien: string) => string; tip: (p: string) => string; fallo: string }): Plugin => ({
+  name: o.name, aliases: o.aliases, description: o.description, ...base,
   async run(ctx) {
-    try { await ctx.sock.groupSettingUpdate(ctx.from, mode) } catch { return say(ctx, emoji, title, 'No fue posible cambiar el grupo.') }
-    return done(ctx, emoji, title, story)
+    try { await ctx.sock.groupSettingUpdate(ctx.from, o.mode) } catch { return say(ctx, o.emoji, o.aviso, o.fallo) }
+    return tarjeta(ctx, { emoji: o.emoji, title: o.title, story: o.story(tag(ctx.sender)), tip: o.tip(ctx.usedPrefix) })
   }
 })
 
@@ -113,10 +138,14 @@ const namegp: Plugin = {
   name: 'namegp', aliases: ['setnamegp'], description: 'Cambiar el nombre del grupo', usage: '<nuevo nombre>', ...base,
   async run(ctx) {
     const name = rest(ctx)
-    if (!name || name.length > 100) return say(ctx, '✏️', 'NOMBRE', 'Indica el nuevo nombre (máximo 100 caracteres).')
-    try { await ctx.sock.groupUpdateSubject(ctx.from, name) } catch { return say(ctx, '✏️', 'NOMBRE', 'No fue posible cambiarlo.') }
+    if (!name) return say(ctx, '✏️', 'SETNAME', `Indica el nuevo nombre del grupo.\n\n> Usa *${ctx.usedPrefix}namegp <nuevo nombre>*`)
+    if (name.length > 100) return say(ctx, '✏️', 'SETNAME', 'El nombre no puede superar los 100 caracteres.')
+    try { await ctx.sock.groupUpdateSubject(ctx.from, name) } catch { return say(ctx, '✏️', 'SETNAME', 'No fue posible cambiar el nombre del grupo.') }
     dropGroup(ctx.from)
-    return done(ctx, '✏️', 'NOMBRE ACTUALIZADO', `Nuevo nombre: *${name}*`)
+    return tarjeta(ctx, {
+      emoji: '✏️', title: 'NOMBRE ACTUALIZADO', story: 'El nombre del grupo ha sido modificado.',
+      lines: ['⧼🏷️⧽ *Nuevo nombre*::', `> ${name}`, '⧼🎯⧽ *Responsable*::', `> ${tag(ctx.sender)} actualizó el nombre.`]
+    })
   }
 }
 
@@ -124,23 +153,31 @@ const setdesc: Plugin = {
   name: 'setdesc', aliases: ['setdescripcion'], description: 'Cambiar la descripción del grupo', usage: '<nueva descripción>', ...base,
   async run(ctx) {
     const desc = rest(ctx)
-    if (!desc || desc.length > 2048) return say(ctx, '📝', 'DESCRIPCIÓN', 'Indica la nueva descripción (máximo 2048 caracteres).')
-    try { await ctx.sock.groupUpdateDescription(ctx.from, desc) } catch { return say(ctx, '📝', 'DESCRIPCIÓN', 'No fue posible cambiarla.') }
-    return done(ctx, '📝', 'DESCRIPCIÓN ACTUALIZADA', 'La descripción del grupo fue modificada.')
+    if (!desc) return say(ctx, '📝', 'SETDESC', `Indica la nueva descripción del grupo.\n\n> Usa *${ctx.usedPrefix}setdesc <nueva descripción>*`)
+    if (desc.length > 2048) return say(ctx, '📝', 'SETDESC', 'La descripción no puede superar los 2048 caracteres.')
+    try { await ctx.sock.groupUpdateDescription(ctx.from, desc) } catch { return say(ctx, '📝', 'SETDESC', 'No fue posible cambiar la descripción del grupo.') }
+    dropGroup(ctx.from)
+    return tarjeta(ctx, {
+      emoji: '📝', title: 'DESCRIPCIÓN ACTUALIZADA', story: 'La descripción del grupo ha sido modificada.',
+      lines: ['⧼🎯⧽ *Responsable*::', `> ${tag(ctx.sender)} actualizó la descripción.`]
+    })
   }
 }
 
 const fotogp: Plugin = {
-  name: 'fotogp', aliases: ['photogp'], description: 'Cambiar la foto del grupo (con una imagen o respondiendo a una)', ...base,
+  name: 'fotogp', aliases: ['photogp'], description: 'Cambiar la foto del grupo (con una imagen o respondiendo a una)', usage: '(con foto adjunta, o respondiendo a una)', ...base,
   async run(ctx) {
     const { sock, from, msg } = ctx
     const info = getContext(msg)
     const target = msg.message?.imageMessage ? msg
       : info?.quotedMessage?.imageMessage ? { key: { remoteJid: from, id: info.stanzaId, participant: info.participant }, message: info.quotedMessage } : null
-    if (!target) return say(ctx, '🖼️', 'FOTO', 'Envía una imagen con *.fotogp* o responde a una imagen con *.fotogp*.')
+    if (!target) return say(ctx, '🖼️', 'FOTOGP', `Envía una imagen con *${ctx.usedPrefix}fotogp* como descripción, o responde a una imagen con *${ctx.usedPrefix}fotogp*.`)
     try { await sock.updateProfilePicture(from, (await lib.downloadMediaMessage(target, 'buffer', {})) as Buffer) }
-    catch (err) { return say(ctx, '🖼️', 'FOTO', `No fue posible cambiar la foto: ${err instanceof Error ? err.message : err}`) }
-    return done(ctx, '🖼️', 'FOTO ACTUALIZADA', 'La foto del grupo fue modificada.')
+    catch (err) { return say(ctx, '🖼️', 'FOTOGP', `No fue posible cambiar la foto del grupo: ${err instanceof Error ? err.message : err}`) }
+    return tarjeta(ctx, {
+      emoji: '🖼️', title: 'FOTO ACTUALIZADA', story: 'La foto del grupo ha sido modificada.',
+      lines: ['⧼🎯⧽ *Responsable*::', `> ${tag(ctx.sender)} actualizó la foto.`]
+    })
   }
 }
 
@@ -148,7 +185,21 @@ const link: Plugin = {
   name: 'link', aliases: ['enlace'], description: 'Mostrar el enlace de invitación del grupo', group: true, botAdmin: true,
   async run(ctx) {
     const url = await inviteLink(ctx.sock, ctx.from, true)
-    return url ? ctx.reply(card({ emoji: '⚙️', title: 'GRUPO - LINK', lines: ['⧼🪂⧽ *Link del grupo*::', `> ${url}`] })) : say(ctx, '⚙️', 'LINK', 'No fue posible obtener el enlace.')
+    if (!url) return say(ctx, '⚙️', 'GRUPO - LINK', 'No fue posible obtener el enlace del grupo.')
+    const text = card({
+      emoji: '⚙️', title: 'GRUPO - LINK',
+      story: 'Puedes usar este enlace para compartirlo, y gracias a ello posiblemente tengas más usuarios.',
+      lines: ['⧼🪂⧽ *Link del grupo*::', `> ${url}`],
+      tip: 'Puedes presionar el botón de abajo para copiar directamente el enlace.'
+    })
+    // Botón "Copiar enlace" (si este WhatsApp no lo soporta, el enlace ya va en el texto)
+    if (typeof ctx.sock.sendMixedButtons === 'function') {
+      try {
+        await ctx.sock.sendMixedButtons(ctx.from, text, [{ name: 'cta_copy', params: { display_text: 'Copiar enlace', copy_code: url } }], { footer: 'Enlace de invitación del grupo', quoted: ctx.msg })
+        return
+      } catch { /* se manda como texto */ }
+    }
+    return ctx.reply(text)
   }
 }
 
@@ -166,11 +217,11 @@ const del: Plugin = {
   async run(ctx) {
     const { sock, from, msg, meta, isBotAdmin } = ctx
     const info = getContext(msg)
-    if (!info?.stanzaId) return say(ctx, '🗑️', 'DEL', 'Responde al mensaje que quieres eliminar.')
+    if (!info?.stanzaId) return say(ctx, '🗑️', 'DEL', `Responde al mensaje que deseas eliminar.\n\n> Usa *${ctx.usedPrefix}del* respondiendo a un mensaje.`)
     const author: string | undefined = info.participant
     const isBotMsg = !!(author && findBot(sock, meta)?.ids.includes(jidNormalizedUser(author)))
-    if (!isBotMsg && !isBotAdmin) return say(ctx, '🗑️', 'DEL', 'Necesito ser admin para borrar mensajes de otros.')
-    try { await sock.sendMessage(from, { delete: { remoteJid: from, fromMe: isBotMsg, id: info.stanzaId, participant: author } }) } catch { return say(ctx, '🗑️', 'DEL', 'No fue posible eliminarlo.') }
+    if (!isBotMsg && !isBotAdmin) return say(ctx, '🗑️', 'DEL', 'Necesito ser administrador del grupo para eliminar mensajes de otros usuarios.')
+    try { await sock.sendMessage(from, { delete: { remoteJid: from, fromMe: isBotMsg, id: info.stanzaId, participant: author } }) } catch { return say(ctx, '🗑️', 'DEL', 'No fue posible eliminar el mensaje.') }
     if (isBotAdmin) await sock.sendMessage(from, { delete: msg.key }).catch(() => {})
   }
 }
@@ -184,20 +235,30 @@ const warn: Plugin = {
   name: 'warn', aliases: ['advertir'], description: 'Advertir a un usuario (3 advertencias lo expulsan)', usage: '@usuario | responder', group: true, admin: true,
   async run(ctx) {
     const { sock, from, sender, meta, isBotAdmin } = ctx
+    const p = ctx.usedPrefix
     const target = getTarget(ctx.msg, ctx.args)
-    if (!target) return say(ctx, '🦑', 'WARN', 'Menciona a un usuario o responde a su mensaje.')
+    if (!target) return say(ctx, '🦑', 'WARN', `Menciona a un usuario o responde a su mensaje.\n\n> Usa *${p}warn @usuario*`)
     const who = await findMember(sock, from, meta, target)
     if (!who) return say(ctx, '🦑', 'WARN', 'Ese usuario no está en el grupo.')
     if (who.admin) return say(ctx, '🦑', 'WARN', 'No es posible advertir a un administrador.')
-    const total = await addWarn(from, numberOf(who))
+    let total: number
+    try { total = await addWarn(from, numberOf(who)) } catch { return say(ctx, '🦑', 'WARN', 'No fue posible registrar la advertencia. Intenta nuevamente.') }
+    const alLimite = total >= LIMIT
     let kicked = false
-    if (total >= LIMIT && isBotAdmin) {
+    if (alLimite && isBotAdmin) {
       try { await sock.groupParticipantsUpdate(from, [who.id], 'remove'); await removeWarns(from, numberOf(who)); dropGroup(from); kicked = true } catch { /* queda advertido */ }
     }
-    return ctx.reply({
-      text: card({ emoji: '🦑', title: 'USUARIO ADVERTIDO', story: kicked ? 'Llegó al límite de advertencias y fue expulsado.' : 'Un integrante recibió una advertencia.',
-        lines: ['⧼🌻⧽ *Usuario*::', `> ${tag(who.id)}`, '⧼📊⧽ *Advertencias*::', `> ${Math.min(total, LIMIT)}/${LIMIT}`, '⧼🫯⧽ *Responsable*::', `> ${tag(sender)}`] }),
-      mentions: [who.id, sender]
+    return tarjeta(ctx, {
+      emoji: '🦑', title: 'USUARIO ADVERTIDO', mentions: [who.id],
+      story: kicked ? 'El usuario alcanzó el límite de advertencias y fue expulsado del grupo.'
+        : alLimite ? 'El usuario alcanzó el límite de advertencias, pero no fue posible expulsarlo.'
+        : 'Un integrante ha recibido una advertencia formal.',
+      lines: [
+        '⧼🌻⧽ *Usuario advertido*::', `> ${tag(who.id)}`,
+        '⧼🫯⧽ *Responsable*::', `> ${tag(sender)} advirtió al usuario.`,
+        '⧼📊⧽ *Advertencias*::', `> ${Math.min(total, LIMIT)}/${LIMIT}${kicked ? ' (usuario expulsado)' : ''}`
+      ],
+      tip: `Para remover esta acción usa *${p}unwarn* (admins).`
     })
   }
 }
@@ -209,22 +270,33 @@ const warns: Plugin = {
     const who = await findMember(ctx.sock, ctx.from, meta, getTarget(ctx.msg, ctx.args) || ctx.sender)
     if (!who) return say(ctx, '📊', 'WARNS', 'Ese usuario no está en el grupo.')
     const total = await getWarns(ctx.from, numberOf(who))
-    return ctx.reply({ text: card({ emoji: '📊', title: 'ADVERTENCIAS', story: `${tag(who.id)} tiene ${Math.min(total, LIMIT)}/${LIMIT} advertencias.` }), mentions: [who.id] })
+    return ctx.reply({
+      text: card({ emoji: '📊', title: 'ADVERTENCIAS', story: `${tag(who.id)} tiene ${Math.min(total, LIMIT)}/${LIMIT} advertencia${total === 1 ? '' : 's'}.`, tip: `Usa *${ctx.usedPrefix}warn* para advertir o *${ctx.usedPrefix}unwarn* para retirar (admins).` }),
+      mentions: [who.id]
+    })
   }
 }
 
 const unwarn: Plugin = {
   name: 'unwarn', aliases: ['quitarwarn'], description: 'Quitar advertencias: 1, 2 o all', usage: '1 | 2 | all @usuario', group: true, admin: true,
   async run(ctx) {
-    const a = ctx.args.map(x => x.toLowerCase()).find(x => x === 'all' || /^\d{1,3}$/.test(x))
-    if (!a) return say(ctx, '🧹', 'UNWARN', 'Indica cuántas quitar: *.unwarn 1 @usuario*, *.unwarn all @usuario*')
+    const p = ctx.usedPrefix
+    const a = ctx.args.map(x => x.toLowerCase()).map(x => (['all', 'todas', 'todo', 'todos'].includes(x) ? 'all' : x)).find(x => x === 'all' || (/^\d{1,3}$/.test(x) && Number(x) >= 1))
+    if (!a) return say(ctx, '🧹', 'UNWARN', `Indica cuántas advertencias quitar:\n\n> *${p}unwarn 1* → quita una\n> *${p}unwarn 2* → quita dos\n> *${p}unwarn all* → quita todas\n\nMenciona al usuario o responde a su mensaje.\nEj: *${p}unwarn 1 @usuario*`)
     const target = getTarget(ctx.msg, ctx.args)
-    if (!target) return say(ctx, '🧹', 'UNWARN', 'Menciona a un usuario o responde a su mensaje.')
+    if (!target) return say(ctx, '🧹', 'UNWARN', `Menciona a un usuario o responde a su mensaje.\n\n> Ej: *${p}unwarn 1 @usuario*`)
     const who = await findMember(ctx.sock, ctx.from, ctx.meta, target)
-    const res = await removeWarns(ctx.from, who ? numberOf(who) : target.split('@')[0], a === 'all' ? Infinity : Number(a))
-    if (!res.before) return say(ctx, '🧹', 'UNWARN', 'Ese usuario no tiene advertencias.')
+    let res
+    try { res = await removeWarns(ctx.from, who ? numberOf(who) : target.split('@')[0], a === 'all' ? Infinity : Number(a)) } catch { return say(ctx, '🧹', 'UNWARN', 'No fue posible retirar las advertencias. Intenta nuevamente.') }
+    if (!res.before) return say(ctx, '🧹', 'UNWARN', 'Ese usuario no tiene advertencias registradas.')
     const id = who ? who.id : target
-    return ctx.reply({ text: card({ emoji: '🧹', title: 'ADVERTENCIAS RETIRADAS', story: `Se quitaron ${res.removed} a ${tag(id)}. Le quedan ${res.left}.` }), mentions: [id] })
+    const cuantas = res.removed === 1 ? '1 advertencia' : `${res.removed} advertencias`
+    return tarjeta(ctx, {
+      emoji: '🧹', title: 'ADVERTENCIAS RETIRADAS', mentions: [id],
+      story: a === 'all' ? 'Se han eliminado todas las advertencias del usuario.' : `Se ${res.removed === 1 ? 'ha eliminado 1 advertencia' : `han eliminado ${res.removed} advertencias`} del usuario.`,
+      lines: ['⧼🌿⧽ *Usuario*::', `> ${tag(id)}`, '⧼🫯⧽ *Responsable*::', `> ${tag(ctx.sender)} retiró ${cuantas}.`, '⧼📊⧽ *Advertencias restantes*::', `> ${res.left}`],
+      tip: `Para advertir nuevamente usa *${p}warn* (admins).`
+    })
   }
 }
 
@@ -239,7 +311,8 @@ const warnlist: Plugin = {
       mentions.push(jid)
       return `> ${tag(jid)} ${Math.min(total, LIMIT)}/${LIMIT}`
     })
-    return ctx.reply({ text: card({ emoji: '📋', title: 'USUARIOS ADVERTIDOS', lines }), mentions })
+    if (list.length > 40) lines.push(`> ...y ${list.length - 40} más`)
+    return ctx.reply({ text: card({ emoji: '📋', title: 'USUARIOS ADVERTIDOS', lines, tip: `Usa *${ctx.usedPrefix}warn* para advertir o *${ctx.usedPrefix}unwarn* para retirar (admins).` }), mentions })
   }
 }
 
@@ -254,35 +327,54 @@ export function inList(group: string, key: Key, jid: string): boolean {
   return !!n && listOf(group, key).some(e => e.ids.some(i => i === n || normNumber(i) === normNumber(n)))
 }
 
-function listCommands(key: Key, o: { put: string; remove: string; aliases: string[]; emoji: string; storyPut: string; storyRemove: string; kick?: boolean; descPut: string }): Plugin[] {
+interface ListaOpts {
+  put: string; remove: string; aliases: string[]; emoji: string; kick?: boolean
+  descPut: string; descRemove: string
+  tituloPoner: string; tituloQuitar: string; relatoPoner: string; relatoQuitar: string
+  tipPoner: (p: string) => string
+  avisoBotAdmin?: string // aviso extra si el bot no es admin
+  yaEnLista?: string
+}
+
+function listCommands(key: Key, o: ListaOpts): Plugin[] {
   const put: Plugin = {
-    name: o.put, aliases: o.aliases, description: o.descPut, usage: '@usuario | responder', group: true, admin: true, botAdmin: !!o.kick,
+    name: o.put, aliases: o.aliases, description: o.descPut, usage: '@usuario | responder a un mensaje', group: true, admin: true, botAdmin: !!o.kick,
     async run(ctx) {
       const { sock, from, sender, meta } = ctx
+      const aviso = o.put.toUpperCase()
       const target = getTarget(ctx.msg, ctx.args)
-      if (!target) return say(ctx, o.emoji, o.put.toUpperCase(), `Menciona a un usuario o responde a su mensaje.`)
+      if (!target) return say(ctx, o.emoji, aviso, `Menciona a un usuario o responde a su mensaje.\n\n> Usa *${ctx.usedPrefix}${o.put} @usuario*`)
       const who = await findMember(sock, from, meta, target)
-      if (!who) return say(ctx, o.emoji, o.put.toUpperCase(), 'Ese usuario no está en el grupo.')
-      if (who.admin || who === findBot(sock, meta) || who === findParticipant(meta, sender)) return say(ctx, o.emoji, o.put.toUpperCase(), 'No es posible con admins, con el bot ni contigo.')
-      if (who.ids.some(i => inList(from, key, i))) return say(ctx, o.emoji, o.put.toUpperCase(), 'Ese usuario ya está en la lista.')
+      if (!who) return say(ctx, o.emoji, aviso, 'Ese usuario no está en el grupo.')
+      if (who.admin) return say(ctx, o.emoji, aviso, 'No es posible hacerlo con un administrador.')
+      if (who === findBot(sock, meta)) return say(ctx, o.emoji, aviso, 'No puedes hacerlo con el propio bot.')
+      if (who === findParticipant(meta, sender)) return say(ctx, o.emoji, aviso, 'No puedes hacerlo contigo mismo.')
+      if (who.ids.some(i => inList(from, key, i))) return say(ctx, o.emoji, aviso, 'Ese usuario ya está en esta lista.')
       const ids = [...new Set(who.ids.map(number).filter(Boolean))]
       await setGroupCfg(from, key, [...listOf(from, key), { ids, por: number(sender), fecha: Date.now() }])
-      if (o.kick) { try { await sock.groupParticipantsUpdate(from, [who.id], 'remove'); dropGroup(from) } catch { return say(ctx, o.emoji, o.put.toUpperCase(), 'Quedó en la lista, pero no pude expulsarlo ahora.') } }
-      return ctx.reply({ text: card({ emoji: o.emoji, title: o.put.toUpperCase(), story: o.storyPut, lines: ['⧼🦉⧽ *Usuario*::', `> ${tag(who.id)}`] }), mentions: [who.id] })
+      if (o.kick) { try { await sock.groupParticipantsUpdate(from, [who.id], 'remove'); dropGroup(from) } catch { return say(ctx, o.emoji, aviso, 'Lo agregué a la lista de vetados, pero no pude expulsarlo ahora.') } }
+      const lines = ['⧼🦉⧽ *Usuario*::', `> ${tag(who.id)}`, '⧼🫯⧽ *Responsable*::', `> ${tag(sender)} hizo esta acción.`]
+      if (o.avisoBotAdmin && !ctx.isBotAdmin) lines.push('⧼⚠️⧽ *Aviso*::', `> ${o.avisoBotAdmin}`)
+      return tarjeta(ctx, { emoji: o.emoji, title: o.tituloPoner, story: o.relatoPoner, lines, tip: o.tipPoner(ctx.usedPrefix), mentions: [who.id] })
     }
   }
   const remove: Plugin = {
-    name: o.remove, description: `Quitar de la lista de ${o.put}`, usage: '@usuario | responder', group: true, admin: true,
+    name: o.remove, description: o.descRemove, usage: '@usuario | responder a un mensaje', group: true, admin: true,
     async run(ctx) {
+      const aviso = o.remove.toUpperCase()
       const target = getTarget(ctx.msg, ctx.args)
-      if (!target) return say(ctx, '✅', o.remove.toUpperCase(), 'Menciona a un usuario o responde a su mensaje.')
+      if (!target) return say(ctx, '✅', aviso, `Menciona a un usuario o responde a su mensaje.\n\n> Usa *${ctx.usedPrefix}${o.remove} @usuario*`)
       const who = await findMember(ctx.sock, ctx.from, ctx.meta, target)
       const nums = (who ? who.ids : [target]).map(number)
       const before = listOf(ctx.from, key)
       const next = before.filter(e => !e.ids.some(i => nums.includes(i)))
-      if (next.length === before.length) return say(ctx, '✅', o.remove.toUpperCase(), 'Ese usuario no está en la lista.')
+      if (next.length === before.length) return say(ctx, '✅', aviso, 'Ese usuario no está en esta lista.')
       await setGroupCfg(ctx.from, key, next.length ? next : false)
-      return ctx.reply({ text: card({ emoji: '✅', title: o.remove.toUpperCase(), story: o.storyRemove, lines: ['⧼🦉⧽ *Usuario*::', `> ${tag(who ? who.id : target)}`] }), mentions: [who ? who.id : target] })
+      const id = who ? who.id : target
+      return tarjeta(ctx, {
+        emoji: '✅', title: o.tituloQuitar, story: o.relatoQuitar, mentions: [id],
+        lines: ['⧼🦉⧽ *Usuario*::', `> ${tag(id)}`, '⧼🫯⧽ *Responsable*::', `> ${tag(ctx.sender)} hizo esta acción.`]
+      })
     }
   }
   return [put, remove]
@@ -312,20 +404,35 @@ const effects: Plugin = {
 }
 
 // ═════════ Interruptores: antilink y onlyadmin ═════════
+/** Textos de un interruptor (diseño de MaxiProyec): un título, relato y tip para cuando se activa y otros para cuando se desactiva. */
+export interface DisenoInterruptor {
+  on: { title: string; story: string; tip: string | string[] }
+  off: { title: string; story: string; tip: string | string[] }
+}
+
 /** on/off guardado en el grupo. Lo reutiliza bienvenida.ts */
-export async function toggle(ctx: Ctx, key: string, emoji: string, title: string, option = (ctx.args[0] || '').toLowerCase()) {
+export async function toggle(ctx: Ctx, key: string, emoji: string, title: string, option = (ctx.args[0] || '').toLowerCase(), design?: DisenoInterruptor) {
   const active = !!groupCfg(ctx.from)[key]
-  if (option !== 'on' && option !== 'off') return ctx.reply(notice(emoji, title, `Estado actual: *${active ? 'activado' : 'desactivado'}*.\n\n> Usa *${ctx.usedPrefix}${ctx.command} on* u *off*.`))
-  if ((option === 'on') === active) return ctx.reply(notice(emoji, title, `Ya estaba ${active ? 'activado' : 'desactivado'}.`))
-  await setGroupCfg(ctx.from, key, option === 'on')
-  return ctx.reply({ text: card({ emoji, title: `${title} ${option === 'on' ? 'ACTIVADO' : 'DESACTIVADO'}`, lines: ['⧼🫯⧽ *Responsable*::', `> ${tag(ctx.sender)}`] }), mentions: [ctx.sender] })
+  const cmd = `${ctx.usedPrefix}${ctx.command}`
+  if (option !== 'on' && option !== 'off') return ctx.reply(notice(emoji, title, `Estado actual: *${active ? 'activado' : 'desactivado'}*.\n\n> Usa *${cmd} on* o *${cmd} off*.`))
+  const on = option === 'on'
+  if (on === active) return ctx.reply(notice(emoji, title, `Esta función ya se encuentra ${active ? 'activada' : 'desactivada'}.`))
+  await setGroupCfg(ctx.from, key, on)
+  const d = design?.[on ? 'on' : 'off']
+  return ctx.reply({
+    text: card({ emoji, title: d?.title ?? `${title} ${on ? 'ACTIVADO' : 'DESACTIVADO'}`, story: d?.story, lines: ['⧼🫯⧽ *Responsable*::', `> ${tag(ctx.sender)} hizo esta acción.`], tip: d?.tip }),
+    mentions: [ctx.sender]
+  })
 }
 
 const INVITE = /chat\.whatsapp\.com\/([A-Za-z0-9]{20,24})/i
 
 const antilink: Plugin = {
   name: 'antilink', description: 'Expulsar a quien envíe enlaces de otros grupos', usage: 'on | off', group: true, admin: true, botAdmin: true,
-  run: ctx => toggle(ctx, 'antilink', '🛡️', 'ANTILINK'),
+  run: ctx => toggle(ctx, 'antilink', '🛡️', 'ANTILINK', undefined, {
+    on: { title: 'ANTILINK ACTIVADO', story: 'Quien envíe un enlace de invitación a otros grupos será expulsado automáticamente. Los administradores quedan exentos.', tip: `Para desactivarlo usa *${ctx.usedPrefix}antilink off* (admins).` },
+    off: { title: 'ANTILINK DESACTIVADO', story: 'Los enlaces de invitación a otros grupos ya no serán sancionados.', tip: `Para activarlo nuevamente usa *${ctx.usedPrefix}antilink on* (admins).` }
+  }),
   async before({ sock, msg, body, from, sender, isGroup, isOwner }) {
     if (!isGroup || msg.key.fromMe || isOwner) return
     const cfg = groupCfg(from)
@@ -344,20 +451,50 @@ const antilink: Plugin = {
 
 const onlyadmin: Plugin = {
   name: 'onlyadmin', aliases: ['soloadmin'], description: 'El bot solo responde a los administradores', usage: 'on | off', group: true, admin: true,
-  run: ctx => toggle(ctx, 'soloAdmins', '🐲', 'SOLO ADMINS') // el handler ya respeta `soloAdmins`
+  run: ctx => toggle(ctx, 'soloAdmins', '🐲', 'ADMIN - BOT', undefined, { // el handler ya respeta `soloAdmins`
+    on: { title: 'ADMIN - BOT', story: 'Un administrador colocó el bot para que únicamente los admins puedan utilizarlo.', tip: `Para remover esta acción usa *${ctx.usedPrefix}onlyadmin off* (admins).` },
+    off: { title: 'BOT - TODOS', story: 'Un administrador permitió que todos los miembros utilicen el bot nuevamente.', tip: `Para restringirlo nuevamente usa *${ctx.usedPrefix}onlyadmin on* (admins).` }
+  })
 }
 
 
 export default [
   add,
-  memberAction({ name: 'kick', aliases: ['expulsar'], action: 'remove', emoji: '😿', title: 'USUARIO ELIMINADO', story: 'Un integrante menos en el grupo...', description: 'Eliminar a un usuario del grupo' }),
-  memberAction({ name: 'promote', aliases: ['promover'], action: 'promote', emoji: '🚂', title: 'NUEVO ADMIN', story: 'Un nuevo administrador ha llegado al grupo.', description: 'Dar admin a un miembro' }),
-  memberAction({ name: 'demote', aliases: ['degradar'], action: 'demote', emoji: '🍂', title: 'ADMIN REMOVIDO', story: 'Un administrador dejó de serlo.', description: 'Quitar el admin a un miembro' }),
-  setting('open', ['abrir'], '🔓', 'GRUPO ABIERTO', 'not_announcement', 'Todos los miembros pueden escribir nuevamente.'),
-  setting('close', ['cerrar'], '⏱️', 'GRUPO CERRADO', 'announcement', 'Solo los administradores pueden escribir.'),
+  memberAction({
+    name: 'kick', aliases: ['expulsar'], action: 'remove', emoji: '😿', title: 'USUARIO ELIMINADO', aviso: 'KICK', description: 'Eliminar a un usuario del grupo',
+    story: 'Un integrante menos en el grupo...', usuario: ['🦉', 'Usuario eliminado'], responsable: ['🦖', 'eliminó al usuario.'],
+    tip: p => `Para remover esta acción usa *${p}agregar* (admins).`,
+    yo: 'No puedes eliminarte a ti mismo.', bot: 'No es posible eliminar al propio bot.', fallo: 'No fue posible eliminar al usuario.'
+  }),
+  memberAction({
+    name: 'promote', aliases: ['promover'], action: 'promote', emoji: '🚂', title: 'NUEVO ADMIN', aviso: 'PROMOTE', description: 'Dar admin a un miembro',
+    story: 'Un nuevo administrador ha llegado a este grupo.', usuario: ['🎲', 'Nuevo admin'], responsable: ['🎯', 'le otorgó admin.'],
+    tip: p => `Para remover esta acción usa *${p}demote* (admins).`,
+    yo: '', bot: '', fallo: 'No fue posible otorgar el rol de administrador.'
+  }),
+  memberAction({
+    name: 'demote', aliases: ['degradar'], action: 'demote', emoji: '🍂', title: 'ADMIN REMOVIDO', aviso: 'DEMOTE', description: 'Quitar el admin a un miembro',
+    story: 'Un administrador ha dejado de serlo en este grupo.', usuario: ['🥀', 'Admin removido'], responsable: ['🎯', 'le retiró el admin.'],
+    tip: p => `Para otorgar el rol nuevamente usa *${p}promote* (admins).`,
+    yo: '', bot: 'No es posible retirar el rol al propio bot.', fallo: 'No fue posible retirar el rol de administrador.'
+  }),
+  setting({ name: 'open', aliases: ['abrir'], emoji: '🔓', aviso: 'OPEN', title: 'GRUPO ABIERTO', mode: 'not_announcement', description: 'Abrir el grupo: todos pueden escribir',
+    story: q => `El grupo fue abierto por ${q}. Todos los miembros pueden escribir nuevamente.`, tip: p => `Para cerrar el grupo usa *${p}close* (admins).`, fallo: 'No fue posible abrir el grupo.' }),
+  setting({ name: 'close', aliases: ['cerrar'], emoji: '⏱️', aviso: 'CLOSE', title: 'GRUPO CERRADO', mode: 'announcement', description: 'Cerrar el grupo: solo escriben los admins',
+    story: q => `El grupo fue cerrado por ${q}. Podrán volver a escribir cuando el grupo esté abierto.`, tip: p => `Para abrir el grupo usa *${p}open* (admins).`, fallo: 'No fue posible cerrar el grupo.' }),
   namegp, setdesc, fotogp, link, hidetag, del,
   warn, warns, unwarn, warnlist,
-  ...listCommands('silenciados', { put: 'ban', remove: 'unban', aliases: ['silenciar', 'mute'], emoji: '🔇', descPut: 'Silenciar: se borra todo lo que escriba', storyPut: 'Todo lo que escriba será borrado por el bot.', storyRemove: 'Ya puede escribir con normalidad.' }),
-  ...listCommands('vetados', { put: 'vetar', remove: 'unvetar', aliases: ['banpermanente'], emoji: '⛔', descPut: 'Expulsar y sacarlo si vuelve a entrar', storyPut: 'Fue expulsado y si vuelve lo saco otra vez.', storyRemove: 'Ya puede volver a entrar.', kick: true }),
+  ...listCommands('silenciados', {
+    put: 'ban', remove: 'unban', aliases: ['silenciar', 'mute'], emoji: '🔇', descPut: 'Silenciar: se borra todo lo que escriba', descRemove: 'Quitar el silencio a un usuario',
+    tituloPoner: 'USUARIO SILENCIADO', tituloQuitar: 'SILENCIO RETIRADO',
+    relatoPoner: 'Todo lo que escriba este usuario será borrado por el bot.', relatoQuitar: 'El usuario ya puede escribir con normalidad.',
+    tipPoner: p => `Para quitarlo usa *${p}unban @usuario* (admins).`, avisoBotAdmin: 'Necesito ser administrador para borrar sus mensajes.'
+  }),
+  ...listCommands('vetados', {
+    put: 'vetar', remove: 'unvetar', aliases: ['banpermanente'], emoji: '⛔', kick: true, descPut: 'Expulsar y sacarlo si vuelve a entrar', descRemove: 'Quitar el veto: ya puede volver a entrar',
+    tituloPoner: 'USUARIO VETADO', tituloQuitar: 'VETO RETIRADO',
+    relatoPoner: 'Fue expulsado y si vuelve a entrar al grupo lo saco otra vez.', relatoQuitar: 'El usuario ya puede volver a entrar al grupo.',
+    tipPoner: p => `Para quitarlo usa *${p}unvetar @usuario* (admins).`
+  }),
   effects, antilink, onlyadmin
 ] satisfies Plugin[]
