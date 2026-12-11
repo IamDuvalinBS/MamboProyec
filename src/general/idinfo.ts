@@ -6,6 +6,7 @@ import type { Plugin } from '../../core/types.js'
 // .idinfo            -> tus IDs (jid / lid / número) y lo que tienes en Mongo
 // .idinfo json       -> igual, pero además manda el documento crudo de Mongo
 // .idinfo buscar     -> además busca otras cuentas con los mismos últimos 10 dígitos o el mismo nombre
+// .idinfo dueño xerneas gholdengo -> (owner) quién tiene hoy esos personajes y quién los tuvo (gacha)
 // .idinfo @user      -> (solo owner) lo mismo de otra persona (mención, respuesta o número)
 const PN = '@s.whatsapp.net'
 const isLid = (j: string) => j.endsWith('@lid')
@@ -36,9 +37,32 @@ export default {
   name: 'idinfo',
   aliases: ['miid', 'whoami', 'miinfo', 'lid'],
   description: 'Ver tus IDs de WhatsApp (jid/lid/número) y tus datos en la base de datos',
-  usage: '| json | buscar | @usuario (owner)',
+  usage: '| json | buscar | dueño <personaje> | @usuario (owner)',
   category: 'general',
   async run({ sock, msg, from, sender, args, isOwner, isGroup, reply }) {
+    const sub = (args[0] || '').toLowerCase()
+    if (['dueño', 'dueno', 'quien', 'owner'].includes(sub)) {
+      if (!isOwner) return reply(denied('Solo los owners pueden ver quién tiene un personaje.'))
+      const nombres = args.slice(1).map(a => a.trim()).filter(a => a.length >= 3).slice(0, 5)
+      if (!nombres.length) return reply('Uso: *.idinfo dueño xerneas gholdengo*')
+      const fechaS = (t: unknown) => (Number(t) ? new Date(Number(t) * 1000).toLocaleString('es-MX', { timeZone: 'America/Mexico_City' }) : '?')
+      const out: string[] = []
+      for (const n of nombres) {
+        const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const chars = await col('gacha_personajes').find({ nombre: { $regex: esc, $options: 'i' } }).limit(5).toArray()
+        if (!chars.length) { out.push(`❌ "${n}": no existe en gacha_personajes`, ''); continue }
+        for (const c of chars) {
+          const cid = Number(c._id)
+          const due = await col('gacha_propiedad').find({ char_id: cid }).limit(20).toArray()
+          const log = await col('gacha_niveles_log').find({ char_id: cid }).limit(20).toArray()
+          out.push(`🎴 ${c.nombre} (#${cid}${c.rareza ? ' · ' + c.rareza : ''})`)
+          out.push(due.length ? `   Dueños hoy: ${due.map(f => `${f.usuario} (nv ${f.nivel ?? 1}, ${fechaS(f.obtenido)})`).join('; ')}` : '   Dueños hoy: nadie')
+          out.push(log.length ? `   Historial de nivel: ${log.map(l => `${l.usuario} (nv ${l.nivel}, ${fechaS(l.actualizado)})`).join('; ')}` : '   Historial de nivel: ninguno', '')
+        }
+      }
+      return reply(card({ emoji: '🎴', title: 'Dueños en el gacha', lines: out }))
+    }
+
     const wantsJson = args.some(a => a.toLowerCase() === 'json')
     const target = getTarget(msg, args)
     if (target && target !== sender && !isOwner) return reply(denied('Solo los owners pueden revisar los datos de otra persona.'))
@@ -146,6 +170,15 @@ export default {
       for (const [u, filas] of porUsuario) {
         const lista = filas.slice(0, 15).map(f => `${nombres.get(Number(f.char_id)) ?? '#' + f.char_id} (nv ${f.nivel ?? 1})`).join(', ')
         lineas.push(`🎴 ${u}${u === who ? '  ← la que usa el bot' : ''}`, `   ${filas.length} personaje(s): ${lista}${filas.length > 15 ? '…' : ''}`)
+      }
+      const filtroLog: any[] = [{ usuario: { $in: idsGacha } }]
+      if (/^\d{10}$/.test(ult)) filtroLog.push({ usuario: { $regex: ult } })
+      const logs: any[] = await col('gacha_niveles_log').find({ $or: filtroLog }).limit(100).maxTimeMS(15000).toArray().catch(() => [] as any[])
+      if (logs.length) {
+        lineas.push('', '*Historial de niveles (gacha_niveles_log):*')
+        const porLog = new Map<string, string[]>()
+        for (const l of logs) porLog.set(String(l.usuario), [...(porLog.get(String(l.usuario)) || []), `${l.nombre ?? '#' + l.char_id} (nv ${l.nivel})`])
+        for (const [u, nombres] of porLog) lineas.push(`📜 ${u}: ${nombres.slice(0, 15).join(', ')}${nombres.length > 15 ? '…' : ''}`)
       }
       if (porUsuario.size && ![...porUsuario.keys()].includes(who)) avisos.push('Sus personajes están bajo un ID distinto al que usa el bot.')
 
