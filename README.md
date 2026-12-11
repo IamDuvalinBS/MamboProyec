@@ -106,6 +106,7 @@ Variables opcionales: `MAX_SUBBOTS` (30) · `SUBBOT_RAM_TOPE` (0.88, no crea má
 - **General**: menu, ping, mambo (on/off por grupo), report, sug, contador, topcomandos.
 - **Economía**: banco/depositar/retirar, daily + aviso de racha, tareas/hitos, transferir, semanal/cofre, top/xptop/topusos/alltop (+ contador de comandos), trivia, afk, calculo, oficios, sueldo, winfo, fiado/aceptarfiado/pagarfiado/misfiados/deudores.
 - **Trabajos**: trabajar, crimen, youtuber, migajear, mazmorra, allw, explorar (+ zonas y menú), pesca (+ zonas y menú), niñero (+ bebé, lore y menú), superalbañil (+ menú) y las tiendas de trabajos.
+- **Negocios** (`src/negocios`): negocio, negocios, minegocios, ngreclamar, ngpagar, ngmejorar. Cada día es distinto (bajísimo, bajo, normal, bueno o rebueno) y puede dar pérdidas; el resultado se define al cerrar el día (medianoche, hora de México) y se acumula en la caja del negocio. Con reputación e inversión se asciende de nivel (6 niveles, hasta *empresa famosa*), pero es muy difícil: cuesta mucho, puede fracasar y tarda meses. Los negocios viejos de Maxi se convierten solos al nivel 1.
 - **Apuestas**: apuesta, dado, ruleta, bombardear.
 - **Pets**: mispets, especies, clima, tienda, incubadora, cuidado, expediciones, árbol de comida y Pet Mania (`src/pets` + `core/PetsBase.ts`).
 - **Gacha (waifus)**: rw, c (claim), harem, waifushop/waifucomprar/waifudar, waifutop, buscarpj, cimage, ginfo, ticket, regalar/regalartodo (`src/gacha` + `core/GachaBase.ts` y `GachaExtra.ts`).
@@ -124,7 +125,6 @@ Variables opcionales: `MAX_SUBBOTS` (30) · `SUBBOT_RAM_TOPE` (0.88, no crea má
 
 - **Bot / owner**: cambiar/normalizar (temas de evento tipo Halloween: necesitan el motor de temas de Maxi) y codigoayer (respaldo diario del código en disco, que en Render se borra). Los demás ya están migrados.
 - **Economía / apuestas**: préstamos (`.prestamo`; en `Account` ya existe el campo `prestamo`).
-- **Negocios**: negocio, negocios, minegocios, ngpagar, ngreclamar.
 - **Trabajos**: espiar, influencer, minar, uber, vendedor (descartados por ahora).
 - **Gacha** (solo está la parte de waifus): pokémon, brawlers, snakes, clash royale, call of duty y dragones (colecciones, tickets, tiendas, tops y PvP), banner, equipo, misiones, insignias, pase de temporada, muertos, poderes, sellos, yandere, votos, cubitos, ascender, duplicados, migraciones y herramientas de diagnóstico.
 - **Descargas**: apk, dl/descargar, fb, yt/ytsearch, tt2, pin, reddit, ytaudio, ytperfil, peli, libro, animeon, diagred.
