@@ -4,7 +4,7 @@ import { saveAccount } from '../../core/database.js'
 import type { Plugin } from '../../core/types.js'
 import { failChance } from '../economia/daily.js'
 import { crearTrabajo, type Suceso } from '../economia/oficios.js'
-import { barra, buscarArticulo, crearTienda, estadoTrabajo, gastar, medalla, menuTrabajo, tiene, topTrabajo, type Articulo, type EstadoBase } from './tiendas.js'
+import { barra, buscarArticulo, crearTienda, estadoTrabajo, fila, gastar, medalla, plural, sec, menuTrabajo, tiene, topTrabajo, type Articulo, type EstadoBase } from './tiendas.js'
 
 // ═════════ .superalbañil — obra pesada con energía, cansancio, caídas y (muy pocas veces) desmayos ═════════
 // Cada obra gasta energía (se recupera con las horas, con comida o con la hamaca). Con poca energía te cansas y cobras menos;
@@ -183,7 +183,7 @@ const [tienda, comprar, mochila] = crearTienda({
   detalles: (e: EstadoObra) => {
     const horas = Math.max(0, (Date.now() - e.ts) / 3_600_000)
     const en = Math.min(100, e.energia + horas * REGEN_POR_HORA * (tiene(e, 'hamaca') ? 1.5 : 1))
-    return [`⚡ *Energía* ›› ${barra(en)} ${Math.round(en)}% (cada obra gasta ${COSTO_ENERGIA})`, `🧱 *Obras* ›› ${e.obras} · 🤕 caídas: ${e.caidas} · 😵 desmayos: ${e.desmayos}`]
+    return [fila('⚡', 'Energía', '', `${barra(en)} ${Math.round(en)}% · cada obra gasta ${COSTO_ENERGIA}`), fila('🧱', 'Obras', fmt(e.obras), `🤕 ${plural(e.caidas, 'caída', 'caídas')} · 😵 ${plural(e.desmayos, 'desmayo', 'desmayos')}`)]
   }
 })
 
@@ -203,11 +203,11 @@ const reparar = {
     if (!args.length) {
       const lineas = lista.map(a => {
         const r = e.reps[a.id] || 0
-        if (!tiene(e, a.id)) return `${a.emoji} *${a.nombre}* ›› no lo tienes`
-        if (r >= MAX_REPARACIONES) return `${a.emoji} *${a.nombre}* ›› ${e.inv[a.id]}/${max(a)} usos · ya no tiene arreglo 🪦`
-        return `${a.emoji} *${a.nombre}* (${a.id}) ›› ${e.inv[a.id] >= max(a) ? `${e.inv[a.id]} usos (completo)` : `${e.inv[a.id]}/${max(a)} usos`} · reparado ${r}/${MAX_REPARACIONES} veces · ${money(costo(a))} + ${energia(a)} de energía`
+        if (!tiene(e, a.id)) return fila(a.emoji, a.nombre, 'no lo tienes')
+        if (r >= MAX_REPARACIONES) return fila(a.emoji, a.nombre, `${e.inv[a.id]}/${max(a)} usos`, 'ya no tiene arreglo 🪦')
+        return fila(a.emoji, a.nombre, e.inv[a.id] >= max(a) ? `${e.inv[a.id]} usos (completo)` : `${e.inv[a.id]}/${max(a)} usos`, `reparado ${r}/${MAX_REPARACIONES} · ${money(costo(a))} + ${energia(a)} de energía · id: *${a.id}*`)
       })
-      return reply(card({ emoji: '🔧', title: 'TALLER DE REPARACIÓN', story: 'Arreglar sale más barato que comprar nuevo, pero lo barato sale caro: cuesta esfuerzo, devuelve menos usos cada vez y después de 3 reparaciones ya no sirve.', lines: lineas, tip: 'Usa *.reparar <artículo>*.' }))
+      return reply(card({ emoji: '🔧', title: 'TALLER DE REPARACIÓN', story: 'Arreglar sale más barato que comprar nuevo, pero lo barato sale caro: cuesta esfuerzo, devuelve menos usos cada vez y después de 3 reparaciones ya no sirve.', lines: [sec('🔧', 'TU EQUIPO'), '', ...lineas], tip: 'Usa *.reparar <artículo>*' }))
     }
     const a = buscarArticulo(lista, args.join(' '))
     if (!a) return reply('⚠️ Ese artículo no se puede reparar. Mira cuáles con *.reparar*.')
@@ -228,8 +228,8 @@ const reparar = {
     await reply(card({
       emoji: '🔧', title: 'REPARACIÓN HECHA',
       story: r ? `Le echaste otro remiendo a tu ${a.nombre.toLowerCase()}. Ya no es lo que era.` : `Le echaste ganas y dejaste tu ${a.nombre.toLowerCase()} funcionando.`,
-      lines: [`${a.emoji} *Usos* ›› ${antes} → ${e.inv[a.id]} de ${max(a)}`, `💸 *Costo* ›› -${money(c)}`, `⚡ *Energía* ›› -${en} (te quedan ${Math.round(e.energia)})`, `🔁 *Reparaciones* ›› ${e.reps[a.id]}/${MAX_REPARACIONES}`],
-      tip: e.reps[a.id] >= MAX_REPARACIONES ? 'Ya no se puede volver a reparar: la próxima, compra uno nuevo.' : 'Cada reparación devuelve menos usos y cuesta más.'
+      lines: [fila(a.emoji, 'Usos', `${antes} → ${e.inv[a.id]} de ${max(a)}`), fila('💸', 'Costo', `-${money(c)}`), fila('⚡', 'Energía', `-${en}`, `te quedan ${Math.round(e.energia)}`), fila('🔁', 'Reparaciones', `${e.reps[a.id]}/${MAX_REPARACIONES}`)],
+      tip: e.reps[a.id] >= MAX_REPARACIONES ? ['Ya no se puede volver a reparar', 'La próxima, compra uno nuevo'] : ['Cada reparación devuelve menos usos', 'y cuesta más']
     }))
   }
 } satisfies Plugin
@@ -243,9 +243,10 @@ const top = {
     const filas = await topTrabajo(CLAVE, 'obras', 'obras')
     if (!filas.length) return reply('Todavía nadie ha hecho una obra. Sé el primero con *.superalbañil*.')
     await reply(card({
-      emoji: '🏆', title: 'TOP ALBAÑILES',
+      emoji: '🧱', title: 'TOP ALBAÑILES',
       story: 'Los que más obras han levantado (y los que más se han caído).',
-      lines: filas.map((f, i) => `${medalla(i)} ${tag(f.jid)} ›› 🧱 ${fmt(f.e.obras)} obras · 🤕 ${f.e.caidas || 0} caídas · 😵 ${f.e.desmayos || 0} desmayos`)
+      lines: filas.map((f, i) => `${medalla(i)} ${tag(f.jid)} ›› 🧱 ${plural(f.e.obras, 'obra', 'obras')} · 🤕 ${f.e.caidas || 0} · 😵 ${f.e.desmayos || 0}`),
+      tip: ['Sube de nivel con *.superalbañil*', 'Tu equipo en *.mochilaalbañil*']
     }), { mentions: filas.map(f => f.jid) })
   }
 } satisfies Plugin

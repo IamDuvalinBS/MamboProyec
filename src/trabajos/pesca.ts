@@ -4,7 +4,7 @@ import { saveAccount } from '../../core/database.js'
 import type { Plugin } from '../../core/types.js'
 import { failChance } from '../economia/daily.js'
 import { crearTrabajo } from '../economia/oficios.js'
-import { crearTienda, estadoTrabajo, gastar, menuTrabajo, tiene, type Articulo, type EstadoBase } from './tiendas.js'
+import { crearTienda, estadoTrabajo, fila, gastar, plural, sec, menuTrabajo, tiene, type Articulo, type EstadoBase } from './tiendas.js'
 
 // ═════════ .pesca — cañas, carnada, zonas, bote, pez jefe, mercado y acuario ═════════
 // Los peces YA NO se venden al instante: se guardan y los vendes con .venderpeces cuando el mercado esté alto (.mercadopeces).
@@ -262,11 +262,11 @@ const [tienda, comprar, mochila] = crearTienda({
     const valor = Object.entries(e.stock || {}).reduce((s, [id, x]) => s + x.valor * mercado(id), 0)
     const cats = (Object.keys(RAREZAS) as Rareza[]).filter(c => e.acuario?.[c]).length
     return [
-      `${z.emoji} *Zona actual* ›› ${z.nombre}`,
-      `🎣 *Pescas* ›› ${fmt(e.pescas)} · 💥 roturas: ${e.roturas} · 👑 jefes: ${e.jefes || 0} (escaparon ${e.escapados || 0})`,
-      `🧊 *Peces guardados* ›› ${guardados} (≈ ${money(Math.round(valor))} al precio de ahora)`,
-      `🏅 *Acuario* ›› ${cats}/${Object.keys(RAREZAS).length} categorías completas`,
-      ...(e.mejor ? [`🏆 *Mejor captura* ›› ${PEZ[e.mejor.id]?.nombre} (${money(e.mejor.valor)})`] : [])
+      fila(z.emoji, 'Zona actual', z.nombre),
+      fila('🎣', 'Pescas', fmt(e.pescas), `💥 ${plural(e.roturas, 'rotura', 'roturas')} · 👑 ${plural(e.jefes || 0, 'jefe', 'jefes')} (escaparon ${e.escapados || 0})`),
+      fila('🧊', 'Peces guardados', guardados, `≈ ${money(Math.round(valor))} al precio de ahora`),
+      fila('🏅', 'Acuario', `${cats}/${Object.keys(RAREZAS).length}`, 'categorías completas'),
+      ...(e.mejor ? [fila('🏆', 'Mejor captura', PEZ[e.mejor.id]?.nombre || '', money(e.mejor.valor))] : [])
     ]
   }
 })
@@ -282,14 +282,14 @@ const mercadoCmd = {
     const filas = Object.entries(e.stock).filter(([, s]) => s.n > 0)
     const lineas = (filas.length ? filas : PECES.filter(p => p.rareza !== 'jefe').slice(0, 6).map(p => [p.id, { n: 0, valor: 0 }] as [string, Stock])).map(([id, s]) => {
       const p = PEZ[id], m = mercado(id)
-      return s.n ? `${p.emoji} *${p.nombre}* x${s.n} ›› ${flecha(m)} x${m.toFixed(2)} · ahora ${money(Math.round(s.valor * m))}` : `${p.emoji} *${p.nombre}* ›› ${flecha(m)} x${m.toFixed(2)}`
+      return s.n ? fila(p.emoji, `${p.nombre} x${s.n}`, `${flecha(m)} x${m.toFixed(2)}`, `ahora ${money(Math.round(s.valor * m))}`) : fila(p.emoji, p.nombre, `${flecha(m)} x${m.toFixed(2)}`)
     })
     const total = filas.reduce((t, [id, s]) => t + s.valor * mercado(id), 0)
     await reply(card({
       emoji: '📊', title: 'MERCADO DE PECES',
       story: 'Los compradores pagan entre un 70% y un 130% del valor de tu pez, y el precio cambia cada hora.',
-      lines: [...lineas, ...(filas.length ? ['', `💰 *Total ahora* ›› ${money(Math.round(total))}`] : [])],
-      tip: filas.length ? 'Véndelo con *.venderpeces todo* o *.venderpeces <pez> [cantidad]*. 📈 = buen momento.' : 'Aún no tienes peces guardados. Pesca con *.pesca*.'
+      lines: [sec('🧊', 'TU PESCA'), '', ...lineas, ...(filas.length ? ['', fila('💰', 'Total ahora', money(Math.round(total)))] : [])],
+      tip: filas.length ? ['Véndelo con *.venderpeces todo*', 'o *.venderpeces <pez> [cantidad]*', '📈 = buen momento'] : 'Aún no tienes peces guardados: pesca con *.pesca*'
     }))
   }
 } satisfies Plugin
@@ -325,14 +325,14 @@ const vender = {
       s.n -= k; s.valor -= unidad * k
       if (s.n <= 0) delete e.stock[id]
       total += cobro
-      lineas.push(`${PEZ[id].emoji} *${PEZ[id].nombre}* x${k} ›› ${flecha(m)} x${m.toFixed(2)} · +${money(cobro)}`)
+      lineas.push(fila(PEZ[id].emoji, `${PEZ[id].nombre} x${k}`, `+${money(cobro)}`, `${flecha(m)} mercado x${m.toFixed(2)}`))
     }
     account.wallet += total
     saveAccount(sender)
     await reply(card({
       emoji: '💰', title: 'PECES VENDIDOS', story: 'Los compradores del muelle se pelearon por tu pescado.',
-      lines: [...lineas, '', `🪙 *Total* ›› +${money(total)}`, `⛁ *Cartera* ›› ${money(account.wallet)}`],
-      tip: 'Los precios cambian cada hora: guarda los peces y vende cuando 📈.'
+      lines: [...lineas, '', fila('🪙', 'Total', `+${money(total)}`), fila('⛁', 'Cartera', money(account.wallet))],
+      tip: ['Los precios cambian cada hora', 'Guarda los peces y vende cuando 📈']
     }))
   }
 } satisfies Plugin
@@ -349,13 +349,12 @@ const acuario = {
     for (const cat of Object.keys(RAREZAS) as Rareza[]) {
       const lista = PECES.filter(p => p.rareza === cat)
       const tengo = lista.filter(p => e.capturas[p.id]).length
-      lineas.push(`${RAREZAS[cat].emoji} *${RAREZAS[cat].nombre}* ›› ${tengo}/${lista.length} · ${e.acuario[cat] ? `✅ bono cobrado (${money(RAREZAS[cat].bono)})` : `bono ${money(RAREZAS[cat].bono)}`}`)
-      lineas.push(lista.map(p => (e.capturas[p.id] ? `${p.emoji} ${p.nombre} x${e.capturas[p.id]}` : '❔')).join(' · '))
+      lineas.push(fila(RAREZAS[cat].emoji, RAREZAS[cat].nombre, `${tengo}/${lista.length}`, `${e.acuario[cat] ? `✅ bono cobrado (${money(RAREZAS[cat].bono)})` : `bono ${money(RAREZAS[cat].bono)}`}\n> ${lista.map(p => (e.capturas[p.id] ? `${p.emoji} ${p.nombre} x${e.capturas[p.id]}` : '❔')).join(' · ')}`))
     }
     await reply(card({
       emoji: '🐠', title: 'TU ACUARIO',
       story: 'Captura al menos un pez de cada especie de una categoría y cobras su bono (una sola vez).',
-      lines: lineas, tip: 'Los jefes salen con *.pesca jefe*; los peces de la fosa solo con bote.'
+      lines: [sec('🏅', 'COLECCIÓN'), '', ...lineas], tip: ['Los jefes salen con *.pesca jefe*', 'Los peces de la fosa solo con bote']
     }))
   }
 } satisfies Plugin
@@ -370,8 +369,8 @@ const zonas = {
     await reply(card({
       emoji: '🌊', title: 'ZONAS DE PESCA',
       story: 'Cada zona multiplica el precio de tus peces. Las más profundas necesitan un bote.',
-      lines: ZONAS.map(z => `${z.emoji} *${z.nombre}* (${z.id}) ›› ${disponible(e, z) ? '✅ abierta' : `🔒 ${z.desde} pescas${z.bote ? ' + bote 🚤' : ''}`} · x${z.mult}`),
-      tip: 'Elige con *.pesca <zona>*; para el jefe de la zona usa *.pesca <zona> jefe*.'
+      lines: [sec('🌊', 'ZONAS'), '', ...ZONAS.map(z => fila(z.emoji, z.nombre, disponible(e, z) ? '✅ abierta' : `🔒 ${z.desde} pescas${z.bote ? ' + bote 🚤' : ''}`, `valor x${z.mult} · id: *${z.id}*`))],
+      tip: ['Elige con *.pesca <zona>*', 'Jefe de la zona: *.pesca <zona> jefe*']
     }))
   }
 } satisfies Plugin

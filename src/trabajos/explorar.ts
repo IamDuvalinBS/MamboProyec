@@ -4,7 +4,7 @@ import { saveAccount } from '../../core/database.js'
 import type { Plugin } from '../../core/types.js'
 import { failChance } from '../economia/daily.js'
 import { crearTrabajo, type Suceso } from '../economia/oficios.js'
-import { barra, crearTienda, estadoTrabajo, gastar, menuTrabajo, tiene, type Articulo, type EstadoBase } from './tiendas.js'
+import { barra, crearTienda, estadoTrabajo, fila, gastar, plural, sec, menuTrabajo, tiene, type Articulo, type EstadoBase } from './tiendas.js'
 
 // ═════════ .explorar — zonas que se desbloquean, peligros y armamento de defensa ═════════
 // Cada zona usa un tramo de los hallazgos del bot original (más profundo = mejor botín) y tiene su peligro.
@@ -158,10 +158,10 @@ const [tienda, comprar, mochila] = crearTienda({
   },
   inicial,
   detalles: (e: EstadoExp) => [
-    `❤️ *Vida* ›› ${barra(e.vida ?? 100)} ${Math.round(e.vida ?? 100)}%`,
-    `${zonaDe(e).emoji} *Zona actual* ›› ${zonaDe(e).nombre}`,
-    `🧭 *Exploraciones* ›› ${fmt(e.exploraciones)} · ⚔️ ataques: ${e.ataques}`,
-    `🛡️ *Defensa total* ›› ${defensaTotal(e)}`
+    fila('❤️', 'Vida', '', `${barra(e.vida ?? 100)} ${Math.round(e.vida ?? 100)}%`),
+    fila(zonaDe(e).emoji, 'Zona actual', zonaDe(e).nombre),
+    fila('🧭', 'Exploraciones', fmt(e.exploraciones), `⚔️ ${plural(e.ataques, 'ataque', 'ataques')} sufridos`),
+    fila('🛡️', 'Defensa total', defensaTotal(e))
   ]
 })
 
@@ -175,8 +175,8 @@ const zonas = {
     await reply(card({
       emoji: '🗺️', title: 'ZONAS DE EXPLORACIÓN',
       story: 'Entre más exploras, más profundo puedes ir. Más profundo = mejor botín y más peligro.',
-      lines: ZONAS.map(z => `${z.emoji} *${z.nombre}* (${z.id}) ›› ${e.exploraciones >= z.desde ? '✅ abierta' : `🔒 a las ${z.desde}`} · peligro ${Math.round(z.peligro * 100)}%`),
-      tip: 'Elige una zona con *.explorar <zona>*; sin zona, vas a la mejor que tengas abierta.'
+      lines: [sec('🧭', 'ZONAS'), '', ...ZONAS.map(z => fila(z.emoji, z.nombre, e.exploraciones >= z.desde ? '✅ abierta' : `🔒 a las ${z.desde}`, `peligro ${Math.round(z.peligro * 100)}% · id: *${z.id}*`))],
+      tip: ['Elige con *.explorar <zona>*', 'Sin zona, vas a la mejor que tengas abierta']
     }))
   }
 } satisfies Plugin
@@ -198,8 +198,8 @@ const curar = {
     await reply(card({
       emoji: '🩹', title: 'TE CURASTE',
       story: pick(['Te vendaste las heridas y descansaste a la sombra de un árbol.', 'Limpiaste los rasguños con agua del río y te echaste una siesta.', 'Te curaste con hierbas y un poco de paciencia.']),
-      lines: [`❤️ *Vida* ›› ${Math.round(antes)}% → ${barra(e.vida)} ${Math.round(e.vida)}%`],
-      tip: e.vida >= 100 ? 'Estás al 100%: listo para volver a explorar.' : `Puedes curarte de nuevo en 30 minutos (+${CURAR_VIDA}%).`
+      lines: [fila('❤️', 'Vida', `${Math.round(antes)}% → ${Math.round(e.vida)}%`, barra(e.vida))],
+      tip: e.vida >= 100 ? 'Estás al 100%: listo para volver a explorar' : [`Puedes curarte de nuevo en 30 minutos`, `(+${CURAR_VIDA}% de vida)`]
     }))
   }
 } satisfies Plugin

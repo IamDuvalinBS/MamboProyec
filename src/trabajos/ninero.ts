@@ -4,7 +4,7 @@ import { saveAccount } from '../../core/database.js'
 import type { Plugin } from '../../core/types.js'
 import { failChance } from '../economia/daily.js'
 import { crearTrabajo, type Suceso } from '../economia/oficios.js'
-import { barra, crearTienda, estadoTrabajo, gastar, medalla, menuTrabajo, tiene, topTrabajo, type Articulo, type EstadoBase } from './tiendas.js'
+import { barra, crearTienda, fila, plural, sec, estadoTrabajo, gastar, medalla, menuTrabajo, tiene, topTrabajo, type Articulo, type EstadoBase } from './tiendas.js'
 
 // ═════════ .niñero — cuidar a Mochi, la bebé de Duva y Sarita ═════════
 // Cada turno Mochi necesita 1 a 3 cosas (se ven antes con .bebe). Si llevas lo que pide, el turno sale mejor:
@@ -37,6 +37,7 @@ const bonoAnimo = (a: number) => Math.min(20, Math.floor(a / 5))
 async function cargar(jid: string) {
   const e = await estadoTrabajo<EstadoNinero>(jid, CLAVE, inicial)
   e.animoTs ??= Date.now(); e.mimarTs ??= 0; e.exitos ??= 0; e.fallos ??= 0; e.mejorPerfectos ??= e.perfectos || 0
+  if (!e.exitos && !e.fallos && e.turnos) e.exitos = e.turnos // cuentas anteriores a este contador
   // El ánimo baja solo con las horas: hay que mimarla para mantener el bono
   e.animo = clamp(e.animo - ((Date.now() - e.animoTs) / 3_600_000) * ANIMO_BAJA_POR_HORA)
   e.animoTs = Date.now()
@@ -186,8 +187,8 @@ const ninero = crearTrabajo({
     for (const id of e.necesidades) {
       const n = NECESIDADES[id]
       const usado = atender(e, id)
-      if (usado) lineas.push(`${n.emoji} *${n.nombre}* ›› ✅ ${usado}`)
-      else { sinAtender.push(id); lineas.push(`${n.emoji} *${n.nombre}* ›› ❌ sin nada con qué atenderlo`) }
+      if (usado) lineas.push(fila(n.emoji, n.nombre, '✅', usado))
+      else { sinAtender.push(id); lineas.push(fila(n.emoji, n.nombre, '❌', 'sin nada con qué atenderlo')) }
     }
     const atendidas = e.necesidades.length - sinAtender.length
 
@@ -224,11 +225,11 @@ const ninero = crearTrabajo({
       let relato = perfecto && Math.random() < 0.3 ? pick(RELATOS_PERFECTO) : s.texto
       if (Math.random() < 0.12) { // momento especial
         bono += 10
-        lineas.push(`💞 *Momento especial* ›› ${pick(MOMENTOS)} (+10%)`)
+        lineas.push(fila('💞', 'Momento especial', '+10% de paga', pick(MOMENTOS)))
       }
       if (e.confianza >= 60 && Math.random() < 0.2) { // propina de los papás
         bono += 15
-        lineas.push('💌 *Propina* ›› Duva y Sarita te dejaron un sobre sobre la mesa (+15%)')
+        lineas.push(fila('💌', 'Propina', '+15% de paga', 'Duva y Sarita te dejaron un sobre sobre la mesa'))
       }
       deltaConf = perfecto ? 2 : 1
       e.perfectos = perfecto ? e.perfectos + 1 : 0
@@ -243,12 +244,12 @@ const ninero = crearTrabajo({
     // 3) Confianza, rango y lore nuevo
     const antesConf = e.confianza
     e.confianza = clamp(e.confianza + deltaConf)
-    lineas.push(`🤝 *Confianza* ›› ${e.confianza}/100 (${e.confianza >= antesConf ? '+' : ''}${e.confianza - antesConf})`)
-    lineas.push(`${animoEmoji(e.animo)} *Ánimo de ${BEBE}* ›› ${barra(e.animo)} ${Math.round(e.animo)}% (+${bonoAnimo(e.animo)}% de paga · sube con *.mimar*)`)
-    if (e.perfectos >= 2) lineas.push(`🌟 *Turnos perfectos seguidos* ›› ${e.perfectos}`)
-    if (rango.nombre !== antesRango.nombre) lineas.push(`🎖️ *¡Ascendiste!* ›› ${rango.emoji} ${rango.nombre} (+${rango.bono}% de paga)`)
+    lineas.push(fila('🤝', 'Confianza', `${Math.round(e.confianza)}/100`, `${e.confianza >= antesConf ? '+' : ''}${Math.round(e.confianza - antesConf)} en este turno`))
+    lineas.push(fila(animoEmoji(e.animo), `Ánimo de ${BEBE}`, `${barra(e.animo)} ${Math.round(e.animo)}%`, `+${bonoAnimo(e.animo)}% de paga · sube con *.mimar*`))
+    if (e.perfectos >= 2) lineas.push(fila('🌟', 'Turnos perfectos seguidos', e.perfectos))
+    if (rango.nombre !== antesRango.nombre) lineas.push(fila('🎖️', '¡Ascendiste!', `${rango.emoji} ${rango.nombre}`, `+${rango.bono}% de paga`))
     const nuevos = CAPITULOS.filter(c => c.desde > antesTurnos && c.desde <= e.turnos)
-    for (const c of nuevos) lineas.push(`📖 *Capítulo nuevo* ›› "${c.titulo}". Léelo con *.lorebebe*`)
+    for (const c of nuevos) lineas.push(fila('📖', 'Capítulo nuevo', `"${c.titulo}"`, 'Léelo con *.lorebebe*'))
 
     // 4) Lo que pedirá la próxima vez
     e.necesidades = nuevasNecesidades(e.turnos)
@@ -257,7 +258,7 @@ const ninero = crearTrabajo({
     return {
       ...resultado,
       lineas,
-      tip: `${BEBE} ya pide: ${e.necesidades.map(i => NECESIDADES[i].emoji).join(' ')}. Prepárate con *.bebe* y *.tiendaniñero*.`
+      tip: [`${BEBE} ya pide: ${e.necesidades.map(i => NECESIDADES[i].emoji).join(' ')}`, 'Prepárate con *.bebe* y *.tiendaniñero*']
     }
   }
 })
@@ -279,7 +280,7 @@ const [tienda, comprar, mochila] = crearTienda({
   inicial,
   detalles: (e: EstadoNinero) => {
     const r = rangoDe(e.turnos)
-    return [`${r.emoji} *Rango* ›› ${r.nombre} (+${r.bono}% de paga)`, `📅 *Turnos* ›› ${fmt(e.turnos)}`, `🤝 *Confianza* ›› ${e.confianza}/100`]
+    return [fila(r.emoji, 'Rango', r.nombre, `+${r.bono}% de paga`), fila('📅', 'Turnos', fmt(e.turnos)), fila('🤝', 'Confianza', '', `${barra(e.confianza)} ${Math.round(e.confianza)}/100`)]
   }
 })
 
@@ -295,19 +296,20 @@ const bebe = {
     const sig = siguienteRango(e.turnos)
     const pedido = e.necesidades.map(id => {
       const n = NECESIDADES[id]
-      return `${n.emoji} *${n.nombre}* ›› ${cubierta(e, id) ? '✅ ya lo tienes' : '❌ te falta'}`
+      return fila(n.emoji, n.nombre, cubierta(e, id) ? '✅ ya lo tienes' : '❌ te falta')
     })
     const faltan = e.necesidades.filter(id => !cubierta(e, id))
     await reply(card({
       emoji: '👶', title: `${BEBE.toUpperCase()}, LA BEBÉ`,
       story: pick(e.necesidades.map(id => NECESIDADES[id].nota)),
       lines: [
-        `${animoEmoji(e.animo)} *Ánimo* ›› ${barra(e.animo)} ${Math.round(e.animo)}% (+${bonoAnimo(e.animo)}% de paga)`,
-        `🤝 *Confianza de Duva y Sarita* ›› ${barra(e.confianza)} ${Math.round(e.confianza)}/100`,
-        `${r.emoji} *Rango* ›› ${r.nombre} · ${fmt(e.turnos)} turnos${sig ? ` (siguiente a los ${sig.desde})` : ' (máximo)'}`,
-        '', '*PRÓXIMO TURNO*', ...pedido
+        sec(animoEmoji(e.animo), `ESTADO DE ${BEBE.toUpperCase()}`), '',
+        fila(animoEmoji(e.animo), 'Ánimo', '', `${barra(e.animo)} ${Math.round(e.animo)}% · +${bonoAnimo(e.animo)}% de paga`),
+        fila('🤝', 'Confianza de Duva y Sarita', '', `${barra(e.confianza)} ${Math.round(e.confianza)}/100`),
+        fila(r.emoji, 'Rango', r.nombre, `${plural(e.turnos, 'turno', 'turnos')}${sig ? ` · siguiente a los ${sig.desde}` : ' · máximo'}`),
+        '', sec('📋', 'PRÓXIMO TURNO'), '', ...pedido
       ],
-      tip: faltan.length ? `Te falta cubrir ${faltan.length}. Compra en *.tiendaniñero* y luego usa *.niñero*.` : 'Vas preparado: usa *.niñero* cuando se acabe la espera.'
+      tip: faltan.length ? [`Te falta cubrir ${faltan.length}`, 'Compra en *.tiendaniñero* y luego usa *.niñero*'] : 'Vas preparado: usa *.niñero* cuando se acabe la espera'
     }))
   }
 } satisfies Plugin
@@ -323,7 +325,7 @@ const mimar = {
     if (falta > 0) return reply(waitText(falta))
     let sube = 15
     const extra: string[] = []
-    if (gastar(e, 'sonajero')) { sube += 10; extra.push(`🪇 *Sonajero* ›› jugaron juntos (+10 extra · ${e.inv.sonajero || 0} usos)`) }
+    if (gastar(e, 'sonajero')) { sube += 10; extra.push(fila('🪇', 'Sonajero', '+10 de ánimo extra', `jugaron juntos · ${plural(e.inv.sonajero || 0, 'uso', 'usos')} restantes`)) }
     const antes = e.animo
     e.animo = clamp(e.animo + sube)
     e.mimarTs = Date.now()
@@ -331,8 +333,8 @@ const mimar = {
     await reply(card({
       emoji: animoEmoji(e.animo), title: `MIMASTE A ${BEBE.toUpperCase()}`,
       story: pick([`${BEBE} te abrazó el cuello y no te quería soltar.`, `${BEBE} se rió tanto que le dio hipo.`, `Le cantaste una canción inventada y ${BEBE} aplaudió.`, `${BEBE} te enseñó su juguete favorito con muchísima seriedad.`]),
-      lines: [`💖 *Ánimo* ›› ${barra(e.animo)} ${Math.round(antes)}% → ${Math.round(e.animo)}%`, `💰 *Bono de paga* ›› +${bonoAnimo(e.animo)}% en tu próximo *.niñero*`, ...extra],
-      tip: `El ánimo baja ${ANIMO_BAJA_POR_HORA} por hora; vuelve a mimarla cada 20 minutos.`
+      lines: [fila('💖', 'Ánimo', `${Math.round(antes)}% → ${Math.round(e.animo)}%`, barra(e.animo)), fila('💰', 'Bono de paga', `+${bonoAnimo(e.animo)}%`, 'en tu próximo *.niñero*'), ...extra],
+      tip: [`El ánimo baja ${ANIMO_BAJA_POR_HORA} por hora`, 'Vuelve a mimarla cada 20 minutos']
     }))
   }
 } satisfies Plugin
@@ -356,22 +358,22 @@ const estado = {
     const equipo = ARTICULOS.filter(a => a.tipo === 'permanente' && tiene(e, a.id)).map(a => a.emoji).join(' ') || 'ninguno'
     const faltan = e.necesidades.filter(id => !cubierta(e, id))
     await reply(card({
-      emoji: '👶', title: 'ESTADO DEL NIÑERO',
+      emoji: '👶', title: 'STATUS DEL NIÑERO',
       lines: [
-        '*TÚ*',
-        `${r.emoji} *Rango* ›› ${r.nombre}${sig ? ` · siguiente: ${sig.nombre} a los ${sig.desde} turnos` : ' (máximo)'}`,
-        `⭐ *Nivel* ›› ${nivel} ${barra(e.turnos % 5, 5, 5)} (${e.turnos % 5}/5 turnos)`,
-        `📅 *Turnos* ›› ${fmt(e.turnos)} · ✅ ${e.exitos} bien · ❌ ${e.fallos} mal${intentos ? ` (${Math.round((e.exitos / intentos) * 100)}% de éxito)` : ''}`,
-        `🌟 *Perfectos seguidos* ›› ${e.perfectos} (récord ${e.mejorPerfectos})`,
-        `🤝 *Confianza* ›› ${barra(e.confianza)} ${Math.round(e.confianza)}/100`,
-        `💰 *Bonos de paga* ›› +${total}% (${bonos.join(', ')})`,
-        `🛠️ *Equipo permanente* ›› ${equipo}`,
-        `📖 *Capítulos* ›› ${CAPITULOS.filter(c => e.turnos >= c.desde).length}/${CAPITULOS.length}`,
-        '', `*${BEBE.toUpperCase()}*`,
-        `${animoEmoji(e.animo)} *Ánimo* ›› ${barra(e.animo)} ${Math.round(e.animo)}%`,
-        `${e.necesidades.map(id => NECESIDADES[id].emoji).join(' ') || '—'} *Pedirá en el próximo turno* ›› ${faltan.length ? `te falta cubrir ${faltan.length}` : 'ya lo tienes todo'}`
+        sec('🐋', 'My INFO STATUS'), '',
+        fila(r.emoji, 'Rango', r.nombre, sig ? `siguiente: ${sig.nombre} a los ${sig.desde} turnos` : 'rango máximo'),
+        fila('⭐', 'Nivel', `${nivel} ${barra(e.turnos % 5, 5, 5)}`, `(${e.turnos % 5}/5 turnos)`),
+        fila('📅', 'Turnos', fmt(e.turnos), `✅ ${e.exitos} bien · ❌ ${e.fallos} mal${intentos ? ` (${Math.round((e.exitos / intentos) * 100)}% de éxito)` : ''}`),
+        fila('🌟', 'Perfectos seguidos', e.perfectos, `(récord ${e.mejorPerfectos})`),
+        fila('🤝', 'Confianza', '', `${barra(e.confianza)} ${Math.round(e.confianza)}/100`),
+        fila('💰', 'Bonos de paga', '', `+${total}% (${bonos.join(', ')})`),
+        fila('🛠️', 'Equipo permanente', '', equipo),
+        fila('📖', 'Capítulos', `${CAPITULOS.filter(c => e.turnos >= c.desde).length}/${CAPITULOS.length}`),
+        '', sec('🍼', `BABY ${BEBE.toUpperCase()}`), '',
+        fila(animoEmoji(e.animo), 'Ánimo', '', `${barra(e.animo)} ${Math.round(e.animo)}%`),
+        fila(e.necesidades.map(id => NECESIDADES[id].emoji).join(' ') || '—', 'Pedirá en el próximo turno', '', faltan.length ? `te falta cubrir ${faltan.length}` : 'ya lo tienes todo')
       ],
-      tip: ['Sube el ánimo con *.mimar*, mira lo que pedirá con *.bebe* y compara con *.topniñeros*.']
+      tip: ['Sube el ánimo con *.mimar*', 'Mira qué pedirá con *.bebe*', 'Tops de niñeros con *.topniñeros*']
     }))
   }
 } satisfies Plugin
@@ -385,9 +387,9 @@ const top = {
     const filas = await topTrabajo(CLAVE, 'turnos', 'confianza')
     if (!filas.length) return reply('Todavía nadie ha cuidado a Mochi. Sé el primero con *.niñero*.')
     await reply(card({
-      emoji: '🏆', title: 'TOP NIÑEROS',
-      story: `Quienes más han cuidado a ${BEBE}.`,
-      lines: filas.map((f, i) => `${medalla(i)} ${tag(f.jid)} ›› ${rangoDe(f.e.turnos).emoji} ${fmt(f.e.turnos)} turnos · 🤝 ${Math.round(f.e.confianza || 0)}`)
+      emoji: '🧸', title: 'TOP NIÑEROS',
+      story: `Tops de personas que más han cuidado a ${BEBE} :D`,
+      lines: filas.map((f, i) => `${medalla(i)} ${tag(f.jid)} ›› ${rangoDe(f.e.turnos).emoji} ${plural(f.e.turnos, 'turno', 'turnos')} · 🤝 ${Math.round(f.e.confianza || 0)} de confianza`)
     }), { mentions: filas.map(f => f.jid) })
   }
 } satisfies Plugin
@@ -403,14 +405,14 @@ const lore = {
     const n = Number(args[0])
     if (n >= 1 && n <= abiertos.length) {
       const c = abiertos[n - 1]
-      return reply(card({ emoji: '📖', title: `CAPÍTULO ${n}: ${c.titulo.toUpperCase()}`, story: c.texto, tip: 'Sigue cuidándola para desbloquear más capítulos.' }))
+      return reply(card({ emoji: '📖', title: `CAPÍTULO ${n}: ${c.titulo.toUpperCase()}`, story: c.texto, tip: 'Sigue cuidándola para desbloquear más capítulos' }))
     }
     const sig = CAPITULOS.find(c => c.desde > e.turnos)
     await reply(card({
       emoji: '📖', title: `LA HISTORIA DE ${BEBE.toUpperCase()}`,
       story: `Duva y Sarita son una pareja que vive en una casita ruidosa con ${BEBE}, su bebé. Tú eres el niñero que los salvó de no dormir. Cada capítulo se abre al cuidarla más veces.`,
-      lines: [...abiertos.map((c, i) => `📗 *${i + 1}. ${c.titulo}* ›› *.lorebebe ${i + 1}*`), ...(sig ? [`🔒 *Siguiente* ›› a los ${sig.desde} turnos`] : ['🏆 ¡Leíste toda la historia!'])],
-      tip: `Llevas ${fmt(e.turnos)} turnos.`
+      lines: [sec('📚', 'CAPÍTULOS'), '', ...abiertos.map((c, i) => fila('📗', `${i + 1}. ${c.titulo}`, '', `léelo con *.lorebebe ${i + 1}*`)), ...(sig ? [fila('🔒', 'Siguiente capítulo', `a los ${sig.desde} turnos`)] : [fila('🏆', '¡Leíste toda la historia!')])],
+      tip: `Llevas ${plural(e.turnos, 'turno', 'turnos')}`
     }))
   }
 } satisfies Plugin

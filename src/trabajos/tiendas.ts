@@ -57,6 +57,14 @@ export function buscarArticulo(articulos: Articulo[], texto: string): Articulo |
     || null
 }
 
+// ───────────── Estilo de las tarjetas (igual en todos los comandos de trabajos) ─────────────
+/** Sub-encabezado dentro de una tarjeta: ⧼🍼⧽ ## TÍTULO */
+export const sec = (emoji: string, titulo: string) => `⧼${emoji}⧽ \`\`\`##\`\`\` *${titulo}*`
+/** Fila: "emoji *Etiqueta* ›› valor" y, si hay, el detalle en una línea de cita debajo */
+export const fila = (emoji: string, etiqueta: string, valor: string | number = '', detalle?: string) =>
+  `${emoji} *${etiqueta}* ›› ${valor}${detalle ? `\n> ${detalle}` : ''}`
+export const plural = (n: number, uno: string, varios: string) => `${fmt(n)} ${n === 1 ? uno : varios}`
+
 const etiquetaUso = (a: Articulo) =>
   a.tipo === 'permanente' ? 'permanente' : a.tipo === 'durable' ? `${a.usos} usos` : 'se gasta al usar'
 
@@ -64,18 +72,18 @@ function textoTienda(c: ConfigTienda, e: EstadoBase) {
   const secciones = [...new Set(c.articulos.map(a => a.seccion))]
   const lineas: string[] = []
   for (const s of secciones) {
-    lineas.push(`*${s.toUpperCase()}*`)
-    for (const a of c.articulos.filter(x => x.seccion === s)) {
+    const delGrupo = c.articulos.filter(x => x.seccion === s)
+    lineas.push(sec(delGrupo[0].emoji, s.toUpperCase()), '')
+    for (const a of delGrupo) {
       const bloqueo = a.requisito?.(e)
-      const ya = a.tipo === 'permanente' && tiene(e, a.id) ? ' ✅' : ''
-      lineas.push(`${a.emoji} *${a.nombre}* (${a.id}) — ${money(a.precio)} · ${etiquetaUso(a)}${ya}`)
-      lineas.push(`> ${a.desc}${bloqueo ? ` 🔒 ${bloqueo}` : ''}`)
+      const ya = a.tipo === 'permanente' && tiene(e, a.id) ? ' ✅ ya lo tienes' : ''
+      lineas.push(fila(a.emoji, a.nombre, money(a.precio), `${a.desc} · ${etiquetaUso(a)}${ya}${bloqueo ? ` · 🔒 ${bloqueo}` : ''} · id: *${a.id}*`))
     }
     lineas.push('')
   }
   return card({
     emoji: c.emoji, title: c.tituloTienda, story: c.relatoTienda, lines: lineas,
-    tip: `Compra con *.${c.nombres.comprar[0]} <artículo> [cantidad]*. Mira lo que tienes con *.${c.nombres.mochila[0]}*.`
+    tip: [`Compra con *.${c.nombres.comprar[0]} <id> [cantidad]*`, `Mira lo que tienes con *.${c.nombres.mochila[0]}*`]
   })
 }
 
@@ -131,7 +139,7 @@ export function crearTienda(c: ConfigTienda): Plugin[] {
         await reply(card({
           emoji: '🛍️', title: 'COMPRA REALIZADA',
           story: `Compraste ${cantidad > 1 ? `${cantidad} × ` : ''}*${a.nombre}* ${a.emoji}.`,
-          lines: [`💸 *COSTO::* -${money(costo)}`, `⛁ *CARTERA::* ${money(account.wallet)}`, a.tipo === 'permanente' ? '🎒 *TIENES::* permanente' : `🎒 *TIENES::* ${fmt(e.inv[a.id])} ${a.tipo === 'durable' ? 'usos' : e.inv[a.id] === 1 ? 'unidad' : 'unidades'}`],
+          lines: [fila('💸', 'Costo', `-${money(costo)}`), fila('⛁', 'Cartera', money(account.wallet)), fila('🎒', 'Tienes', a.tipo === 'permanente' ? 'permanente' : a.tipo === 'durable' ? plural(e.inv[a.id], 'uso', 'usos') : plural(e.inv[a.id], 'unidad', 'unidades'))],
           tip: `Mira todo lo que tienes con *.${nm}*.`
         }))
       }
@@ -141,11 +149,11 @@ export function crearTienda(c: ConfigTienda): Plugin[] {
       async run({ sender, reply }) {
         const e = await cargar(sender)
         const items = c.articulos.filter(a => tiene(e, a.id)).map(a =>
-          `${a.emoji} *${a.nombre}* ›› ${a.tipo === 'permanente' ? 'permanente' : a.tipo === 'durable' ? `${fmt(e.inv[a.id])} usos` : `x${fmt(e.inv[a.id])}`}`)
+          fila(a.emoji, a.nombre, a.tipo === 'permanente' ? 'permanente' : a.tipo === 'durable' ? plural(e.inv[a.id], 'uso', 'usos') : `x${fmt(e.inv[a.id])}`))
         await reply(card({
           emoji: '🎒', title: c.tituloMochila,
-          lines: [...(c.detalles?.(e) || []), '', ...(items.length ? items : ['> Aún no tienes nada.'])],
-          tip: `Compra equipo en *.${nt}*.`
+          lines: [sec('📊', 'ESTADO'), '', ...(c.detalles?.(e) || []), '', sec('🎒', 'EQUIPO'), '', ...(items.length ? items : ['> Aún no tienes nada.'])],
+          tip: `Compra equipo en *.${nt}*`
         }))
       }
     }
@@ -162,7 +170,7 @@ export const barra = (v: number, max = 100, n = 10) => {
 export function menuTrabajo(o: { emoji: string; titulo: string; historia: string; comandos: [string, string][]; tips?: string[] }) {
   return card({
     emoji: o.emoji, title: o.titulo, story: o.historia,
-    lines: o.comandos.map(([cmd, d]) => `✿ *${cmd}*\n> ${d}`),
+    lines: [sec('📖', 'COMANDOS'), '', ...o.comandos.map(([cmd, d]) => `✿ *${cmd}*\n> ${d}`)],
     tip: o.tips
   })
 }
