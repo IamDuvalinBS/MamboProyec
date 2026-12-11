@@ -52,6 +52,7 @@ export function getGroup(sock: Sock, jid: string, force = false): Promise<GroupM
       const meta: GroupMeta = {
         id: raw.id,
         subject: raw.subject || '',
+        creation: Number(raw.creation) || 0,
         participants: raw.participants.map((p: any) => ({
           id: p.id,
           ids: [p.id, p.lid, p.jid, p.phoneNumber].filter(Boolean).map(norm) as string[],

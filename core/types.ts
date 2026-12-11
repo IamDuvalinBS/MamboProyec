@@ -27,6 +27,8 @@ export interface Participant {
 export interface GroupMeta {
   id: string
   subject: string
+  /** Fecha de creación del grupo (segundos desde 1970); 0 si no se conoce */
+  creation?: number
   participants: Participant[]
 }
 
