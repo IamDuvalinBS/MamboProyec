@@ -1345,14 +1345,14 @@ async function hacerRoll({ categoria, obtener, reply, sender, from, p, cooldownM
 
 // ═════════ .c (reclamar) ═════════
 const FIRMA_CLAIM = 'ByDuvalinBS'
-const PREFIJO_CLAIM = '#✿ '
+const PREFIJO_CLAIM = '✿ '
 const TEXTO_CLAIM_BASE = '{user} reclamó a {personaje} para seguir con su colección de {variante} ✨'
 const VARIANTES: Record<string, string> = { waifu: 'Waifus' }
 
 function textoTiempoReclamo(ms: number) {
-  const segundos = Math.max(0, ms) / 1000
-  const redondeado = segundos < 100 ? segundos.toFixed(1) : String(Math.round(segundos))
-  return `${redondeado.replace(/\.0$/, '')} ${redondeado === '1.0' || redondeado === '1' ? 'segundo' : 'segundos'}`
+const segundos = Math.max(0, ms) / 1000
+const redondeado = segundos < 100 ? segundos.toFixed(1) : String(Math.round(segundos))
+return `*_( ${redondeado.replace(/\.0$/, '')} s )_*`.replace('*_( ', '*_(').replace(' )_*', ')_*')
 }
 
 /** El texto se puede personalizar por usuario y categoría (account.gachaClaim, el mismo campo de siempre). */
@@ -1363,17 +1363,22 @@ function mensajeReclamo({ categoria, sender, personaje, account, tiempoMs = null
   const base: string = account.gachaClaim?.[categoria] || TEXTO_CLAIM_BASE
   const mentions: string[] = []
   const tiempo = tiempoMs === null ? '' : textoTiempoReclamo(tiempoMs)
-  const llevaTiempo = /\{tiempo\}/i.test(base)
-  const cuerpo = base.replace(/\{tiempo\}/gi, tiempo ? `*${tiempo}*` : '')
-  const texto = PREFIJO_CLAIM + cuerpo
+
+  const texto = PREFIJO_CLAIM + base
     .replace(/\{user\}/gi, () => {
       if (!mentions.includes(sender)) mentions.push(sender)
       return arroba(sender)
     })
     .replace(/\{(personaje|nombre)\}/gi, `*${personaje.nombre}*`)
     .replace(/\{variante\}/gi, `*${variante}*`)
-    + (tiempo && !llevaTiempo ? `\n> ⏱️ Lo reclamaste en *${tiempo}*.` : '')
-  return { texto, mentions }
+    .replace(/\{tiempo\}/gi, tiempo)
+
+  return {
+    texto: tiempo && !/\{tiempo\}/i.test(base)
+      ? `${texto} ${tiempo}`
+      : texto,
+    mentions
+  }
 }
 
 const NODO_BIZ = {
