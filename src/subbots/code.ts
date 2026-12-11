@@ -18,7 +18,7 @@ import type { Ctx, Plugin, Sock, Msg } from '../../core/types.js'
 // Cualquier número puede convertirse en un bot más: .code genera un código de vinculación (sin QR) y ese número queda
 // conectado como subbot, con los mismos comandos y los mismos datos que el bot principal.
 // Este archivo tiene el motor (sesiones en Mongo, conexión, reconexión, reparación y prioridad frente al principal)
-// y los comandos: code, stopsub, subs, permitircode, quitarcode y listacode. tagsubs.ts usa este mismo motor.
+// y los comandos de usuario: code y stopsub. Los de owners (subs, permitircode, quitarcode y listacode) viven en src/owner/subbots.ts.
 //
 // Datos (las mismas colecciones de Maxi, los subbots que ya existían siguen funcionando):
 //   subbots       -> { _id: numero, creds, dueno, creado, actualizado }
@@ -970,42 +970,35 @@ const stopsubCmd = {
   }
 } satisfies Plugin
 
-// ───────────── Comando .subs ─────────────
-const subsCmd = {
-  name: 'subs',
-  aliases: ['subbots'],
-  description: 'Lista los subbots activos y la memoria que usa el bot (solo owner)',
-  category: 'owner',
-  owner: true,
-  async run({ reply }: Ctx) {
-    const { limite, lista } = estadoSubbots()
-    const mb = (n: number) => `${(n / 1_048_576).toFixed(0)} MB`
-    const mem = process.memoryUsage()
-    const numPrincipal = G.principal.sock?.user?.id ? idDe(G.principal.sock.user.id) : null
-    const filas = lista.map(s => `• ${s.numero} › ${s.vinculando ? 'vinculando' : s.enLinea ? 'en línea' : `reconectando (${s.reintentos})`}`)
-    await reply(
-      [
-        '👑 *BOT PRINCIPAL*',
-        '',
-        numPrincipal ? `Número:: *+${numPrincipal}*` : 'Número:: *no disponible*',
-        '',
-        '🤖 *SUBBOTS*',
-        '',
-        `Activos:: *${lista.length}/${limite}*`,
-        ...(filas.length ? filas : ['• Ninguno']),
-        '',
-        '🧠 *MEMORIA*',
-        `RSS:: *${mb(mem.rss)}*`,
-        `Heap:: *${mb(mem.heapUsed)}* de *${mb(mem.heapTotal)}*`,
-        `Externa:: *${mb(mem.external + mem.arrayBuffers)}*`
-      ].join('\n')
-    )
-  }
-} satisfies Plugin
+// ───────────── .subs (el comando vive en src/owner/subbots.ts) ─────────────
+export async function listarSubbots({ reply }: Ctx) {
+  const { limite, lista } = estadoSubbots()
+  const mb = (n: number) => `${(n / 1_048_576).toFixed(0)} MB`
+  const mem = process.memoryUsage()
+  const numPrincipal = G.principal.sock?.user?.id ? idDe(G.principal.sock.user.id) : null
+  const filas = lista.map(s => `• ${s.numero} › ${s.vinculando ? 'vinculando' : s.enLinea ? 'en línea' : `reconectando (${s.reintentos})`}`)
+  await reply(
+    [
+      '👑 *BOT PRINCIPAL*',
+      '',
+      numPrincipal ? `Número:: *+${numPrincipal}*` : 'Número:: *no disponible*',
+      '',
+      '🤖 *SUBBOTS*',
+      '',
+      `Activos:: *${lista.length}/${limite}*`,
+      ...(filas.length ? filas : ['• Ninguno']),
+      '',
+      '🧠 *MEMORIA*',
+      `RSS:: *${mb(mem.rss)}*`,
+      `Heap:: *${mb(mem.heapUsed)}* de *${mb(mem.heapTotal)}*`,
+      `Externa:: *${mb(mem.external + mem.arrayBuffers)}*`
+    ].join('\n')
+  )
+}
 
 // ───────────── Comandos .permitircode / .quitarcode / .listacode ─────────────
 // Dan (o quitan) permiso para usar SOLO .code (cuando CODE_SOLO_PERMITIDOS=1). No convierten a nadie en owner.
-async function permisoCode({ msg, args, reply, command, usedPrefix: p }: Ctx) {
+export async function permisoCode({ msg, args, reply, command, usedPrefix: p }: Ctx) {
   if (command === 'listacode') {
     const lista = await permitidosCode()
     return reply(lista.length ? `🔑 *PERMISO PARA .CODE*\n\n${lista.map(x => `• ${nombreDe(x)}`).join('\n')}` : `🔑 Nadie tiene permiso extra para usar *${p}code*.`)
@@ -1019,9 +1012,6 @@ async function permisoCode({ msg, args, reply, command, usedPrefix: p }: Ctx) {
   return reply((await permitirCode(id)) ? `✅ *${nombreDe(id)}* ahora puede usar *${p}code*. No tiene otros permisos de owner.` : warn(`*${nombreDe(id)}* ya tenía permiso.`))
 }
 
-const permitircodeCmd = { name: 'permitircode', description: 'Da permiso para usar .code (solo owner)', usage: '<@usuario>', category: 'owner', owner: true, run: permisoCode } satisfies Plugin
-const quitarcodeCmd = { name: 'quitarcode', description: 'Quita el permiso de .code (solo owner)', usage: '<@usuario>', category: 'owner', owner: true, run: permisoCode } satisfies Plugin
-const listacodeCmd = { name: 'listacode', description: 'Lista quién tiene permiso para .code (solo owner)', category: 'owner', owner: true, run: permisoCode } satisfies Plugin
 
 // ───────────── Arranque (sin comando) ─────────────
 // Al conectar el principal: se engancha para dar prioridad al principal y se encienden los subbots guardados.
@@ -1038,4 +1028,4 @@ const arranque = {
   }
 } satisfies Plugin
 
-export default [codeCmd, stopsubCmd, subsCmd, permitircodeCmd, quitarcodeCmd, listacodeCmd, arranque] satisfies Plugin[]
+export default [codeCmd, stopsubCmd, arranque] satisfies Plugin[]
