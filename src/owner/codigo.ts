@@ -226,7 +226,7 @@ export default {
   aliases: ['vercodigo', 'verarchivo'],
   description: 'Muestra el código de un comando o archivo del bot',
   usage: '<comando o archivo>',
-  owner: true,
+  dueno: true,
   async run({ sock, from, msg, args, usedPrefix, reply }) {
     const fichas = args.filter(Boolean)
     const forzarTexto = fichas.some(f => f.toLowerCase() === 'texto')
