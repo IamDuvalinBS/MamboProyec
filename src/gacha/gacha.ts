@@ -1,7 +1,7 @@
 // Comandos del gacha de waifus. Toda la lógica vive en core/GachaBase.ts
 import { getTarget } from '../../core/utils.js'
 import { gachaListo, mostrarColeccion, hacerRoll, ejecutarClaim, personajeAleatorio, COOLDOWN_TIRADA_MS, mostrarTienda, comprarRegalo, darRegalo } from '../../core/GachaBase.js'
-import { mostrarTop, buscarPj, cimage, ginfo, usarTicket, darTicket, regalar, regalarTodo, confirmarRegalo } from '../../core/GachaExtra.js'
+import { mostrarTop, buscarPj, cimage, ginfo, usarTicket, regalar, regalarTodo, confirmarRegalo } from '../../core/GachaExtra.js'
 import type { Plugin } from '../../core/types.js'
 
 // category fija: el cargador usaría el nombre de la carpeta ("src")
@@ -37,7 +37,6 @@ export default [
   { name: 'cimage', aliases: ['cimg', 'fotowaifu'], category, description: 'Muestra una foto de una waifu por su nombre', usage: '<nombre> [foto]', run: cimage },
   { name: 'ginfo', aliases: ['rwinfo', 'gachacd'], category, description: 'Cooldown de .rw, tickets y total de waifus', usage: '[@usuario]', run: ginfo },
   { name: 'ticket', aliases: ['ticketwaifu'], category, description: 'Usa un ticket para obtener una waifu libre por su ID', usage: '<ID>', run: usarTicket },
-  { name: 'darticket', aliases: ['dartickets'], category: 'owner', owner: true, description: 'Da tickets de waifu a un usuario (solo owners)', usage: '<cantidad> @usuario', run: darTicket },
   { name: 'regalar', aliases: ['gift'], category, description: 'Regala una de tus waifus a otro usuario', usage: '<ID> @usuario', run: regalar },
   { name: 'regalartodo', aliases: ['regalarharem'], category, description: 'Regala toda tu colección de waifus (pide confirmación)', usage: '@usuario', run: regalarTodo },
   { name: 'confirmarregalo', category, hidden: true, description: 'Confirma el regalo de .regalartodo', run: confirmarRegalo }
