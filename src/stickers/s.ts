@@ -76,7 +76,7 @@ const idOwner = (jid: string) => {
 }
 
 async function esOwner(sock: any, sender: string): Promise<boolean> {
-  const lista = config.owners.map(idOwner)
+  const lista = [...config.duenos, ...config.owners].map(idOwner)
   if (lista.includes(idOwner(sender))) return true
   try {
     return lista.includes(idOwner(await resolve(sock, sender)))
