@@ -28,14 +28,15 @@ const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const VIDEO_QUALITIES = [720, 480, 360]
 const LOCAL_CLIENTS = ['TV', 'WEB_EMBEDDED', 'MWEB', 'WEB']
 
+const STELLAR_KEY = process.env.STELLARWA_KEY || 'api-7dSKm'
 const apiList = (env: string | undefined, fallback: string) => (env || fallback).split(',').map(x => x.trim()).filter(Boolean)
 const AUDIO_APIS = apiList(
   process.env.YT_API_AUDIO,
-  'https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=mp3,https://api-faa.my.id/faa/ytmp3?url={url}'
+  `https://api.stellarwa.xyz/dl/ytmp3?url={url}&key=${STELLAR_KEY},https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=mp3,https://api-faa.my.id/faa/ytmp3?url={url}`
 )
 const VIDEO_APIS = apiList(
   process.env.YT_API_VIDEO,
-  'https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=videos,https://api-faa.my.id/faa/ytmp4?url={url}'
+  `https://api.stellarwa.xyz/dl/ytmp4?url={url}&key=${STELLAR_KEY},https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=videos,https://api-faa.my.id/faa/ytmp4?url={url}`
 )
 
 type Kind = 'audio' | 'video'
@@ -222,7 +223,13 @@ async function viaYtDlp(link: string, kind: Kind, deadline: number): Promise<str
   try {
     let out: string
     try {
-      out = await runYtDlp(['--js-runtimes', 'node', ...common], timeout) // yt-dlp reciente pide un motor JS (node) para YouTube
+      try {
+        out = await runYtDlp(['--js-runtimes', 'node', ...common], timeout) // yt-dlp reciente pide un motor JS (node) para YouTube
+      } catch (err) {
+        if (!/player response|iniciar sesión/i.test(errMsg(err))) throw err
+        // YouTube no dio el reproductor con los clientes normales: se prueba con otros (algunos no piden login ni PO token)
+        out = await runYtDlp(['--js-runtimes', 'node', '--extractor-args', 'youtube:player_client=android_vr,tv_simply,web_embedded', ...common], timeout)
+      }
     } catch (err) {
       if (!/no such option|unrecognized arguments/i.test(errMsg(err))) throw err
       out = await runYtDlp(common, timeout) // yt-dlp viejo: no conoce --js-runtimes

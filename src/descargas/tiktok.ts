@@ -143,6 +143,67 @@ function mp4Completo(ruta: string): boolean {
   }
 }
 
+/** ¿Es un mp4 "fragmentado" (cajas moof)? WhatsApp en Android suele rechazarlos: "problema con el archivo de video". */
+function mp4Fragmentado(ruta: string): boolean {
+  try {
+    const total = fs.statSync(ruta).size
+    const fd = fs.openSync(ruta, 'r')
+    try {
+      const cab = Buffer.alloc(16)
+      let pos = 0
+      while (pos < total) {
+        if (fs.readSync(fd, cab, 0, 16, pos) < 8) break
+        let tam = cab.readUInt32BE(0)
+        if (tam === 1) tam = Number(cab.readBigUInt64BE(8))
+        else if (tam === 0) tam = total - pos
+        if (tam < 8) break
+        if (cab.toString('latin1', 4, 8) === 'moof') return true
+        pos += tam
+      }
+    } finally {
+      fs.closeSync(fd)
+    }
+  } catch {}
+  return false
+}
+
+// ffmpeg: el del sistema o, si no hay, el que trae el paquete @ffmpeg-installer/ffmpeg (se instala con npm install).
+let ffmpegListo: Promise<string | null> | null = null
+export function rutaFfmpeg(): Promise<string | null> {
+  return (ffmpegListo ??= (async () => {
+    if (spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0) return 'ffmpeg'
+    try {
+      const m: any = await import('@ffmpeg-installer/ffmpeg')
+      const bin: string | undefined = m.default?.path || m.path
+      if (bin && spawnSync(bin, ['-version'], { stdio: 'ignore' }).status === 0) return bin
+    } catch {}
+    return null
+  })())
+}
+
+/** Si el mp4 viene fragmentado lo reempaqueta (sin recodificar) para que WhatsApp lo reproduzca. Si algo falla, devuelve el original. */
+async function repararMp4(ruta: string): Promise<string> {
+  if (!mp4Fragmentado(ruta)) return ruta
+  const bin = await rutaFfmpeg()
+  if (!bin) { log.warn('[redes] El video viene fragmentado y no hay ffmpeg para repararlo'); return ruta }
+  const salida = `${ruta}.ok.mp4`
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const p = spawn(bin, ['-y', '-loglevel', 'error', '-i', ruta, '-c', 'copy', '-movflags', '+faststart', salida], { stdio: 'ignore' })
+      const reloj = setTimeout(() => { p.kill('SIGKILL'); reject(new Error('ffmpeg tardó demasiado')) }, 90_000)
+      p.on('error', e => { clearTimeout(reloj); reject(e) })
+      p.on('exit', c => { clearTimeout(reloj); c === 0 ? resolve() : reject(new Error(`ffmpeg salió con código ${c}`)) })
+    })
+    if (fs.statSync(salida).size < 1024) throw new Error('ffmpeg dejó el archivo vacío')
+    borrar(ruta)
+    return salida
+  } catch (e) {
+    borrar(salida)
+    log.warn(`[redes] No se pudo reparar el video (${primeraLinea(e)}); se envía tal cual`)
+    return ruta
+  }
+}
+
 export function enlacesDe(valor: any, salida: string[] = []): string[] {
   if (!valor) return salida
   if (typeof valor === 'string') { if (/^https?:\/\//i.test(valor)) salida.push(valor) }
@@ -292,7 +353,7 @@ async function tiktokConBtch(link: string): Promise<Media[]> {
 }
 
 // APIs de terceros (fotos y videos). Se pueden cambiar con TIKTOK_APIS (plantillas con {url} separadas por coma).
-const APIS_TIKTOK = (process.env.TIKTOK_APIS || 'https://api-faa.my.id/faa/tiktok?url={url},https://api.siputzx.my.id/api/d/tiktok?url={url}')
+const APIS_TIKTOK = (process.env.TIKTOK_APIS || `https://api.stellarwa.xyz/dl/tiktok?url={url}&key=${process.env.STELLARWA_KEY || 'api-7dSKm'},https://api-faa.my.id/faa/tiktok?url={url},https://api.siputzx.my.id/api/d/tiktok?url={url}`)
   .split(',').map(x => x.trim()).filter(Boolean)
 const EXT_FOTO = /\.(jpe?g|png|webp|heic)(\?|$)/i
 
@@ -560,6 +621,7 @@ async function dejarEnDisco(m: Media): Promise<Listo> {
   const real = tipoDeArchivo(ruta)
   if (m.type === 'video' && real !== 'video' && real !== 'imagen') { borrar(ruta); throw new Error(`lo descargado no es un video (es ${real})`) }
   if (real === 'video' && !mp4Completo(ruta)) { borrar(ruta); throw new Error('el video bajó incompleto') }
+  if (real === 'video') ruta = await repararMp4(ruta)
   const type: 'video' | 'image' = real === 'imagen' ? 'image' : real === 'video' ? 'video' : m.type
   return { type, ruta, titulo: m.titulo }
 }

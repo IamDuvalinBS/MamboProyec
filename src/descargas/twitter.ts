@@ -1,8 +1,8 @@
-// X (Twitter): videos y fotos de un post, por enlace. Motores: syndication de X → fxtwitter → vxtwitter → yt-dlp.
+// X (Twitter): videos y fotos de un post, por enlace. Motores: syndication de X → fxtwitter → vxtwitter → StellarWA → yt-dlp.
 // El código compartido (descarga, envío, fábrica de comandos) vive en tiktok.ts.
 import type { Plugin } from '../../core/types.js'
 import { log } from '../../core/logger.js'
-import { crearComandoRed, jsonDe, primeraLinea, mediaConYtDlp, bajarVideoTikTok, borrar, type Media } from './tiktok.js'
+import { crearComandoRed, jsonDe, primeraLinea, mediaConYtDlp, bajarVideoTikTok, borrar, enlacesDe, type Media } from './tiktok.js'
 
 const idDeTweet = (link: string) => link.match(/(?:twitter|x)\.com\/[^/?#]+\/status(?:es)?\/(\d+)/i)?.[1] ?? null
 const tokenTweet = (id: string) => ((Number(id) / 1e15) * Math.PI).toString(6 ** 2).replace(/(0+|\.)/g, '')
@@ -73,7 +73,19 @@ async function obtenerMediaTwitter(link: string): Promise<Media[]> {
     log.warn(`[redes] vxtwitter falló: ${primeraLinea(e)}`)
   }
 
-  // 4) yt-dlp
+  // 4) StellarWA (el mismo servicio que ya usa Spotify)
+  try {
+    const data = await jsonDe(`https://api.stellarwa.xyz/dl/twitter?url=${encodeURIComponent(link)}&key=${process.env.STELLARWA_KEY || 'api-7dSKm'}`, { ms: 20000 })
+    const urls = [...new Set(enlacesDe(data?.data ?? data?.result ?? data))]
+    const medias: Media[] = urls
+      .filter(u => /\.mp4(\?|$)|video\.twimg|\.(jpe?g|png|webp)(\?|$)|pbs\.twimg/i.test(u))
+      .map((u): Media => ({ type: /\.(jpe?g|png|webp)(\?|$)|pbs\.twimg/i.test(u) ? 'image' : 'video', url: u }))
+    if (medias.length) return await validar(medias)
+  } catch (e) {
+    log.warn(`[redes] StellarWA (X) falló: ${primeraLinea(e)}`)
+  }
+
+  // 5) yt-dlp
   try {
     return await mediaConYtDlp(link)
   } catch (e) {
