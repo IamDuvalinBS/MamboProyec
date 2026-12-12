@@ -181,8 +181,29 @@ export function rutaFfmpeg(): Promise<string | null> {
   })())
 }
 
+/** Resumen de un video para el diagnóstico: peso, formato, si está completo/fragmentado y sus códecs. */
+export async function inspeccionarVideo(ruta: string): Promise<string> {
+  let marca = '?'
+  try {
+    const fd = fs.openSync(ruta, 'r')
+    const b = Buffer.alloc(12)
+    fs.readSync(fd, b, 0, 12, 0)
+    fs.closeSync(fd)
+    marca = b.toString('latin1', 8, 12)
+  } catch {}
+  const partes = [`${Math.round(fs.statSync(ruta).size / 1024)} kB`, `tipo ${tipoDeArchivo(ruta)}`, `marca ${marca}`, mp4Fragmentado(ruta) ? 'FRAGMENTADO' : 'normal', mp4Completo(ruta) ? 'completo' : 'INCOMPLETO']
+  const bin = await rutaFfmpeg()
+  if (bin) {
+    const salida = String(spawnSync(bin, ['-hide_banner', '-i', ruta], { encoding: 'utf8', timeout: 20000 }).stderr || '')
+    partes.push(`video ${salida.match(/Video: (.*?\d{2,5}x\d{2,5})/)?.[1]?.replace(/\s*\([^)]*0x[0-9a-f]+\)/i, '') || 'ninguno'}`, `audio ${salida.match(/Audio: ([^,\n]+)/)?.[1] || 'ninguno'}`)
+  } else {
+    partes.push('sin ffmpeg (no se ven los códecs)')
+  }
+  return partes.join(' · ')
+}
+
 /** Si el mp4 viene fragmentado lo reempaqueta (sin recodificar) para que WhatsApp lo reproduzca. Si algo falla, devuelve el original. */
-async function repararMp4(ruta: string): Promise<string> {
+export async function repararMp4(ruta: string): Promise<string> {
   if (!mp4Fragmentado(ruta)) return ruta
   const bin = await rutaFfmpeg()
   if (!bin) { log.warn('[redes] El video viene fragmentado y no hay ffmpeg para repararlo'); return ruta }
@@ -526,7 +547,7 @@ async function tiktokDirecto(link: string): Promise<Media[]> {
   return [await bajarVideoTikTok({ type: 'video', url: urls[0], urls: [...new Set<string>(urls)].slice(0, 4), titulo: tituloTikTok(v, item.id), campos, referer, cookie })]
 }
 
-async function obtenerMediaTikTok(linkOriginal: string): Promise<Media[]> {
+export async function obtenerMediaTikTok(linkOriginal: string): Promise<Media[]> {
   const link = await resolverEnlaceTikTok(linkOriginal)
   const fallos: string[] = []
   const anotarFallo = (nombre: string, e: unknown) => {

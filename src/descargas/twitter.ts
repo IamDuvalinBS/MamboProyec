@@ -23,7 +23,7 @@ async function validar(medias: Media[]): Promise<Media[]> {
   return listos
 }
 
-async function obtenerMediaTwitter(link: string): Promise<Media[]> {
+export async function obtenerMediaTwitter(link: string): Promise<Media[]> {
   const id = idDeTweet(link)
   if (!id) throw new Error('Ese link no parece ser de un tweet/post de X válido.')
 
