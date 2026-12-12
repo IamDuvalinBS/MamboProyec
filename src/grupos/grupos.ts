@@ -226,6 +226,22 @@ const del: Plugin = {
   }
 }
 
+// Igual que .del, pero el propio comando SIEMPRE se autoborra (no depende de si el bot es admin):
+// el mensaje citado desaparece y "del2" (o lo que hayas escrito) desaparece con él, sin dejar rastro.
+const del2: Plugin = {
+  name: 'del2', description: 'Eliminar el mensaje al que respondes (el comando también desaparece)', usage: '(respondiendo a un mensaje)', group: true, admin: true,
+  async run(ctx) {
+    const { sock, from, msg, meta, isBotAdmin } = ctx
+    const info = getContext(msg)
+    if (!info?.stanzaId) return say(ctx, '🗑️', 'DEL2', `Responde al mensaje que deseas eliminar.\n\n> Usa *${ctx.usedPrefix}del2* respondiendo a un mensaje.`)
+    const author: string | undefined = info.participant
+    const isBotMsg = !!(author && findBot(sock, meta)?.ids.includes(jidNormalizedUser(author)))
+    if (!isBotMsg && !isBotAdmin) return say(ctx, '🗑️', 'DEL2', 'Necesito ser administrador del grupo para eliminar mensajes de otros usuarios.')
+    try { await sock.sendMessage(from, { delete: { remoteJid: from, fromMe: isBotMsg, id: info.stanzaId, participant: author } }) } catch { return say(ctx, '🗑️', 'DEL2', 'No fue posible eliminar el mensaje.') }
+    await sock.sendMessage(from, { delete: msg.key }).catch(() => {}) // siempre se autoborra, sin importar si es admin
+  }
+}
+
 
 // ═════════ Control ═════════
 const LIMIT = 3 // advertencias para la expulsión
@@ -482,7 +498,7 @@ export default [
     story: q => `El grupo fue abierto por ${q}. Todos los miembros pueden escribir nuevamente.`, tip: p => `Para cerrar el grupo usa *${p}close* (admins).`, fallo: 'No fue posible abrir el grupo.' }),
   setting({ name: 'close', aliases: ['cerrar'], emoji: '⏱️', aviso: 'CLOSE', title: 'GRUPO CERRADO', mode: 'announcement', description: 'Cerrar el grupo: solo escriben los admins',
     story: q => `El grupo fue cerrado por ${q}. Podrán volver a escribir cuando el grupo esté abierto.`, tip: p => `Para abrir el grupo usa *${p}open* (admins).`, fallo: 'No fue posible cerrar el grupo.' }),
-  namegp, setdesc, fotogp, link, hidetag, del,
+  namegp, setdesc, fotogp, link, hidetag, del, del2,
   warn, warns, unwarn, warnlist,
   ...listCommands('silenciados', {
     put: 'ban', remove: 'unban', aliases: ['silenciar', 'mute'], emoji: '🔇', descPut: 'Silenciar: se borra todo lo que escriba', descRemove: 'Quitar el silencio a un usuario',
