@@ -226,8 +226,6 @@ const del: Plugin = {
   }
 }
 
-// Igual que .del, pero el propio comando SIEMPRE se autoborra (no depende de si el bot es admin):
-// el mensaje citado desaparece y "del2" (o lo que hayas escrito) desaparece con él, sin dejar rastro.
 const del2: Plugin = {
   name: 'del2', description: 'Eliminar el mensaje al que respondes (el comando también desaparece)', usage: '(respondiendo a un mensaje)', group: true, admin: true,
   async run(ctx) {
@@ -237,8 +235,11 @@ const del2: Plugin = {
     const author: string | undefined = info.participant
     const isBotMsg = !!(author && findBot(sock, meta)?.ids.includes(jidNormalizedUser(author)))
     if (!isBotMsg && !isBotAdmin) return say(ctx, '🗑️', 'DEL2', 'Necesito ser administrador del grupo para eliminar mensajes de otros usuarios.')
-    try { await sock.sendMessage(from, { delete: { remoteJid: from, fromMe: isBotMsg, id: info.stanzaId, participant: author } }) } catch { return say(ctx, '🗑️', 'DEL2', 'No fue posible eliminar el mensaje.') }
-    await sock.sendMessage(from, { delete: msg.key }).catch(() => {}) // siempre se autoborra, sin importar si es admin
+    const [objetivo] = await Promise.allSettled([
+      sock.sendMessage(from, { delete: { remoteJid: from, fromMe: isBotMsg, id: info.stanzaId, participant: author } }),
+      sock.sendMessage(from, { delete: msg.key })
+    ])
+    if (objetivo.status === 'rejected') return say(ctx, '🗑️', 'DEL2', 'No fue posible eliminar el mensaje.')
   }
 }
 
