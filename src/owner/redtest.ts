@@ -1,5 +1,5 @@
 import { card } from '../../core/style.js'
-import { HEADERS } from '../descargas/tiktok.js'
+import { HEADERS, rutaYtDlp, primeraLinea } from '../descargas/tiktok.js'
 import { spawnSync } from 'node:child_process'
 import type { Plugin } from '../../core/types.js'
 
@@ -67,8 +67,13 @@ export default {
       const r = resultados[i]
       return `${r.ok ? '✅' : r.bloqueo ? '🚫' : '❌'} *${p.nombre}* ›› ${r.estado}${r.ok ? ` (${r.ms} ms)` : ''}`
     })
-    const v = spawnSync(process.env.YTDLP_BIN || 'yt-dlp', ['--version'], { encoding: 'utf8' })
-    const ytdlp = v.status === 0 ? `instalado (${v.stdout.trim()})` : 'no instalado'
+    let ytdlp: string
+    try {
+      const v = spawnSync(await rutaYtDlp(), ['--version'], { encoding: 'utf8' })
+      ytdlp = `listo (${v.stdout.trim()})`
+    } catch (e) {
+      ytdlp = `no se pudo instalar: ${primeraLinea(e).slice(0, 120)}`
+    }
     const bloqueados = resultados.filter(r => r.bloqueo).length
     const caidos = resultados.filter(r => !r.ok && !r.bloqueo).length
 
