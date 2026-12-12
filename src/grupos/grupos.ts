@@ -244,6 +244,30 @@ const del2: Plugin = {
 }
 
 
+const del2t: Plugin = {
+  name: 'del2t', description: 'Prueba de métodos para borrar sin rastro (1 a 5)', usage: '1-5 (respondiendo a un mensaje)', group: true, admin: true,
+  async run(ctx) {
+    const { sock, from, msg, meta, isBotAdmin } = ctx
+    const info = getContext(msg)
+    const modo = Number(ctx.args[0])
+    if (!info?.stanzaId || !(modo >= 1 && modo <= 5)) return say(ctx, '🧪', 'DEL2T', `Responde a un mensaje con *${ctx.usedPrefix}del2t 1* hasta *${ctx.usedPrefix}del2t 5*.`)
+    const author: string | undefined = info.participant
+    const isBotMsg = !!(author && findBot(sock, meta)?.ids.includes(jidNormalizedUser(author)))
+    if (!isBotMsg && !isBotAdmin) return say(ctx, '🧪', 'DEL2T', 'Necesito ser administrador del grupo para eliminar mensajes de otros usuarios.')
+    const key = { remoteJid: from, fromMe: isBotMsg, id: info.stanzaId, participant: author }
+    const revocar = (k: any, edit: string) => (sock as any).relayMessage(from, { protocolMessage: { key: k, type: 0 } }, { messageId: (lib as any).generateMessageID(), additionalAttributes: { edit } })
+    try {
+      if (modo === 1) await sock.sendMessage(from, { delete: key })
+      if (modo === 2) await revocar(key, '7')
+      if (modo === 3) await revocar({ ...key, fromMe: true }, '7')
+      if (modo === 4) { const { participant, ...sinParticipante } = key; await sock.sendMessage(from, { delete: sinParticipante }) }
+      if (modo === 5) { await sock.sendMessage(from, { delete: key }); await revocar(key, '7') }
+    } catch (err) { return say(ctx, '🧪', 'DEL2T', `El método ${modo} falló: ${err instanceof Error ? err.message : err}`) }
+    await sock.sendMessage(from, { delete: msg.key }).catch(() => {})
+  }
+}
+
+
 // ═════════ Control ═════════
 const LIMIT = 3 // advertencias para la expulsión
 
@@ -499,7 +523,7 @@ export default [
     story: q => `El grupo fue abierto por ${q}. Todos los miembros pueden escribir nuevamente.`, tip: p => `Para cerrar el grupo usa *${p}close* (admins).`, fallo: 'No fue posible abrir el grupo.' }),
   setting({ name: 'close', aliases: ['cerrar'], emoji: '⏱️', aviso: 'CLOSE', title: 'GRUPO CERRADO', mode: 'announcement', description: 'Cerrar el grupo: solo escriben los admins',
     story: q => `El grupo fue cerrado por ${q}. Podrán volver a escribir cuando el grupo esté abierto.`, tip: p => `Para abrir el grupo usa *${p}open* (admins).`, fallo: 'No fue posible cerrar el grupo.' }),
-  namegp, setdesc, fotogp, link, hidetag, del, del2,
+  namegp, setdesc, fotogp, link, hidetag, del, del2, del2t,
   warn, warns, unwarn, warnlist,
   ...listCommands('silenciados', {
     put: 'ban', remove: 'unban', aliases: ['silenciar', 'mute'], emoji: '🔇', descPut: 'Silenciar: se borra todo lo que escriba', descRemove: 'Quitar el silencio a un usuario',
