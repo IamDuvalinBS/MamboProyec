@@ -245,14 +245,15 @@ const del2: Plugin = {
 
 
 const del2t: Plugin = {
-  name: 'del2t', description: 'Prueba de métodos para borrar sin rastro (1 a 5)', usage: '1-5 (respondiendo a un mensaje)', group: true, admin: true,
+  name: 'del2t', description: 'Prueba de métodos para borrar sin rastro (1 a 8)', usage: '1-8 (respondiendo a un mensaje)', group: true, admin: true,
   async run(ctx) {
     const { sock, from, msg, meta, isBotAdmin } = ctx
     const info = getContext(msg)
     const modo = Number(ctx.args[0])
-    if (!info?.stanzaId || !(modo >= 1 && modo <= 5)) return say(ctx, '🧪', 'DEL2T', `Responde a un mensaje con *${ctx.usedPrefix}del2t 1* hasta *${ctx.usedPrefix}del2t 5*.`)
+    if (!info?.stanzaId || !(modo >= 1 && modo <= 8)) return say(ctx, '🧪', 'DEL2T', `Responde a un mensaje con *${ctx.usedPrefix}del2t 1* hasta *${ctx.usedPrefix}del2t 8*.`)
     const author: string | undefined = info.participant
     const isBotMsg = !!(author && findBot(sock, meta)?.ids.includes(jidNormalizedUser(author)))
+    if (modo >= 6 && !isBotMsg) return say(ctx, '🧪', 'DEL2T', 'Los métodos 6 al 8 editan el mensaje y solo funcionan con mensajes enviados por el propio bot.')
     if (!isBotMsg && !isBotAdmin) return say(ctx, '🧪', 'DEL2T', 'Necesito ser administrador del grupo para eliminar mensajes de otros usuarios.')
     const key = { remoteJid: from, fromMe: isBotMsg, id: info.stanzaId, participant: author }
     const revocar = (k: any, edit: string) => (sock as any).relayMessage(from, { protocolMessage: { key: k, type: 0 } }, { messageId: (lib as any).generateMessageID(), additionalAttributes: { edit } })
@@ -262,6 +263,9 @@ const del2t: Plugin = {
       if (modo === 3) await revocar({ ...key, fromMe: true }, '7')
       if (modo === 4) { const { participant, ...sinParticipante } = key; await sock.sendMessage(from, { delete: sinParticipante }) }
       if (modo === 5) { await sock.sendMessage(from, { delete: key }); await revocar(key, '7') }
+      if (modo === 6) await sock.sendMessage(from, { text: '', edit: key })
+      if (modo === 7) await sock.sendMessage(from, { text: '\u200e', edit: key })
+      if (modo === 8) await sock.sendMessage(from, { text: '\u2800', edit: key })
     } catch (err) { return say(ctx, '🧪', 'DEL2T', `El método ${modo} falló: ${err instanceof Error ? err.message : err}`) }
     await sock.sendMessage(from, { delete: msg.key }).catch(() => {})
   }
