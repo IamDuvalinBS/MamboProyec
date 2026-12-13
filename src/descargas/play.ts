@@ -296,6 +296,7 @@ async function viaVreden(link: string, kind: Kind, _deadline: number): Promise<s
 // 2) APIs externas
 async function viaApis(link: string, kind: Kind, deadline: number): Promise<string> {
   let last: unknown = new Error('no hay APIs configuradas')
+  const fallos: string[] = []
   for (const template of kind === 'audio' ? AUDIO_APIS : VIDEO_APIS) {
     if (Date.now() > deadline) break
     const name = template.replace(/^https?:\/\//, '').split('/')[0]
@@ -313,12 +314,14 @@ async function viaApis(link: string, kind: Kind, deadline: number): Promise<stri
           last = err
         }
       }
+      fallos.push(`${name}: no se pudo bajar el archivo (${firstLine(last).slice(0, 50)})`)
     } catch (err) {
       last = new Error(`${name}: ${firstLine(err)}`)
+      fallos.push(`${name}: ${firstLine(err).slice(0, 70)}`)
       log.warn(`[play] API ${name} falló: ${firstLine(last)}`)
     }
   }
-  throw last
+  throw fallos.length ? new Error(fallos.join(', ')) : last
 }
 
 // 3) Motor local (youtubei.js): formato con video+audio. Para audio se prefiere un formato solo-audio.
@@ -378,7 +381,7 @@ async function descargar(link: string, kind: Kind): Promise<string> {
       return file
     } catch (err) {
       log.warn(`[play] ${name} falló: ${firstLine(err)}`)
-      errores.push(`${name}: ${firstLine(err)}`)
+      errores.push(`${name}: ${firstLine(err).slice(0, 130)}`)
     }
   }
   throw new Error(`Ningún servicio de descarga respondió (${errores.join(' | ')})`)
@@ -527,7 +530,7 @@ function makeCommand({ name, aliases, description, kind, asDocument }: CommandOp
       } catch (err) {
         log.error(`[play] ${name} falló:`, err instanceof Error ? err.stack || err.message : String(err))
         await react(sock, from, msg, '❌')
-        await sock.sendMessage(from, { text: `❌ No pude descargar: ${firstLine(err).slice(0, 400)}` }, { quoted: msg }).catch(() => {})
+        await sock.sendMessage(from, { text: `❌ No pude descargar: ${firstLine(err).slice(0, 900)}` }, { quoted: msg }).catch(() => {})
       }
     }
   }
