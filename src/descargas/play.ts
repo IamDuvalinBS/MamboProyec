@@ -34,11 +34,11 @@ const STELLAR_KEY = process.env.STELLARWA_KEY || 'api-7dSKm'
 const apiList = (env: string | undefined, fallback: string) => (env || fallback).split(',').map(x => x.trim()).filter(Boolean)
 const AUDIO_APIS = apiList(
   process.env.YT_API_AUDIO,
-  `https://api.alyacore.xyz/dl/ytmp3?url={url}&key=${ALYA_KEY},https://api.stellarwa.xyz/dl/ytmp3?url={url}&key=${STELLAR_KEY},https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=mp3,https://api-faa.my.id/faa/ytmp3?url={url}`
+  `https://api.alyacore.xyz/dl/ytmp3?url={url}&key=${api-ZhXJ7},https://api.stellarwa.xyz/dl/ytmp3?url={url}&key=${STELLAR_KEY},https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=mp3,https://api-faa.my.id/faa/ytmp3?url={url}`
 )
 const VIDEO_APIS = apiList(
   process.env.YT_API_VIDEO,
-  `https://api.alyacore.xyz/dl/ytmp4v2?url={url}&key=${ALYA_KEY},https://api.stellarwa.xyz/dl/ytmp4?url={url}&key=${STELLAR_KEY},https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=videos,https://api-faa.my.id/faa/ytmp4?url={url}`
+  `https://api.alyacore.xyz/dl/ytmp4v2?url={url}&key=${api-ZhXJ7},https://api.stellarwa.xyz/dl/ytmp4?url={url}&key=${STELLAR_KEY},https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=videos,https://api-faa.my.id/faa/ytmp4?url={url}`
 )
 
 type Kind = 'audio' | 'video'
