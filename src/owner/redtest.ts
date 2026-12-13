@@ -7,7 +7,7 @@ import type { Plugin } from '../../core/types.js'
 // .redtest — prueba desde el servidor del bot si los servicios de los que dependen las descargas le responden.
 // Sirve para saber si el problema es el hosting (IP bloqueada = muchos 403) o un servicio caído (solo uno falla),
 // sin tener que entrar a los logs de Render.
-interface Prueba { nombre: string; url: string }
+interface Prueba { nombre: string; url: string; endpoint?: boolean } // endpoint: una API concreta; aquí un 404 significa que la ruta no existe
 
 const PRUEBAS: Prueba[] = [
   { nombre: 'TikTok · tikwm (api)', url: 'https://www.tikwm.com/api/?url=https://www.tiktok.com/@tiktok/video/7106594312292453675' },
@@ -22,17 +22,22 @@ const PRUEBAS: Prueba[] = [
   { nombre: 'Deezer (api)', url: 'https://api.deezer.com/search?q=mambo&limit=1' },
   { nombre: 'API · api-faa', url: 'https://api-faa.my.id/' },
   { nombre: 'API · stellarwa', url: 'https://api.stellarwa.xyz/' },
-  { nombre: 'X · vxtwitter', url: 'https://api.vxtwitter.com/' }
+  { nombre: 'X · vxtwitter', url: 'https://api.vxtwitter.com/' },
+  { nombre: 'Stellar · ytmp3', endpoint: true, url: `https://api.stellarwa.xyz/dl/ytmp3?url=https://youtu.be/dQw4w9WgXcQ&key=${process.env.STELLARWA_KEY || 'api-7dSKm'}` },
+  { nombre: 'Stellar · ytmp4', endpoint: true, url: `https://api.stellarwa.xyz/dl/ytmp4?url=https://youtu.be/dQw4w9WgXcQ&key=${process.env.STELLARWA_KEY || 'api-7dSKm'}` },
+  { nombre: 'Stellar · tiktok', endpoint: true, url: `https://api.stellarwa.xyz/dl/tiktok?url=https://www.tiktok.com/@tiktok/video/7106594312292453675&key=${process.env.STELLARWA_KEY || 'api-7dSKm'}` },
+  { nombre: 'Stellar · twitter', endpoint: true, url: `https://api.stellarwa.xyz/dl/twitter?url=https://x.com/Twitter/status/20&key=${process.env.STELLARWA_KEY || 'api-7dSKm'}` }
 ]
 
-async function probar({ url }: Prueba): Promise<{ estado: string; ms: number; bloqueo: boolean; ok: boolean }> {
+async function probar({ url, endpoint }: Prueba): Promise<{ estado: string; ms: number; bloqueo: boolean; ok: boolean }> {
   const t0 = Date.now()
   try {
-    const res = await fetch(url, { headers: HEADERS, redirect: 'follow', signal: AbortSignal.timeout(10_000) })
+    const res = await fetch(url, { headers: HEADERS, redirect: 'follow', signal: AbortSignal.timeout(endpoint ? 25_000 : 10_000) })
     void res.body?.cancel().catch(() => {})
     const ms = Date.now() - t0
     // 403/429 = el servicio rechaza la IP del servidor; 5xx = el servicio está caído; 404 en la raíz de una API es normal (responde)
     if (res.status === 403 || res.status === 429) return { estado: `HTTP ${res.status}`, ms, bloqueo: true, ok: false }
+    if (endpoint && res.status >= 400) return { estado: `HTTP ${res.status}${res.status === 404 ? ' (esa ruta no existe)' : ''}`, ms, bloqueo: false, ok: false }
     if (res.status >= 500) return { estado: `HTTP ${res.status}`, ms, bloqueo: false, ok: false }
     return { estado: `HTTP ${res.status}`, ms, bloqueo: false, ok: true }
   } catch (err: any) {
