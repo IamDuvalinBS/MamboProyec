@@ -23,6 +23,7 @@ const PRUEBAS: Prueba[] = [
   { nombre: 'API · api-faa', url: 'https://api-faa.my.id/' },
   { nombre: 'API · stellarwa', url: 'https://api.stellarwa.xyz/' },
   { nombre: 'X · vxtwitter', url: 'https://api.vxtwitter.com/' },
+  { nombre: 'Alya · tiktok', endpoint: true, url: `https://api.alyacore.xyz/dl/tiktok?url=https://www.tiktok.com/@tiktok/video/7106594312292453675&key=${process.env.ALYACORE_KEY || 'api-ZhXJ7'}` },
   { nombre: 'Alya · ytmp3', endpoint: true, url: `https://api.alyacore.xyz/dl/ytmp3?url=https://youtu.be/dQw4w9WgXcQ&key=${process.env.ALYACORE_KEY || 'api-ZhXJ7'}` },
   { nombre: 'Alya · ytmp4v2', endpoint: true, url: `https://api.alyacore.xyz/dl/ytmp4v2?url=https://youtu.be/dQw4w9WgXcQ&key=${process.env.ALYACORE_KEY || 'api-ZhXJ7'}` },
   { nombre: 'Stellar · ytmp3', endpoint: true, url: `https://api.stellarwa.xyz/dl/ytmp3?url=https://youtu.be/dQw4w9WgXcQ&key=${process.env.STELLARWA_KEY || 'api-7dSKm'}` },
@@ -124,7 +125,7 @@ export default {
     await reply(card({
       emoji: '📡',
       title: 'DIAGNÓSTICO DE RED',
-      lines: [`🌐 *IP DEL SERVIDOR::* ${red}`, `🧰 *yt-dlp::* ${ytdlp}`, `🎞️ *ffmpeg::* ${ff ? (ff === 'ffmpeg' ? 'del sistema' : 'del paquete npm') : 'no disponible'}`, '🧩 *Versión de descargas::* 7', '', ...lineas],
+      lines: [`🌐 *IP DEL SERVIDOR::* ${red}`, `🧰 *yt-dlp::* ${ytdlp}`, `🎞️ *ffmpeg::* ${ff ? (ff === 'ffmpeg' ? 'del sistema' : 'del paquete npm') : 'no disponible'}`, '🧩 *Versión de descargas::* 8', '', ...lineas],
       tip: veredicto
     }))
   }
