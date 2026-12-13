@@ -15,7 +15,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { fmt } from '../../core/utils.js'
-import { rutaYtDlp, cookiesYtDlp } from './tiktok.js'
+import { rutaYtDlp, cookiesYtDlp, conCupo } from './tiktok.js'
 import { log, errMsg } from '../../core/logger.js'
 import type { Plugin, Sock, Msg } from '../../core/types.js'
 
@@ -85,7 +85,7 @@ const tmpFile = (ext: string) => path.join(os.tmpdir(), `play_${Date.now()}_${Ma
 let clientPromise: Promise<any> | null = null
 function getClient(): Promise<any> {
   if (!clientPromise) {
-    clientPromise = withTimeout(import('youtubei.js').then(({ Innertube }) => Innertube.create()), 30_000, 'YouTube (iniciar motor)')
+    clientPromise = withTimeout(import('youtubei.js').then(({ Innertube }) => Innertube.create()), 15_000, 'YouTube (iniciar motor)')
       .catch(err => { clientPromise = null; throw err })
   }
   return clientPromise
@@ -95,12 +95,30 @@ function getClient(): Promise<any> {
 export async function resolveLink(query: string): Promise<string> {
   const id = videoId(query)
   if (id) return `https://www.youtube.com/watch?v=${id}`
-  const yt = await getClient()
-  const res = await withTimeout(yt.search(query, { type: 'video' }), 30_000, 'La búsqueda de YouTube')
-  const first = (res.results || []).find((r: any) => (r.video_id || r.id) && /video/i.test(String(r.type)))
-  const found = first?.video_id || first?.id
-  if (!found) throw new Error('sin resultados')
-  return `https://www.youtube.com/watch?v=${found}`
+  try {
+    const yt = await getClient()
+    const res = await withTimeout(yt.search(query, { type: 'video' }), 20_000, 'La búsqueda de YouTube')
+    const first = (res.results || []).find((r: any) => (r.video_id || r.id) && /video/i.test(String(r.type)))
+    const found = first?.video_id || first?.id
+    if (!found) throw new Error('sin resultados')
+    return `https://www.youtube.com/watch?v=${found}`
+  } catch (err) {
+    // Si la búsqueda normal se traba o YouTube la rechaza, se busca con yt-dlp (que usa otros clientes)
+    log.warn(`[play] La búsqueda con youtubei falló (${firstLine(err)}); pruebo con yt-dlp`)
+    try {
+      const out = await runYtDlp([
+        '--no-warnings', '--flat-playlist', '--print', 'id', '--socket-timeout', '15',
+        ...(cookiesYtDlp() ? ['--cookies', cookiesYtDlp()] : []),
+        ...(process.env.PROXY_URL ? ['--proxy', process.env.PROXY_URL] : []),
+        `ytsearch1:${query}`
+      ], 45_000)
+      const found = out.trim().split('\n')[0]?.trim() || ''
+      if (/^[\w-]{11}$/.test(found)) return `https://www.youtube.com/watch?v=${found}`
+    } catch (e2) {
+      log.warn(`[play] La búsqueda con yt-dlp también falló: ${firstLine(e2)}`)
+    }
+    throw err
+  }
 }
 
 async function getInfo(link: string): Promise<VideoInfo> {
@@ -108,7 +126,7 @@ async function getInfo(link: string): Promise<VideoInfo> {
   const base = { link, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` }
   try {
     const yt = await getClient()
-    const info = await withTimeout(yt.getBasicInfo(id), 20_000, 'YouTube (info del video)')
+    const info = await withTimeout(yt.getBasicInfo(id), 10_000, 'YouTube (info del video)')
     const b = info.basic_info || {}
     const published = b.start_timestamp ? new Date(b.start_timestamp).toISOString() : String(info.primary_info?.published?.text || '')
     return {
@@ -340,7 +358,9 @@ async function viaLocalEngine(link: string, kind: Kind, deadline: number): Promi
 }
 
 // Devuelve la ruta del archivo descargado (quien la reciba debe borrarla).
-export async function download(link: string, kind: Kind): Promise<string> {
+export const download = (link: string, kind: Kind): Promise<string> => conCupo(() => descargar(link, kind))
+
+async function descargar(link: string, kind: Kind): Promise<string> {
   const deadline = Date.now() + 5 * 60_000 // tope total entre todos los servicios
   const errores: string[] = []
   const providers: [string, (link: string, kind: Kind, deadline: number) => Promise<string>][] = [
