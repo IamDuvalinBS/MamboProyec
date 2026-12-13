@@ -3,7 +3,8 @@
 // Sin mensajes extra: el bot solo reacciona al mensaje del comando (🔎 → ⏳ → ✅ / ❌) y al terminar manda el archivo, sin texto.
 // Solo si falla manda un mensaje con el error.
 // Todo vive en este archivo. Orden de intentos para descargar:
-//   0) yt-dlp local (principal; Termux: pkg install yt-dlp ffmpeg). Opcional: YTDLP_BIN y YTDLP_COOKIES (archivo cookies.txt)
+//   (el orden real está en download(): APIs → yt-dlp → Vreden → motor local)
+//   0) yt-dlp local (Termux: pkg install yt-dlp ffmpeg). Opcional: YTDLP_BIN y YTDLP_COOKIES (archivo cookies.txt)
 //   1) Vreden (@vreden/youtube_scraper)
 //   2) APIs externas (editables con YT_API_AUDIO / YT_API_VIDEO: plantillas con {url} separadas por coma)
 //   3) Motor local youtubei.js (respaldo final)
@@ -28,15 +29,16 @@ const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const VIDEO_QUALITIES = [720, 480, 360]
 const LOCAL_CLIENTS = ['TV', 'WEB_EMBEDDED', 'MWEB', 'WEB']
 
+const ALYA_KEY = process.env.ALYACORE_KEY || 'api-ZhXJ7'
 const STELLAR_KEY = process.env.STELLARWA_KEY || 'api-7dSKm'
 const apiList = (env: string | undefined, fallback: string) => (env || fallback).split(',').map(x => x.trim()).filter(Boolean)
 const AUDIO_APIS = apiList(
   process.env.YT_API_AUDIO,
-  `https://api.stellarwa.xyz/dl/ytmp3?url={url}&key=${STELLAR_KEY},https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=mp3,https://api-faa.my.id/faa/ytmp3?url={url}`
+  `https://api.alyacore.xyz/dl/ytmp3?url={url}&key=${ALYA_KEY},https://api.stellarwa.xyz/dl/ytmp3?url={url}&key=${STELLAR_KEY},https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=mp3,https://api-faa.my.id/faa/ytmp3?url={url}`
 )
 const VIDEO_APIS = apiList(
   process.env.YT_API_VIDEO,
-  `https://api.stellarwa.xyz/dl/ytmp4?url={url}&key=${STELLAR_KEY},https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=videos,https://api-faa.my.id/faa/ytmp4?url={url}`
+  `https://api.alyacore.xyz/dl/ytmp4v2?url={url}&key=${ALYA_KEY},https://api.stellarwa.xyz/dl/ytmp4?url={url}&key=${STELLAR_KEY},https://www.yt2mp3converter.net/apis/fetch.php?url={url}&format=videos,https://api-faa.my.id/faa/ytmp4?url={url}`
 )
 
 type Kind = 'audio' | 'video'
@@ -156,6 +158,7 @@ async function downloadToTemp(url: string, ext: string): Promise<string> {
   try {
     const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, redirect: 'follow', signal: controller.signal })
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
+    if (/text\/html|application\/json/i.test(res.headers.get('content-type') || '')) throw new Error('la respuesta no es un archivo')
     clearTimeout(timer)
     timer = setTimeout(() => controller.abort(), UPLOAD_MAX_MS) // y 10 min máximo para bajar todo
     await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(file))
@@ -196,7 +199,10 @@ function linksFromResponse(node: unknown, out: string[] = [], depth = 0): string
 let ffmpegOk: boolean | null = null
 const hasFfmpeg = () => (ffmpegOk ??= spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0)
 
-async function runYtDlp(args: string[], timeoutMs: number): Promise<string> {
+// Solo corre un yt-dlp a la vez (es lo que más memoria gasta); las APIs y los demás motores no esperan cola.
+const runYtDlp = (args: string[], timeoutMs: number): Promise<string> => conCupo(() => runYtDlpDirecto(args, timeoutMs))
+
+async function runYtDlpDirecto(args: string[], timeoutMs: number): Promise<string> {
   const bin = await rutaYtDlp() // si no está instalado, se descarga solo
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] })
@@ -221,7 +227,9 @@ async function runYtDlp(args: string[], timeoutMs: number): Promise<string> {
   })
 }
 
+let ytBloqueadoHasta = 0 // si YouTube pidió login, se salta yt-dlp unos minutos (a menos que haya cookies)
 async function viaYtDlp(link: string, kind: Kind, deadline: number): Promise<string> {
+  if (!cookiesYtDlp() && Date.now() < ytBloqueadoHasta) throw new Error('YouTube bloquea la IP del servidor (se omite yt-dlp unos minutos)')
   const base = tmpFile('x').replace(/\.x$/, '')
   const ffmpegReady = hasFfmpeg()
   const format = kind === 'audio'
@@ -257,6 +265,7 @@ async function viaYtDlp(link: string, kind: Kind, deadline: number): Promise<str
     if (fs.statSync(file).size < 10 * 1024) throw new Error('el archivo descargado está vacío o es inválido')
     return file
   } catch (err) {
+    if (/iniciar sesión/i.test(errMsg(err))) ytBloqueadoHasta = Date.now() + 10 * 60_000
     try {
       const dir = path.dirname(base)
       for (const f of fs.readdirSync(dir)) if (f.startsWith(path.basename(base))) remove(path.join(dir, f))
@@ -305,7 +314,7 @@ async function viaApis(link: string, kind: Kind, deadline: number): Promise<stri
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data: any = await res.json()
       if (data?.status === false || data?.success === false) throw new Error(data?.message || data?.msg || 'la API respondió con error')
-      const links = [...new Set(linksFromResponse(data))].slice(0, 3)
+      const links = [...new Set(linksFromResponse(data))].filter(u => !/^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(u)).slice(0, 3)
       if (!links.length) throw new Error('la API no devolvió enlace de descarga')
       for (const url of links) {
         try {
@@ -361,15 +370,15 @@ async function viaLocalEngine(link: string, kind: Kind, deadline: number): Promi
 }
 
 // Devuelve la ruta del archivo descargado (quien la reciba debe borrarla).
-export const download = (link: string, kind: Kind): Promise<string> => conCupo(() => descargar(link, kind))
+export const download = (link: string, kind: Kind): Promise<string> => descargar(link, kind)
 
 async function descargar(link: string, kind: Kind): Promise<string> {
-  const deadline = Date.now() + 5 * 60_000 // tope total entre todos los servicios
+  const deadline = Date.now() + 150_000 // tope total entre todos los servicios
   const errores: string[] = []
   const providers: [string, (link: string, kind: Kind, deadline: number) => Promise<string>][] = [
+    ['APIs externas', viaApis],
     ['yt-dlp', viaYtDlp],
     ['Vreden', viaVreden],
-    ['APIs externas', viaApis],
     ['Motor local', viaLocalEngine]
   ]
   for (const [name, fn] of providers) {
