@@ -2,7 +2,7 @@
 // Este archivo también tiene el código que comparten ig y x (descarga a disco, envío con álbum y la fábrica de comandos):
 // instagram.ts y twitter.ts lo importan de aquí.
 //
-// Motores: tikwm (4 variantes) → tiktok.com directo → yt-dlp → btch-downloader → APIs de respaldo
+// Motores: tikwm (4 variantes) → APIs (alyacore, stellarwa...) → tiktok.com directo → yt-dlp → btch-downloader
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -33,7 +33,7 @@ export interface Media {
 
 export const MB = 1024 * 1024
 const LIMITE_VIDEO_MB = Number(process.env.LIMITE_VIDEO_MB) || 100
-const LIMITE_DOCUMENTO_MB = Number(process.env.LIMITE_DOCUMENTO_MB) || 1900
+const LIMITE_DOCUMENTO_MB = Number(process.env.LIMITE_DOCUMENTO_MB) || 200
 const SUBIDA_MAX_MS = 10 * 60 * 1000
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 export const HEADERS = { 'User-Agent': USER_AGENT }
@@ -44,6 +44,28 @@ const MAX_BUSQUEDAS = Math.max(1, Number(process.env.BUSQUEDAS_SIMULTANEAS) || 2
 let busquedasEnCurso = 0
 
 // ───────────────────────────── utilidades ─────────────────────────────
+
+// Cola para lo pesado (yt-dlp, ffmpeg): por defecto una a la vez, para que varias descargas juntas no gasten toda la memoria del hosting
+// y lo apaguen. Se cambia con DESCARGAS_SIMULTANEAS. Si ya hay demasiadas esperando, se avisa en vez de seguir acumulando.
+const MAX_PESADAS = Math.max(1, Number(process.env.DESCARGAS_SIMULTANEAS) || 1)
+const MAX_EN_COLA = 4
+let pesadasActivas = 0
+const colaPesadas: Array<() => void> = []
+export async function conCupo<T>(trabajo: () => Promise<T>): Promise<T> {
+  if (pesadasActivas >= MAX_PESADAS) {
+    if (colaPesadas.length >= MAX_EN_COLA) throw new Error('El bot está ocupado con otras descargas, intenta de nuevo en un momento.')
+    await new Promise<void>(seguir => colaPesadas.push(seguir))
+  } else {
+    pesadasActivas++
+  }
+  try {
+    return await trabajo()
+  } finally {
+    const siguiente = colaPesadas.shift()
+    if (siguiente) siguiente() // el cupo pasa directo al que sigue
+    else pesadasActivas--
+  }
+}
 
 export const borrar = (ruta?: string | null) => { try { if (ruta && fs.existsSync(ruta)) fs.unlinkSync(ruta) } catch {} }
 export const primeraLinea = (e: unknown) => errMsg(e).split('\n')[0]
@@ -209,12 +231,12 @@ export async function repararMp4(ruta: string): Promise<string> {
   if (!bin) { log.warn('[redes] El video viene fragmentado y no hay ffmpeg para repararlo'); return ruta }
   const salida = `${ruta}.ok.mp4`
   try {
-    await new Promise<void>((resolve, reject) => {
+    await conCupo(() => new Promise<void>((resolve, reject) => {
       const p = spawn(bin, ['-y', '-loglevel', 'error', '-i', ruta, '-c', 'copy', '-movflags', '+faststart', salida], { stdio: 'ignore' })
       const reloj = setTimeout(() => { p.kill('SIGKILL'); reject(new Error('ffmpeg tardó demasiado')) }, 90_000)
       p.on('error', e => { clearTimeout(reloj); reject(e) })
       p.on('exit', c => { clearTimeout(reloj); c === 0 ? resolve() : reject(new Error(`ffmpeg salió con código ${c}`)) })
-    })
+    }))
     if (fs.statSync(salida).size < 1024) throw new Error('ffmpeg dejó el archivo vacío')
     borrar(ruta)
     return salida
@@ -374,7 +396,7 @@ async function tiktokConBtch(link: string): Promise<Media[]> {
 }
 
 // APIs de terceros (fotos y videos). Se pueden cambiar con TIKTOK_APIS (plantillas con {url} separadas por coma).
-const APIS_TIKTOK = (process.env.TIKTOK_APIS || `https://api.stellarwa.xyz/dl/tiktok?url={url}&key=${process.env.STELLARWA_KEY || 'api-7dSKm'},https://api-faa.my.id/faa/tiktok?url={url},https://api.siputzx.my.id/api/d/tiktok?url={url}`)
+const APIS_TIKTOK = (process.env.TIKTOK_APIS || `https://api.alyacore.xyz/dl/tiktok?url={url}&key=${process.env.ALYACORE_KEY || 'api-ZhXJ7'},https://api.stellarwa.xyz/dl/tiktok?url={url}&key=${process.env.STELLARWA_KEY || 'api-7dSKm'},https://api-faa.my.id/faa/tiktok?url={url},https://api.siputzx.my.id/api/d/tiktok?url={url}`)
   .split(',').map(x => x.trim()).filter(Boolean)
 const EXT_FOTO = /\.(jpe?g|png|webp|heic)(\?|$)/i
 
@@ -399,9 +421,10 @@ async function tiktokConApis(link: string): Promise<Media[]> {
       if (fotos.length) return fotos.map((u, i): Media => ({ type: 'image', url: u, ...(i === 0 ? { campos } : {}) }))
 
       let urls: string[] = []
-      for (const k of ['nowm', 'no_watermark', 'play', 'hdplay', 'video', 'url', 'download']) urls.push(...enlacesDe(buscarClaveJson(info, k)))
+      const dl = enlacesDe(buscarClaveJson(info, 'dl')) // alyacore: el enlace del video viene en data.dl
+      for (const k of ['dl', 'nowm', 'no_watermark', 'play', 'hdplay', 'video', 'url', 'download']) urls.push(...enlacesDe(buscarClaveJson(info, k)))
       if (!urls.length) urls = enlacesDe(info)
-      urls = [...new Set(urls)].filter(u => !EXT_FOTO.test(u) && !/\.(mp3|m4a)(\?|$)/i.test(u) && /mp4|video|play|download/i.test(u)).slice(0, 3)
+      urls = [...new Set(urls)].filter(u => dl.includes(u) || (!EXT_FOTO.test(u) && !/\.(mp3|m4a)(\?|$)/i.test(u) && /mp4|video|play|download/i.test(u))).slice(0, 3)
       if (!urls.length) throw new Error('sin video ni fotos en la respuesta')
       return [await bajarVideoTikTok({ type: 'video', url: urls[0], urls, titulo: titulo || 'tiktok', campos })]
     } catch (e) {
@@ -469,7 +492,9 @@ export function cookiesYtDlp(): string {
   return cookiesTmp
 }
 
-export async function bajarConYtDlp(link: string): Promise<string> {
+export const bajarConYtDlp = (link: string): Promise<string> => conCupo(() => bajarConYtDlpDirecto(link))
+
+async function bajarConYtDlpDirecto(link: string): Promise<string> {
   const base = path.join(os.tmpdir(), `ytdlp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
   const args = [
     '--no-playlist', '--no-warnings', '--no-progress', '--socket-timeout', '20', '--max-filesize', `${LIMITE_DOCUMENTO_MB}M`,
@@ -570,17 +595,18 @@ export async function obtenerMediaTikTok(linkOriginal: string): Promise<Media[]>
     }
   }
 
-  // 2) la página pública de TikTok (no depende de terceros)
+  // 2) APIs (alyacore, stellarwa...): rápidas, por eso van antes que lo local
+  try { return await tiktokConApis(link) } catch (e) { anotarFallo('APIs', e) }
+
+  // 3) la página pública de TikTok (no depende de terceros)
   try { return await tiktokDirecto(link) } catch (e) { anotarFallo('tiktok.com directo', e) }
 
-  // 3) yt-dlp
+  // 4) yt-dlp
   try { return await mediaConYtDlp(link) } catch (e) { anotarFallo('yt-dlp', e) }
 
-  // 4) btch-downloader
+  // 5) btch-downloader
   try { return await Promise.all((await tiktokConBtch(link)).map(bajarVideoTikTok)) } catch (e) { anotarFallo('btch-downloader', e) }
 
-  // 5) APIs de respaldo
-  try { return await tiktokConApis(link) } catch (e) { anotarFallo('APIs de respaldo', e) }
 
   throw new Error(`No se pudo obtener ese TikTok (${link}).\n${fallos.map(f => `• ${f}`).join('\n')}`)
 }
