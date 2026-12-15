@@ -4,6 +4,7 @@ import { registry } from '../../core/loader.js'
 import { downloadMediaMessage } from '../../core/baileys.js'
 import { getContext } from '../../core/utils.js'
 import { log, errMsg } from '../../core/logger.js'
+import { card } from '../../core/style.js'
 import type { Plugin } from '../../core/types.js'
 
 // .setreact <comando> (respondiendo a un sticker): cada vez que alguien use ese comando, el bot manda ese sticker
@@ -33,22 +34,22 @@ const setreactCmd = {
   async run({ text, msg, from, reply, usedPrefix: p }) {
     const ctx = getContext(msg)
     const citado = ctx.quotedMessage?.stickerMessage
-    if (!text || !citado) return reply(`⚙️ Responde a un *sticker* con el comando que quieres ligar.\n\n> Ejemplo: *${p}setreact ${p}ping*\n> Ejemplo: *${p}setreact ${p}menu*`)
+    if (!text || !citado) return reply(card({ emoji: '🎭', title: 'STICKER DE REACCIÓN', story: 'Responde a un *sticker* con el comando que quieres ligar.', tip: [`Ejemplo: *${p}setreact ${p}ping*`, `Ejemplo: *${p}setreact ${p}menu*`] }))
 
     const comando = principalDe(text)
-    if (!comando) return reply(`❌ No existe el comando *${text.split(/\s+/)[0]}*.`)
+    if (!comando) return reply(card({ emoji: '❌', title: 'COMANDO NO ENCONTRADO', story: `No existe el comando *${text.split(/\s+/)[0]}*.` }))
 
     try {
       const origen = { key: { remoteJid: from, id: ctx.stanzaId, participant: ctx.participant }, message: ctx.quotedMessage }
       const buffer = (await downloadMediaMessage(origen as any, 'buffer', {})) as Buffer
-      if (!buffer?.length) return reply('❌ El sticker llegó vacío.')
-      if (buffer.length > LIMITE_BYTES) return reply('❌ Ese sticker pesa más de 1 MB.')
+      if (!buffer?.length) return reply(card({ emoji: '❌', title: 'STICKER VACÍO', story: 'El sticker llegó vacío.' }))
+      if (buffer.length > LIMITE_BYTES) return reply(card({ emoji: '❌', title: 'STICKER MUY PESADO', story: 'Ese sticker pesa más de 1 MB.' }))
       await cargar()
       await col(COLECCION).replaceOne({ _id: comando as any }, { _id: comando, sticker: new Binary(buffer) } as any, { upsert: true })
       mapa.set(comando, buffer)
-      await reply(`✅ Listo: cada vez que usen *${p}${comando}* reaccionaré con ese sticker.`)
+      await reply(card({ emoji: '🎭', title: 'REACCIÓN GUARDADA', lines: [`• *Comando:* ${p}${comando}`], tip: [`Cada vez que usen *${p}${comando}* reaccionaré con ese sticker.`, `Para quitarlo usa *${p}delreact ${p}${comando}*.`] }))
     } catch (err) {
-      await reply(`❌ No se pudo guardar el sticker: ${errMsg(err)}`)
+      await reply(card({ emoji: '❌', title: 'NO SE PUDO GUARDAR', story: `Detalle: ${errMsg(err)}` }))
     }
   }
 } satisfies Plugin
@@ -60,12 +61,12 @@ const delreactCmd = {
   usage: '<comando>',
   owner: true,
   async run({ text, reply, usedPrefix: p }) {
-    if (!text) return reply(`⚙️ Dime qué comando quieres quitar.\n\n> Ejemplo: *${p}delreact ${p}ping*`)
+    if (!text) return reply(card({ emoji: '⚠️', title: 'COMANDO REQUERIDO', story: 'Dime qué comando quieres quitar.', tip: `Ejemplo: *${p}delreact ${p}ping*` }))
     await cargar()
     const comando = principalDe(text) || text.trim().toLowerCase().replace(/^[.!#]+/, '')
-    if (!mapa.delete(comando)) return reply(`ℹ️ *${p}${comando}* no tenía sticker de reacción.`)
+    if (!mapa.delete(comando)) return reply(card({ emoji: 'ℹ️', title: 'SIN STICKER', story: `*${p}${comando}* no tenía sticker de reacción.` }))
     await col(COLECCION).deleteOne({ _id: comando as any })
-    await reply(`✅ *${p}${comando}* ya no reacciona con sticker.`)
+    await reply(card({ emoji: '🗑️', title: 'REACCIÓN ELIMINADA', lines: [`• *Comando:* ${p}${comando}`], tip: 'Ya no reacciona con sticker.' }))
   }
 } satisfies Plugin
 
@@ -77,8 +78,8 @@ const listreactCmd = {
   async run({ reply, usedPrefix: p }) {
     await cargar()
     const lista = [...mapa.keys()].sort()
-    if (!lista.length) return reply(`ℹ️ Todavía no hay comandos con sticker de reacción.\n\n> Usa *${p}setreact <comando>* respondiendo a un sticker.`)
-    await reply(`✿ *Comandos con sticker de reacción* (${lista.length})\n\n${lista.map(c => `> ${p}${c}`).join('\n')}`)
+    if (!lista.length) return reply(card({ emoji: '📂', title: 'STICKERS DE REACCIÓN', story: 'Todavía no hay comandos con sticker de reacción.', tip: `Usa *${p}setreact <comando>* respondiendo a un sticker.` }))
+    await reply(card({ emoji: '🎭', title: 'STICKERS DE REACCIÓN', story: `Comandos con sticker: ${lista.length}`, lines: lista.map((c, i) => `• ${i + 1}. ${p}${c}`), tip: [`*${p}setreact <comando>* — Ligar un sticker`, `*${p}delreact <comando>* — Quitarlo`] }))
   }
 } satisfies Plugin
 
