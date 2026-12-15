@@ -88,6 +88,8 @@ async function uploadLocal() {
 export async function useAuth() {
   await fs.mkdir(dir, { recursive: true })
   const hasCreds = await fs.access(file('creds.json')).then(() => true, () => false)
+  // Limpieza: en Mongo solo debe quedar creds.json; borra las claves viejas que quedaron de antes
+  if (MIRROR) await col(MIRROR_COLLECTION).deleteMany({ _id: { $ne: 'creds.json' } as any }).catch(() => {})
   if (MIRROR && !hasCreds) await restoreFromMirror().catch((e: unknown) => log.warn('No pude restaurar la sesión:', errMsg(e)))
   if (MIRROR && hasCreds && process.env.SUBIR_SESION === '1') await uploadLocal().catch((e: unknown) => log.warn('No pude subir la sesión:', errMsg(e)))
 
