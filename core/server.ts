@@ -1,16 +1,35 @@
 // Servidor web mínimo: health check para hostings y página con el código de vinculación.
 import http from 'node:http'
+import https from 'node:https'
 import { config } from './config.js'
 import { log } from './logger.js'
 
 export const status: { code: string; codeAt: number | null } = { code: 'Todavía no generado, esperando...', codeAt: null }
 
-// Render (plan gratis) duerme el servicio tras 15 min sin visitas: el bot se ping a sí mismo
+// Render (plan gratis) duerme el servicio tras 15 min sin visitas: el bot se ping a sí mismo por su URL pública.
+// URL: KEEPALIVE_URL o la RENDER_EXTERNAL_URL que Render define solo. Cada KEEPALIVE_MIN minutos (4 por defecto).
+// Usa node:https (no fetch) para no pasar por PROXY_URL, que cambia el fetch global.
 function keepAlive() {
-  const url = process.env.RENDER_EXTERNAL_URL
-  if (!url) return
-  setInterval(() => fetch(`${url}/health`).catch(() => {}), 10 * 60_000).unref()
-  log.info('Keep-alive de Render activado')
+  const base = (process.env.KEEPALIVE_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '')
+  if (!base) {
+    if (process.env.RENDER) log.warn('Keep-alive apagado: define KEEPALIVE_URL con la URL pública del servicio')
+    return
+  }
+  const min = Math.max(1, Number(process.env.KEEPALIVE_MIN) || 4)
+  const client = base.startsWith('https') ? https : http
+  let fallos = 0
+  const ping = () => {
+    const req = client.get(`${base}/health`, { timeout: 15_000 }, res => {
+      res.resume()
+      if (fallos) log.ok('Keep-alive recuperado')
+      fallos = 0
+    })
+    req.on('timeout', () => req.destroy(new Error('timeout')))
+    req.on('error', err => { if (fallos++ === 2) log.warn(`Keep-alive falla (${err.message}): revisa KEEPALIVE_URL`) })
+  }
+  setInterval(ping, min * 60_000).unref()
+  setTimeout(ping, 30_000).unref()
+  log.info(`Keep-alive activado: ping a ${base}/health cada ${min} min`)
 }
 
 export function startServer() {

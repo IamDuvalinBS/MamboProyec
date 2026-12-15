@@ -2,7 +2,7 @@
 import pino from 'pino'
 import readline from 'node:readline/promises'
 import {
-  makeWASocket, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, Browsers
+  lib, makeWASocket, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, Browsers
 } from './baileys.js'
 import { config } from './config.js'
 import { log, errMsg } from './logger.js'
@@ -42,6 +42,25 @@ let aliasesLoaded = false
 let connecting = false
 let lastWipe = 0
 let lastGroupSync = 0
+let fallos405 = 0
+
+// Versión de WhatsApp Web. fetchLatestBaileysVersion lee un JSON de GitHub que suele estar viejo y NUNCA lanza error
+// (devuelve isLatest:false), así que WhatsApp rechazaba la conexión con 405. Se prefiere la versión real de web.whatsapp.com.
+async function obtenerVersion(): Promise<number[] | undefined> {
+  try {
+    const r = await (lib as any).fetchLatestWaWebVersion?.()
+    if (r?.version && r.isLatest !== false && !r.error) return r.version
+  } catch {}
+  try {
+    const res = await fetch('https://web.whatsapp.com/sw.js', {
+      headers: { 'sec-fetch-site': 'none', 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' },
+      signal: AbortSignal.timeout(10_000)
+    })
+    const rev = (await res.text()).match(/\\?"client_revision\\?":\s*(\d+)/)?.[1]
+    if (rev) return [2, 3000, Number(rev)]
+  } catch {}
+  try { return (await fetchLatestBaileysVersion()).version } catch {}
+}
 
 async function askNumber() {
   if (config.pairingNumber) return config.pairingNumber
@@ -68,12 +87,9 @@ export async function connect(): Promise<Sock | undefined> {
     }
   }
 
-  let version: number[] | undefined
-  try {
-    ;({ version } = await fetchLatestBaileysVersion()) // evita el error 405 por versión vieja
-  } catch (err) {
-    log.warn(`No pude obtener la versión de WhatsApp Web (${errMsg(err)}), uso la de la librería`)
-  }
+  const version = await obtenerVersion()
+  if (version) log.info(`Versión de WhatsApp Web: ${version.join('.')}`)
+  else log.warn('No pude obtener la versión de WhatsApp Web, uso la de la librería')
 
   const holder: { sock?: Sock } = {} // el socket aún no existe cuando se arma la configuración
   const sock = makeWASocket({
@@ -122,6 +138,7 @@ export async function connect(): Promise<Sock | undefined> {
   sock.ev.on('connection.update', async ({ connection, lastDisconnect }: any) => {
     if (connection === 'open') {
       connecting = false
+      fallos405 = 0
       status.code = 'CONECTADO'
       log.ok('Bot conectado a WhatsApp')
       for (const p of registry.starters) {
@@ -142,6 +159,7 @@ export async function connect(): Promise<Sock | undefined> {
     connecting = false
     const code = lastDisconnect?.error?.output?.statusCode
     log.warn(`Conexión cerrada (${code ?? 'sin código'})`)
+    if (!sock.authState.creds.registered) status.code = 'Reconectando, espera el nuevo código...' // el código anterior ya no sirve
 
     await flushMirror().catch(() => {})
     try { sock.ev.removeAllListeners() } catch {}
@@ -160,7 +178,9 @@ export async function connect(): Promise<Sock | undefined> {
       wait = 30_000
       log.warn('Otra copia del bot está usando esta sesión (otro Termux, teléfono u hosting). Cierra la otra.')
     } else if (code === 405) {
-      wait = 10_000
+      // WhatsApp rechaza la conexión (versión vieja o IP del hosting bloqueada): espera cada vez más en vez de spamear códigos inútiles
+      wait = Math.min(10_000 * 2 ** fallos405++, 120_000)
+      log.warn(`405 seguido (${fallos405}): reintento en ${Math.round(wait / 1000)} s`)
     }
     setTimeout(() => connect().catch((err: unknown) => log.error('Error al reconectar:', errMsg(err))), wait)
   })
