@@ -276,7 +276,7 @@ const del2t: Plugin = {
 
 
 // ═════════ Control ═════════
-const LIMIT = 3 // advertencias para la expulsión
+export const LIMIT = 3 // advertencias para la expulsión
 
 // ═════════ Advertencias ═════════
 const warn: Plugin = {
