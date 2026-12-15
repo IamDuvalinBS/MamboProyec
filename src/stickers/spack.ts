@@ -15,11 +15,11 @@ import { log, errMsg } from '../../core/logger.js'
 import { cargarBaileys, contextoMeta, crearSticker, descargarBuffer, esStickerAnimado, textoDelMensaje } from './s.js'
 import type { Plugin } from '../../core/types.js'
 
-const FIRMA = 'ByDuvalinBS'
-const MINIMO_PAQUETE = 3
-const SIMULTANEOS = 3
-const CANTIDAD_BASE = 10
-const CANTIDAD_MAXIMA = 20
+export const FIRMA = 'ByDuvalinBS'
+export const MINIMO_PAQUETE = 3
+export const SIMULTANEOS = 3
+export const CANTIDAD_BASE = 10
+export const CANTIDAD_MAXIMA = 20
 const EMOJIS_PAQUETE = ['😀', '😂', '😍', '🔥', '👍', '🎉', '😎', '🤩', '💯', '🥳']
 
 // ───── Búsqueda ─────
@@ -195,7 +195,7 @@ function desdeTenor(urlsTenor: string[], cantidad: number, registro: Registro) {
   return { urls: mezclar(nuevas).slice(0, cantidad + EXTRA_RESPALDO), fuente: 'Tenor', titulo: '', autor: '' }
 }
 
-async function elegirStickers(query: string, { cantidad = 10, clave = '' } = {}): Promise<Seleccion> {
+export async function elegirStickers(query: string, { cantidad = 10, clave = '' } = {}): Promise<Seleccion> {
   const claveRegistro = `${clave}|${String(query).trim().toLowerCase()}`
   const registro = await registroDe(claveRegistro)
   const errores: string[] = []
@@ -417,7 +417,7 @@ async function enviarPaqueteStickers({ sock, from, msg, nombre, publisher, descr
 }
 
 // ───── Comando ─────
-const aTitulo = (texto: string) =>
+export const aTitulo = (texto: string) =>
   texto
     .replace(/\s+/g, ' ')
     .trim()
@@ -426,7 +426,7 @@ const aTitulo = (texto: string) =>
     .map(p => p.charAt(0).toUpperCase() + p.slice(1))
     .join(' ')
 
-const delayAleatorio = (min: number, max: number) => new Promise(r => setTimeout(r, min + Math.random() * (max - min)))
+export const delayAleatorio = (min: number, max: number) => new Promise(r => setTimeout(r, min + Math.random() * (max - min)))
 
 export default {
   name: 'spack',

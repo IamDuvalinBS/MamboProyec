@@ -561,6 +561,10 @@ export default {
   async run(ctx) {
     const { msg, sender, from, sock, reply, account } = ctx
 
+    // .s cerrar / abrir / kick / lista / eliminar / ayuda... → stickers de acción (si no es ninguno, sigue el .s normal)
+    const { subcomandoS } = await import('./acciones.js')
+    if (await subcomandoS(ctx)) return
+
     // .s audio → sticker con audio (función beta de WhatsApp)
     const { esSubcomandoAudio, stickerConAudio } = await import('./saudio.js')
     if (esSubcomandoAudio(textoDelMensaje(msg))) {
