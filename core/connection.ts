@@ -185,8 +185,8 @@ export async function connect(): Promise<Sock | undefined> {
     connecting = false
     const code = lastDisconnect?.error?.output?.statusCode
     log.warn(`Conexión cerrada (${code ?? 'sin código'})`)
-    if (code === 405) {
-      try { log.warn(`Detalle del 405: ${lastDisconnect?.error?.message} ${JSON.stringify(lastDisconnect?.error?.data ?? {})}`) } catch {}
+    if (code === 405 || code === 428) {
+      try { log.warn(`Detalle del ${code}: ${lastDisconnect?.error?.message} ${JSON.stringify(lastDisconnect?.error?.data ?? {})}`) } catch {}
     }
     if (!sock.authState.creds.registered) status.code = 'Reconectando, espera el nuevo código...' // el código anterior ya no sirve
 
@@ -206,10 +206,11 @@ export async function connect(): Promise<Sock | undefined> {
     } else if (code === DisconnectReason.connectionReplaced) {
       wait = 30_000
       log.warn('Otra copia del bot está usando esta sesión (otro Termux, teléfono u hosting). Cierra la otra.')
-    } else if (code === 405) {
-      // WhatsApp rechaza la conexión (versión vieja o IP del hosting bloqueada): espera cada vez más en vez de spamear códigos inútiles
-      wait = Math.min(10_000 * 2 ** fallos405++, 120_000)
-      log.warn(`405 seguido (${fallos405}): reintento en ${Math.round(wait / 1000)} s`)
+    } else if (code === 405 || code === 428) {
+      // WhatsApp rechaza la conexión: reintento fijo cada 5 s, cambiando de navegador en cada intento (el índice sale de fallos405)
+      wait = 5000
+      fallos405++
+      log.warn(`${code} seguido (${fallos405}): reintento en 5 s con otro navegador`)
     }
     setTimeout(() => connect().catch((err: unknown) => log.error('Error al reconectar:', errMsg(err))), wait)
   })
