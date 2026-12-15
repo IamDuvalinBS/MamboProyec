@@ -38,7 +38,7 @@ const pending = new Map<string, string | null>()
 let mirrorTimer: ReturnType<typeof setTimeout> | null = null
 
 function mirror(name: string, text: string | null) {
-  if (!MIRROR) return
+  if (!MIRROR || name !== 'creds.json') return // en Mongo solo vive creds.json (1 documento); las claves se regeneran solas
   pending.set(fileName(name), text)
   mirrorTimer ??= setTimeout(pushMirror, 1500)
 }
@@ -62,14 +62,14 @@ async function pushMirror() {
 }
 
 async function restoreFromMirror() {
-  const docs = await col(MIRROR_COLLECTION).find({}).toArray()
+  const docs = await col(MIRROR_COLLECTION).find({ _id: 'creds.json' as any }).toArray() // solo la sesión; ignora claves viejas
   let n = 0
   for (const d of docs) {
     if (!d._id || typeof d.v !== 'string') continue
     await fs.writeFile(path.join(dir, String(d._id)), d.v)
     n++
   }
-  if (n) log.ok(`Sesión restaurada desde Mongo (${n} archivos)`)
+  if (n) log.ok(`Sesión restaurada desde Mongo (${n} archivo)`)
 }
 
 // Sube solo la sesión (creds.json) a Mongo una vez: así Render la restaura y no pide código de vinculación
