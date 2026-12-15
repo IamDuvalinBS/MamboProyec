@@ -54,7 +54,6 @@ const NAVEGADORES: [string, string, string][] = [
   ['Ubuntu', 'Chrome', '22.04.4']
 ]
 let variante = 0
-]
 
 // Versión de WhatsApp Web. fetchLatestBaileysVersion lee un JSON de GitHub que suele estar viejo y NUNCA lanza error
 // (devuelve isLatest:false), así que WhatsApp rechazaba la conexión con 405. Se prefiere la versión real de web.whatsapp.com.
