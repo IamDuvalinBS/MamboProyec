@@ -110,7 +110,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   if (DEBUG && body) log.info(`[DEBUG] ${fromMe ? 'propio' : 'ajeno'} en ${from}: "${body.slice(0, 40)}" prefijo=${prefix ?? 'no'} comando=${command ?? '-'}`)
   const cmd = command ? registry.commands.get(command) : undefined
 
-  if (fromMe && !cmd) return
+  if (fromMe && !cmd && !msg.message.stickerMessage) return // los stickers propios pasan a los before (stickers de acción)
 
   const reply: Ctx['reply'] = (content, extra = {}) => {
     const ts = Date.now()
