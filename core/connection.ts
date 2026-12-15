@@ -2,7 +2,7 @@
 import pino from 'pino'
 import readline from 'node:readline/promises'
 import {
-  lib, makeWASocket, initAuthCreds, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, Browsers
+  makeWASocket, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, Browsers
 } from './baileys.js'
 import { config } from './config.js'
 import { log, errMsg } from './logger.js'
@@ -42,36 +42,6 @@ let aliasesLoaded = false
 let connecting = false
 let lastWipe = 0
 let lastGroupSync = 0
-let fallos405 = 0
-
-// Con qué "dispositivo" se presenta el bot ante WhatsApp. Los de navegador (Chrome/Safari) ya los rechaza WhatsApp al vincular
-// (el celular dice "No se pudo vincular el dispositivo"); 'Desktop' se presenta como la app de escritorio (Electron/UWP).
-// Si hay 405 seguidos sin vincular, cada reintento prueba el siguiente. Una vez vinculado se sigue usando el mismo.
-const NAVEGADORES: [string, string, string][] = [
-  ['Mac OS', 'Desktop', '14.4.1'],
-  ['Windows', 'Desktop', '10.0.22631'],
-  ['Mac OS', 'Safari', '14.4.1'],
-  ['Ubuntu', 'Chrome', '22.04.4']
-]
-let variante = 0
-
-// Versión de WhatsApp Web. fetchLatestBaileysVersion lee un JSON de GitHub que suele estar viejo y NUNCA lanza error
-// (devuelve isLatest:false), así que WhatsApp rechazaba la conexión con 405. Se prefiere la versión real de web.whatsapp.com.
-async function obtenerVersion(): Promise<number[] | undefined> {
-  try {
-    const r = await (lib as any).fetchLatestWaWebVersion?.()
-    if (r?.version && r.isLatest !== false && !r.error) return r.version
-  } catch {}
-  try {
-    const res = await fetch('https://web.whatsapp.com/sw.js', {
-      headers: { 'sec-fetch-site': 'none', 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' },
-      signal: AbortSignal.timeout(10_000)
-    })
-    const rev = (await res.text()).match(/\\?"client_revision\\?":\s*(\d+)/)?.[1]
-    if (rev) return [2, 3000, Number(rev)]
-  } catch {}
-  try { return (await fetchLatestBaileysVersion()).version } catch {}
-}
 
 async function askNumber() {
   if (config.pairingNumber) return config.pairingNumber
@@ -88,16 +58,6 @@ export async function connect(): Promise<Sock | undefined> {
 
   const { state, saveCreds, flushMirror } = await useAuth()
 
-  // CAUSA DEL BUCLE 405: requestPairingCode deja `creds.me` puesto y se guarda en disco/Mongo aunque nunca se termine de vincular.
-  // En la siguiente conexión Baileys ve `me` y trata de INICIAR SESIÓN (en vez de registrar) con un número no vinculado:
-  // WhatsApp responde 405 y así para siempre (en Render además se restaura desde Mongo en cada deploy). Se descarta esa sesión a medias.
-  if (!state.creds.registered && state.creds.me) {
-    log.warn('Sesión a medias de un intento anterior de vincular: empiezo desde cero')
-    await wipeSession()
-    for (const k of Object.keys(state.creds)) delete (state.creds as any)[k]
-    Object.assign(state.creds, initAuthCreds())
-  }
-
   // El número se pide ANTES de abrir el socket (si no, WhatsApp cierra la conexión mientras escribes)
   let number = ''
   if (!state.creds.registered) {
@@ -108,14 +68,12 @@ export async function connect(): Promise<Sock | undefined> {
     }
   }
 
-  const version = await obtenerVersion()
-  if (version) log.info(`Versión de WhatsApp Web: ${version.join('.')}`)
-  else log.warn('No pude obtener la versión de WhatsApp Web, uso la de la librería')
-
-  // Vinculando: rota según los 405 seguidos. Ya vinculado: se queda con el último usado.
-  if (!state.creds.registered) variante = fallos405 % NAVEGADORES.length
-  const navegador = NAVEGADORES[variante]
-  if (!state.creds.registered) log.info(`Dispositivo para vincular: ${navegador[1]} (${navegador[0]})`)
+  let version: number[] | undefined
+  try {
+    ;({ version } = await fetchLatestBaileysVersion()) // evita el error 405 por versión vieja
+  } catch (err) {
+    log.warn(`No pude obtener la versión de WhatsApp Web (${errMsg(err)}), uso la de la librería`)
+  }
 
   const holder: { sock?: Sock } = {} // el socket aún no existe cuando se arma la configuración
   const sock = makeWASocket({
@@ -125,11 +83,11 @@ export async function connect(): Promise<Sock | undefined> {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore ? makeCacheableSignalKeyStore(state.keys, silent) : state.keys
     },
-    browser: navegador,
+    browser: Browsers?.ubuntu ? Browsers.ubuntu('Chrome') : ['Ubuntu', 'Chrome', '20.0.04'],
     printQRInTerminal: false,
     shouldIgnoreJid: (jid: string) => jid.endsWith('@broadcast') || jid.endsWith('@newsletter'),
     markOnlineOnConnect: false,
-    syncFullHistory: navegador[1] === 'Desktop', // Baileys solo usa el modo escritorio con esto en true (el historial completo igual se ignora)
+    syncFullHistory: false,
     generateHighQualityLinkPreview: false,
     keepAliveIntervalMs: 30_000,
     // Con la lista de participantes en memoria, responder en un grupo ya no espera una consulta a WhatsApp
@@ -164,7 +122,6 @@ export async function connect(): Promise<Sock | undefined> {
   sock.ev.on('connection.update', async ({ connection, lastDisconnect }: any) => {
     if (connection === 'open') {
       connecting = false
-      fallos405 = 0
       status.code = 'CONECTADO'
       log.ok('Bot conectado a WhatsApp')
       for (const p of registry.starters) {
@@ -185,10 +142,6 @@ export async function connect(): Promise<Sock | undefined> {
     connecting = false
     const code = lastDisconnect?.error?.output?.statusCode
     log.warn(`Conexión cerrada (${code ?? 'sin código'})`)
-    if (code === 405 || code === 428) {
-      try { log.warn(`Detalle del ${code}: ${lastDisconnect?.error?.message} ${JSON.stringify(lastDisconnect?.error?.data ?? {})}`) } catch {}
-    }
-    if (!sock.authState.creds.registered) status.code = 'Reconectando, espera el nuevo código...' // el código anterior ya no sirve
 
     await flushMirror().catch(() => {})
     try { sock.ev.removeAllListeners() } catch {}
@@ -206,11 +159,8 @@ export async function connect(): Promise<Sock | undefined> {
     } else if (code === DisconnectReason.connectionReplaced) {
       wait = 30_000
       log.warn('Otra copia del bot está usando esta sesión (otro Termux, teléfono u hosting). Cierra la otra.')
-    } else if (code === 405 || code === 428) {
-      // WhatsApp rechaza la conexión: reintento fijo cada 5 s, cambiando de navegador en cada intento (el índice sale de fallos405)
-      wait = 5000
-      fallos405++
-      log.warn(`${code} seguido (${fallos405}): reintento en 5 s con otro navegador`)
+    } else if (code === 405) {
+      wait = 10_000
     }
     setTimeout(() => connect().catch((err: unknown) => log.error('Error al reconectar:', errMsg(err))), wait)
   })
