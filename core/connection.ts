@@ -44,12 +44,16 @@ let lastWipe = 0
 let lastGroupSync = 0
 let fallos405 = 0
 
-// Si WhatsApp rechaza (405) la vinculación, cada reintento prueba otro "navegador" distinto (es lo que WhatsApp ve al registrar el dispositivo)
+// Con qué "dispositivo" se presenta el bot ante WhatsApp. Los de navegador (Chrome/Safari) ya los rechaza WhatsApp al vincular
+// (el celular dice "No se pudo vincular el dispositivo"); 'Desktop' se presenta como la app de escritorio (Electron/UWP).
+// Si hay 405 seguidos sin vincular, cada reintento prueba el siguiente. Una vez vinculado se sigue usando el mismo.
 const NAVEGADORES: [string, string, string][] = [
-  ['Ubuntu', 'Chrome', '22.04.4'],
-  ['Mac OS', 'Chrome', '14.4.1'],
-  ['Windows', 'Chrome', '10.0.22631'],
-  ['Mac OS', 'Safari', '14.4.1']
+  ['Mac OS', 'Desktop', '14.4.1'],
+  ['Windows', 'Desktop', '10.0.22631'],
+  ['Mac OS', 'Safari', '14.4.1'],
+  ['Ubuntu', 'Chrome', '22.04.4']
+]
+let variante = 0
 ]
 
 // Versión de WhatsApp Web. fetchLatestBaileysVersion lee un JSON de GitHub que suele estar viejo y NUNCA lanza error
@@ -109,9 +113,10 @@ export async function connect(): Promise<Sock | undefined> {
   if (version) log.info(`Versión de WhatsApp Web: ${version.join('.')}`)
   else log.warn('No pude obtener la versión de WhatsApp Web, uso la de la librería')
 
-  // Con la sesión ya vinculada siempre el primero; vinculando, va rotando según los 405 seguidos
-  const navegador = NAVEGADORES[state.creds.registered ? 0 : fallos405 % NAVEGADORES.length]
-  if (!state.creds.registered) log.info(`Navegador para vincular: ${navegador[1]} (${navegador[0]})`)
+  // Vinculando: rota según los 405 seguidos. Ya vinculado: se queda con el último usado.
+  if (!state.creds.registered) variante = fallos405 % NAVEGADORES.length
+  const navegador = NAVEGADORES[variante]
+  if (!state.creds.registered) log.info(`Dispositivo para vincular: ${navegador[1]} (${navegador[0]})`)
 
   const holder: { sock?: Sock } = {} // el socket aún no existe cuando se arma la configuración
   const sock = makeWASocket({
@@ -125,7 +130,7 @@ export async function connect(): Promise<Sock | undefined> {
     printQRInTerminal: false,
     shouldIgnoreJid: (jid: string) => jid.endsWith('@broadcast') || jid.endsWith('@newsletter'),
     markOnlineOnConnect: false,
-    syncFullHistory: false,
+    syncFullHistory: navegador[1] === 'Desktop', // Baileys solo usa el modo escritorio con esto en true (el historial completo igual se ignora)
     generateHighQualityLinkPreview: false,
     keepAliveIntervalMs: 30_000,
     // Con la lista de participantes en memoria, responder en un grupo ya no espera una consulta a WhatsApp
