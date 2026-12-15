@@ -2,7 +2,7 @@
 import pino from 'pino'
 import readline from 'node:readline/promises'
 import {
-  lib, makeWASocket, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, Browsers
+  lib, makeWASocket, initAuthCreds, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, Browsers
 } from './baileys.js'
 import { config } from './config.js'
 import { log, errMsg } from './logger.js'
@@ -76,6 +76,16 @@ export async function connect(): Promise<Sock | undefined> {
   connecting = true
 
   const { state, saveCreds, flushMirror } = await useAuth()
+
+  // CAUSA DEL BUCLE 405: requestPairingCode deja `creds.me` puesto y se guarda en disco/Mongo aunque nunca se termine de vincular.
+  // En la siguiente conexión Baileys ve `me` y trata de INICIAR SESIÓN (en vez de registrar) con un número no vinculado:
+  // WhatsApp responde 405 y así para siempre (en Render además se restaura desde Mongo en cada deploy). Se descarta esa sesión a medias.
+  if (!state.creds.registered && state.creds.me) {
+    log.warn('Sesión a medias de un intento anterior de vincular: empiezo desde cero')
+    await wipeSession()
+    for (const k of Object.keys(state.creds)) delete (state.creds as any)[k]
+    Object.assign(state.creds, initAuthCreds())
+  }
 
   // El número se pide ANTES de abrir el socket (si no, WhatsApp cierra la conexión mientras escribes)
   let number = ''
