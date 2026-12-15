@@ -10,6 +10,7 @@ import { log, errMsg } from './logger.js'
 const MIRROR_COLLECTION = 'auth_principal'
 const HOSTS = ['RENDER', 'RAILWAY_ENVIRONMENT', 'KOYEB_APP_NAME', 'FLY_APP_NAME', 'DYNO', 'SPACE_ID']
 const MIRROR =
+  process.env.SUBIR_SESION === '1' || // SUBIR_SESION=1 npm start: sube la sesión local a Mongo (para pasarla a Render)
   process.env.ESPEJO_SESION_MONGO === '1' ||
   (process.env.ESPEJO_SESION_MONGO !== '0' && HOSTS.some(h => process.env[h]))
 
@@ -71,11 +72,24 @@ async function restoreFromMirror() {
   if (n) log.ok(`Sesión restaurada desde Mongo (${n} archivos)`)
 }
 
+// Sube solo la sesión (creds.json) a Mongo una vez: así Render la restaura y no pide código de vinculación
+async function uploadLocal() {
+  const names = (await fs.readdir(dir).catch(() => [])).filter(n => n === 'creds.json') // solo la sesión; las claves se regeneran solas
+  const ops: any[] = []
+  for (const n of names) {
+    const v = await fs.readFile(path.join(dir, n), 'utf8')
+    ops.push({ updateOne: { filter: { _id: n }, update: { $set: { v, actualizado: Date.now() } }, upsert: true } })
+  }
+  if (ops.length) await col(MIRROR_COLLECTION).bulkWrite(ops, { ordered: false })
+  log.ok(`Sesión subida a Mongo (creds.json). Ya puedes apagar el bot y encender Render.`)
+}
+
 // ───── Estado de autenticación ─────
 export async function useAuth() {
   await fs.mkdir(dir, { recursive: true })
   const hasCreds = await fs.access(file('creds.json')).then(() => true, () => false)
   if (MIRROR && !hasCreds) await restoreFromMirror().catch((e: unknown) => log.warn('No pude restaurar la sesión:', errMsg(e)))
+  if (MIRROR && hasCreds && process.env.SUBIR_SESION === '1') await uploadLocal().catch((e: unknown) => log.warn('No pude subir la sesión:', errMsg(e)))
 
   const creds = (await read('creds.json')) || (await read('creds.json.bak')) || initAuthCreds()
   let lastBackup = 0
