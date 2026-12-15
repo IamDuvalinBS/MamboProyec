@@ -44,6 +44,14 @@ let lastWipe = 0
 let lastGroupSync = 0
 let fallos405 = 0
 
+// Si WhatsApp rechaza (405) la vinculación, cada reintento prueba otro "navegador" distinto (es lo que WhatsApp ve al registrar el dispositivo)
+const NAVEGADORES: [string, string, string][] = [
+  ['Ubuntu', 'Chrome', '22.04.4'],
+  ['Mac OS', 'Chrome', '14.4.1'],
+  ['Windows', 'Chrome', '10.0.22631'],
+  ['Mac OS', 'Safari', '14.4.1']
+]
+
 // Versión de WhatsApp Web. fetchLatestBaileysVersion lee un JSON de GitHub que suele estar viejo y NUNCA lanza error
 // (devuelve isLatest:false), así que WhatsApp rechazaba la conexión con 405. Se prefiere la versión real de web.whatsapp.com.
 async function obtenerVersion(): Promise<number[] | undefined> {
@@ -101,6 +109,10 @@ export async function connect(): Promise<Sock | undefined> {
   if (version) log.info(`Versión de WhatsApp Web: ${version.join('.')}`)
   else log.warn('No pude obtener la versión de WhatsApp Web, uso la de la librería')
 
+  // Con la sesión ya vinculada siempre el primero; vinculando, va rotando según los 405 seguidos
+  const navegador = NAVEGADORES[state.creds.registered ? 0 : fallos405 % NAVEGADORES.length]
+  if (!state.creds.registered) log.info(`Navegador para vincular: ${navegador[1]} (${navegador[0]})`)
+
   const holder: { sock?: Sock } = {} // el socket aún no existe cuando se arma la configuración
   const sock = makeWASocket({
     ...(version ? { version } : {}),
@@ -109,7 +121,7 @@ export async function connect(): Promise<Sock | undefined> {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore ? makeCacheableSignalKeyStore(state.keys, silent) : state.keys
     },
-    browser: Browsers?.ubuntu ? Browsers.ubuntu('Chrome') : ['Ubuntu', 'Chrome', '20.0.04'],
+    browser: navegador,
     printQRInTerminal: false,
     shouldIgnoreJid: (jid: string) => jid.endsWith('@broadcast') || jid.endsWith('@newsletter'),
     markOnlineOnConnect: false,
@@ -169,6 +181,9 @@ export async function connect(): Promise<Sock | undefined> {
     connecting = false
     const code = lastDisconnect?.error?.output?.statusCode
     log.warn(`Conexión cerrada (${code ?? 'sin código'})`)
+    if (code === 405) {
+      try { log.warn(`Detalle del 405: ${lastDisconnect?.error?.message} ${JSON.stringify(lastDisconnect?.error?.data ?? {})}`) } catch {}
+    }
     if (!sock.authState.creds.registered) status.code = 'Reconectando, espera el nuevo código...' // el código anterior ya no sirve
 
     await flushMirror().catch(() => {})
