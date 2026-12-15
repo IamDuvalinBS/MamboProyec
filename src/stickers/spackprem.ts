@@ -1,14 +1,18 @@
 // .spackprem — igual que .spack (misma búsqueda, mismo historial sin repetidos), pero el paquete va marcado como premium.
-// Se manda UN solo paquete de stickers (como .spack). Si el paquete falla, se mandan sueltos como stickers premium.
+// Se manda SIEMPRE un paquete de stickers (nunca sueltos). Cada sticker del paquete lleva el campo premium (campo 7 de
+// StickerPackMessage.Sticker; el Baileys de Fer ya lo codifica). Ajustes opcionales por variable de entorno, por si WhatsApp
+// no reconoce el valor por defecto:  SPACKPREM_VALOR (1 por defecto) · SPACKPREM_ORIGEN (THIRD_PARTY | FIRST_PARTY | USER_CREATED).
 // Nota: spack.ts no exporta el armado del paquete, por eso (para tocar solo este archivo) se copió aquí.
 import crypto from 'node:crypto'
 import { log, errMsg } from '../../core/logger.js'
 import { card } from '../../core/style.js'
 import { cargarBaileys, contextoMeta, crearSticker, descargarBuffer, esStickerAnimado, textoDelMensaje } from './s.js'
-import { CANTIDAD_BASE, CANTIDAD_MAXIMA, FIRMA, MINIMO_PAQUETE, SIMULTANEOS, aTitulo, delayAleatorio, elegirStickers, type Seleccion } from './spack.js'
-import { VALOR_PREMIUM, enviarStickerPremium, stickerPremiumDesdeBuffer } from './sprem.js'
+import { CANTIDAD_BASE, CANTIDAD_MAXIMA, FIRMA, MINIMO_PAQUETE, SIMULTANEOS, aTitulo, elegirStickers, type Seleccion } from './spack.js'
+import { VALOR_PREMIUM } from './sprem.js'
 import type { Plugin } from '../../core/types.js'
 
+const VALOR = Number(process.env.SPACKPREM_VALOR) || VALOR_PREMIUM
+const ORIGEN = String(process.env.SPACKPREM_ORIGEN || 'THIRD_PARTY').toUpperCase()
 const EMOJIS_PAQUETE = ['😀', '😂', '😍', '🔥', '👍', '🎉', '😎', '🤩', '💯', '🥳']
 
 // ───── Paquete de stickers de WhatsApp ─────
@@ -137,7 +141,7 @@ async function enviarPaquetePremium({ sock, from, msg, nombre, publisher, descri
       isAnimated: esStickerAnimado(datos),
       emojis: [EMOJIS_PAQUETE[i % EMOJIS_PAQUETE.length]],
       accessibilityLabel: '',
-      premium: VALOR_PREMIUM // si la librería no tiene este campo en su proto, se ignora (ver aviso en run)
+      premium: VALOR
     }
   })
 
@@ -158,7 +162,7 @@ async function enviarPaquetePremium({ sock, from, msg, nombre, publisher, descri
     publisher,
     stickerPackId: idPaquete,
     packDescription: descripcion,
-    stickerPackOrigin: lib.proto.Message.StickerPackMessage.StickerPackOrigin.THIRD_PARTY,
+    stickerPackOrigin: lib.proto.Message.StickerPackMessage.StickerPackOrigin[ORIGEN] ?? lib.proto.Message.StickerPackMessage.StickerPackOrigin.THIRD_PARTY,
     stickerPackSize: zip.length,
     stickers: lista,
     fileSha256: subida.fileSha256,
@@ -195,7 +199,11 @@ async function enviarPaquetePremium({ sock, from, msg, nombre, publisher, descri
   }
 
   const armado = lib.generateWAMessageFromContent(from, { stickerPackMessage: paquete }, { userJid: sock.user?.id || sock.user?.jid, quoted: msg })
+  // Si el proto de la librería no conoce el campo premium del paquete, se pierde al armar el mensaje: se avisa y se manda suelto.
+  const conservado = armado.message?.stickerPackMessage?.stickers?.every((x: any) => Number(x?.premium) > 0)
+  if (!conservado) throw new Error('la librería no conserva el campo premium en los paquetes')
   await sock.relayMessage(from, armado.message, { messageId: armado.key.id })
+  log.info(`[spackprem] Paquete premium enviado (${stickers.length} stickers, premium=${VALOR}, origen ${ORIGEN})`)
 }
 
 
@@ -251,40 +259,22 @@ export default {
     }
     if (!stickers.length) return reply(`❌ No se pudo preparar ningún sticker de "${query}".`)
 
-    // Paquete premium (un solo mensaje con todos los stickers)
-    if (stickers.length >= MINIMO_PAQUETE) {
-      try {
-        const lib = await cargarBaileys()
-        const soportaPremium = 'premium' in (lib.proto?.Message?.StickerPackMessage?.Sticker?.prototype ?? {})
-        if (!soportaPremium) log.warn('[spackprem] La librería no tiene el campo premium en los paquetes: el paquete llegará como normal')
-        await enviarPaquetePremium({
-          sock,
-          from,
-          msg,
-          nombre: `${aTitulo(query)} ≛ ${FIRMA}`,
-          publisher: FIRMA,
-          descripcion: `Stickers premium de ${aTitulo(query)}`,
-          stickers
-        })
-        await seleccion.marcarEnviados(usadas.slice(0, stickers.length))
-        return
-      } catch (e: any) {
-        log.warn(`[spackprem] No se pudo mandar como paquete, se mandan sueltos: ${e.stack || errMsg(e)}`)
-      }
-    }
+    if (stickers.length < MINIMO_PAQUETE) return reply(`❌ Solo conseguí ${stickers.length} sticker(s) de "${query}"; hacen falta al menos ${MINIMO_PAQUETE} para el paquete.`)
 
-    let enviados = 0
-    for (const sticker of stickers) {
-      try {
-        const contenido = await stickerPremiumDesdeBuffer(sock, sticker)
-        await enviarStickerPremium(sock, from, contenido, enviados === 0 ? msg : undefined)
-        enviados++
-        await delayAleatorio(500, 1200)
-      } catch (e) {
-        log.warn(`❌ Error mandando un sticker premium de .spackprem (${query}): ` + errMsg(e))
-      }
+    try {
+      await enviarPaquetePremium({
+        sock,
+        from,
+        msg,
+        nombre: `${aTitulo(query)} ≛ ${FIRMA}`,
+        publisher: FIRMA,
+        descripcion: `Stickers premium de ${aTitulo(query)}`,
+        stickers
+      })
+    } catch (e: any) {
+      log.warn(`[spackprem] No se pudo mandar el paquete: ${e.stack || errMsg(e)}`)
+      return reply('❌ No se pudo enviar el paquete premium: ' + errMsg(e))
     }
-    if (!enviados) return reply('❌ No se pudo enviar ningún sticker premium.')
     await seleccion.marcarEnviados(usadas.slice(0, stickers.length))
   }
 } satisfies Plugin
