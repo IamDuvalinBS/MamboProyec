@@ -1,6 +1,7 @@
 {
   "name": "mambo-bot",
   "version": "2.0.0",
+  "license": "UNLICENSED",
   "description": "Mambo Bot: bot de WhatsApp (Baileys + MongoDB + TypeScript)",
   "type": "module",
   "main": "index.ts",
