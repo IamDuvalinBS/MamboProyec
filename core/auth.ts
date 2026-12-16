@@ -93,6 +93,12 @@ async function uploadLocal() {
   log.ok(`Sesión subida a Mongo (creds.json). Ya puedes apagar el bot y encender Render.`)
 }
 
+// `registered` puede quedar en false aunque la sesión sí esté vinculada: se miran también otros datos
+export function estaVinculado(creds: any): boolean {
+  if (!creds?.me) return false
+  return Boolean(creds.account || creds.registered || creds.me.name !== '~')
+}
+
 // ───── Estado de autenticación ─────
 export async function useAuth() {
   await fs.mkdir(dir, { recursive: true })
@@ -102,9 +108,11 @@ export async function useAuth() {
   if (MIRROR && !hasCreds) await restoreFromMirror().catch((e: unknown) => log.warn('No pude restaurar la sesión:', errMsg(e)))
   if (MIRROR && hasCreds && process.env.SUBIR_SESION === '1') await uploadLocal().catch((e: unknown) => log.warn('No pude subir la sesión:', errMsg(e)))
 
-  const creds = (await read('creds.json')) || (await read('creds.json.bak')) || initAuthCreds()
+  let creds = (await read('creds.json')) || (await read('creds.json.bak')) || initAuthCreds()
+  // Vinculación a medias (se pidió código y nunca se escribió): esa sesión no sirve, se empieza de cero
+  if (creds.me && !estaVinculado(creds)) creds = initAuthCreds()
   // Vinculación nueva (se va a pedir código): se activa el guardado en Mongo para que la sesión nueva no se pierda
-  if (!MIRROR && !MIRROR_VETO && !creds.registered) {
+  if (!MIRROR && !MIRROR_VETO && !estaVinculado(creds)) {
     MIRROR = true
     mirrorEnabled = true
     log.ok('Vinculación nueva: la sesión se guardará en Mongo automáticamente')
