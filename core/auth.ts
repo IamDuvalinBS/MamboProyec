@@ -9,10 +9,19 @@ import { log, errMsg } from './logger.js'
 
 const MIRROR_COLLECTION = 'auth_principal'
 const HOSTS = ['RENDER', 'RAILWAY_ENVIRONMENT', 'KOYEB_APP_NAME', 'FLY_APP_NAME', 'DYNO', 'SPACE_ID']
-const MIRROR =
-  process.env.SUBIR_SESION === '1' || // SUBIR_SESION=1 npm start: sube la sesión local a Mongo (para pasarla a Render)
-  process.env.ESPEJO_SESION_MONGO === '1' ||
-  (process.env.ESPEJO_SESION_MONGO !== '0' && HOSTS.some(h => process.env[h]))
+// Cuándo se guarda la sesión en Mongo:
+//  1) Hosting (Render, etc.): siempre, porque su disco se borra.
+//  2) Termux/local: solo si lo prendes tú (SUBIR_SESION=1 o ESPEJO_SESION_MONGO=1 al arrancar)…
+//  3) …o automáticamente cuando se pide un código de vinculación nuevo (no hay sesión): así la sesión nueva
+//     queda en Mongo sin hacer nada. ESPEJO_SESION_MONGO=0 lo apaga todo (incluido este caso).
+const MIRROR_VETO = process.env.ESPEJO_SESION_MONGO === '0'
+const MIRROR_BASE =
+  !MIRROR_VETO && (
+    process.env.SUBIR_SESION === '1' || // SUBIR_SESION=1 npm start: sube la sesión local a Mongo (para pasarla a Render)
+    process.env.ESPEJO_SESION_MONGO === '1' ||
+    HOSTS.some(h => process.env[h])
+  )
+let MIRROR = MIRROR_BASE // puede activarse solo al vincular un número nuevo (ver useAuth)
 
 const fileName = (name: string) => name.replace(/\//g, '__').replace(/:/g, '-')
 const dir = config.authDir
@@ -94,6 +103,14 @@ export async function useAuth() {
   if (MIRROR && hasCreds && process.env.SUBIR_SESION === '1') await uploadLocal().catch((e: unknown) => log.warn('No pude subir la sesión:', errMsg(e)))
 
   const creds = (await read('creds.json')) || (await read('creds.json.bak')) || initAuthCreds()
+  // Vinculación nueva (se va a pedir código): se activa el guardado en Mongo para que la sesión nueva no se pierda
+  if (!MIRROR && !MIRROR_VETO && !creds.registered) {
+    MIRROR = true
+    mirrorEnabled = true
+    log.ok('Vinculación nueva: la sesión se guardará en Mongo automáticamente')
+    // Limpieza de claves viejas (igual que en modo hosting)
+    await col(MIRROR_COLLECTION).deleteMany({ _id: { $ne: 'creds.json' } as any }).catch(() => {})
+  }
   let lastBackup = 0
   let queue = Promise.resolve()
 
@@ -169,4 +186,4 @@ export async function wipeSession() {
   if (MIRROR) await col(MIRROR_COLLECTION).deleteMany({}).catch(() => {})
 }
 
-export const mirrorEnabled = MIRROR
+export let mirrorEnabled = MIRROR
