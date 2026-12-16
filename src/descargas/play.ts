@@ -23,6 +23,8 @@ const MB = 1024 * 1024
 const UPLOAD_MAX_MS = 10 * 60 * 1000
 const VIDEO_LIMIT_MB = Number(process.env.VIDEO_LIMIT_MB) || 64 // hasta aquí se manda como video; más pesado, como documento
 const DOC_LIMIT_MB = Number(process.env.DOC_LIMIT_MB) || 100 // más pesado que esto ya no se envía
+// Poca memoria (Render gratis = 512 MB): video en un solo archivo de hasta 480p, sin juntar con ffmpeg. YT_LOW_MEM=1 lo fuerza, =0 lo apaga.
+const LOW_MEM = process.env.YT_LOW_MEM === '1' || (!!process.env.RENDER && process.env.YT_LOW_MEM !== '0')
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 
 const STAR_URL = (process.env.STAR_API_URL || 'https://starapi-mocha.vercel.app').replace(/\/+$/, '')
@@ -104,13 +106,15 @@ async function viaYtDlp(link: string, kind: Kind, deadline: number): Promise<str
   const ffmpegReady = hasFfmpeg()
   const format = kind === 'audio'
     ? 'ba[ext=m4a]/ba[acodec^=mp4a]/ba/b'
-    : ffmpegReady
-      ? 'bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/b[height<=720]/b'
-      : 'b[height<=720][ext=mp4]/b[height<=720]/b[ext=mp4]/b'
+    : LOW_MEM
+      ? 'b[height<=480][ext=mp4]/b[height<=360][ext=mp4]/b[ext=mp4]/b' // un solo archivo ya completo: no junta video y audio (gasta mucha menos memoria)
+      : ffmpegReady
+        ? 'bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/b[height<=720]/b'
+        : 'b[height<=720][ext=mp4]/b[height<=720]/b[ext=mp4]/b'
   const common = [
     '--no-playlist', '--no-warnings', '--no-progress', '--socket-timeout', '20', '--max-filesize', `${DOC_LIMIT_MB}M`,
     '-f', format,
-    ...(kind === 'video' && ffmpegReady ? ['--merge-output-format', 'mp4'] : []),
+    ...(kind === 'video' && ffmpegReady && !LOW_MEM ? ['--merge-output-format', 'mp4'] : []),
     ...ytDlpExtras(),
     '-o', `${base}.%(ext)s`, '--print', 'after_move:filepath', '--no-simulate', link
   ]
