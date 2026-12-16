@@ -88,7 +88,7 @@ export async function connect(): Promise<Sock | undefined> {
     },
     browser: Browsers?.ubuntu ? Browsers.ubuntu('Chrome') : ['Ubuntu', 'Chrome', '20.0.04'],
     printQRInTerminal: false,
-    shouldIgnoreJid: (jid: string) => jid.endsWith('@broadcast') || jid.endsWith('@newsletter'),
+    shouldIgnoreJid: (jid: string) => jid.endsWith('@broadcast'),
     markOnlineOnConnect: false,
     syncFullHistory: false,
     generateHighQualityLinkPreview: false,

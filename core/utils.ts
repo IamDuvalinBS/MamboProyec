@@ -132,7 +132,11 @@ export function longTime(ms: number): string {
 export const RESTART_CODE = 42
 export async function restartBot(): Promise<never> {
   await flushAll().catch(() => {}) // guarda lo pendiente antes de cerrar
-  if (process.env.MAMBO_SUPERVISADO === '1') process.exit(RESTART_CODE)
+  if (process.env.MAMBO_SUPERVISADO === '1') {
+    process.exit(RESTART_CODE)
+    // process.exit puede tardar (el gacha guarda antes de salir): no seguir, o se lanzaría una segunda copia
+    return new Promise<never>(() => {})
+  }
   try {
     const wait = "setTimeout(()=>{require('child_process').spawn(process.execPath,['--import','tsx','index.ts'],{cwd:process.cwd(),stdio:'inherit'})},3000)"
     spawn(process.execPath, ['-e', wait], { cwd: ROOT, detached: true, stdio: 'inherit', env: process.env }).unref()

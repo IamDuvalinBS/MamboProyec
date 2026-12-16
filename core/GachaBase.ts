@@ -31,7 +31,7 @@ for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => { flush().
 const exitOriginal = process.exit.bind(process)
 let saliendo = false
 process.exit = ((code?: number) => {
-  if (saliendo) return exitOriginal(code)
+  if (saliendo) return undefined as never // ya se está guardando para salir (máx. 4 s)
   saliendo = true
   Promise.race([flush(), new Promise(r => setTimeout(r, 4000))]).finally(() => exitOriginal(code))
   return undefined as never
