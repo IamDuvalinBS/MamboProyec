@@ -2,12 +2,12 @@
 import pino from 'pino'
 import readline from 'node:readline/promises'
 import {
-  makeWASocket, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, Browsers
+  lib, makeWASocket, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, Browsers
 } from './baileys.js'
 import { config } from './config.js'
 import { log, errMsg } from './logger.js'
 import type { Sock } from './types.js'
-import { useAuth, clearSignalSessions, wipeSession } from './auth.js'
+import { useAuth, clearSignalSessions, wipeSession, estaVinculado } from './auth.js'
 import { handleMessage } from './handler.js'
 import { loadAliases, learnParticipants } from './identity.js'
 import { getGroup, dropGroup, cachedGroup } from './groups.js'
@@ -60,7 +60,7 @@ export async function connect(): Promise<Sock | undefined> {
 
   // El número se pide ANTES de abrir el socket (si no, WhatsApp cierra la conexión mientras escribes)
   let number = ''
-  if (!state.creds.registered) {
+  if (!estaVinculado(state.creds)) {
     number = await askNumber()
     if (!number) {
       log.error('Define NUMERO_BOT en tu .env (código de país, sin +)')
@@ -70,7 +70,10 @@ export async function connect(): Promise<Sock | undefined> {
 
   let version: number[] | undefined
   try {
-    ;({ version } = await fetchLatestBaileysVersion()) // evita el error 405 por versión vieja
+    // La versión directa de WhatsApp Web evita el 405; la de GitHub queda de respaldo
+    const r = await lib.fetchLatestWaWebVersion?.().catch(() => null)
+    if (r && Array.isArray(r.version) && r.isLatest !== false && !r.error) version = r.version
+    version ??= (await fetchLatestBaileysVersion()).version
   } catch (err) {
     log.warn(`No pude obtener la versión de WhatsApp Web (${errMsg(err)}), uso la de la librería`)
   }
@@ -98,7 +101,7 @@ export async function connect(): Promise<Sock | undefined> {
 
   // ───── Vinculación por código (sin QR) ─────
   let closed = false
-  if (!sock.authState.creds.registered) {
+  if (!estaVinculado(sock.authState.creds)) {
     let requested = false
     const requestCode = async () => {
       if (requested || closed) return
