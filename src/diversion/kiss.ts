@@ -48,7 +48,7 @@ const esBeso = (p: any) => {
 
 async function buscarPagina(tags: string, pagina: number): Promise<any[]> {
   try {
-    const res = await fetch(`https://safebooru.donmai.us/posts.json?tags=${encodeURIComponent(tags)}&limit=100&page=${pagina}`, { headers: HEADERS_NAV, signal: AbortSignal.timeout(8000) })
+    const res = await fetch(`https://safebooru.donmai.us/posts.json?tags=${encodeURIComponent(tags)}&limit=100&page=${pagina}`, { headers: HEADERS, signal: AbortSignal.timeout(8000) })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const todos = ((await res.json()) as any[]).filter(
       p => p.rating === 'g' && p.large_file_url && /jpg|jpeg|png|webp/.test(p.file_ext) && p.tag_string_general.split(' ').includes('kiss')
