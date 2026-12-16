@@ -321,4 +321,98 @@ export async function toWhatsAppAudio(file: string, meta: { title?: string; chan
         audio = fs.readFileSync(converted)
       } catch (err) {
         log.warn(`[play] No se pudo convertir el audio (${firstLine(err)}); se envía tal cual`)
-        au
+        audio = fs.readFileSync(file)
+        mimetype = 'audio/mp4'
+        ext = 'm4a'
+      } finally {
+        remove(converted)
+      }
+    }
+  } finally {
+    remove(file)
+  }
+  return { audio, mimetype, ext }
+}
+
+async function sendAudio(args: SendArgs) {
+  const { link, info, asDocument } = args
+  const file = await download(link, 'audio')
+  log.info('[play] enviando audio a WhatsApp...')
+
+  const { audio, mimetype, ext } = await toWhatsAppAudio(file, { title: info.title, channel: info.channel })
+  const fileName = `${safeName(info.title, 'audio')}.${ext}`
+
+  // Solo el audio, sin texto ni tarjeta (si es muy pesado, como documento)
+  if (asDocument || audio.length / MB > VIDEO_LIMIT_MB) return sender(args)({ document: audio, mimetype, fileName })
+  return sender(args)({ audio, mimetype, ptt: false, fileName, seconds: Math.round(info.seconds) || undefined })
+}
+
+// ═════════ Caché en memoria: si alguien pide lo mismo otra vez, se reenvía sin volver a descargar ═════════
+
+const sentCache = new Map<string, any>()
+const CACHE_MAX = 50
+
+async function resendCached(sock: Sock, from: string, key: string, msg: Msg): Promise<boolean> {
+  const cached = sentCache.get(key)
+  if (!cached) return false
+  try {
+    await sock.sendMessage(from, { forward: cached }, { quoted: msg })
+    return true
+  } catch {
+    sentCache.delete(key)
+    return false
+  }
+}
+
+function remember(key: string, sent: any) {
+  if (!sent?.message) return
+  sentCache.set(key, sent)
+  if (sentCache.size > CACHE_MAX) sentCache.delete(sentCache.keys().next().value!)
+}
+
+// ═════════ Comandos ═════════
+
+interface CommandOptions { name: string; aliases?: string[]; description: string; kind: Kind; asDocument: boolean }
+
+function makeCommand({ name, aliases, description, kind, asDocument }: CommandOptions): Plugin {
+  return {
+    name,
+    aliases,
+    description,
+    usage: '<nombre o enlace>',
+    async run({ sock, from, msg, text }) {
+      const query = text.trim()
+      if (!query) {
+        await sock.sendMessage(from, { text: `Uso: .${name} <nombre o enlace>` }, { quoted: msg }).catch(() => {})
+        return react(sock, from, msg, '❌')
+      }
+
+      await react(sock, from, msg, '🔎')
+      log.info(`[play] .${name}: "${query.slice(0, 60)}"`)
+      try {
+        const link = await resolveLink(query)
+        const info = await getInfo(link, kind)
+        log.info(`[play] ${link} · ${info.title}`)
+
+        const cacheKey = `${kind}${asDocument ? 'doc' : ''}:${link}`
+        if (await resendCached(sock, from, cacheKey, msg)) return react(sock, from, msg, '✅')
+
+        await react(sock, from, msg, '⏳')
+        const args = { sock, from, msg, link, info, asDocument }
+        remember(cacheKey, kind === 'audio' ? await sendAudio(args) : await sendVideo(args))
+        await react(sock, from, msg, '✅')
+      } catch (err) {
+        log.error(`[play] ${name} falló:`, err instanceof Error ? err.stack || err.message : String(err))
+        await react(sock, from, msg, '❌')
+        await sock.sendMessage(from, { text: `❌ No pude descargar: ${firstLine(err).slice(0, 900)}` }, { quoted: msg }).catch(() => {})
+      }
+    }
+  }
+}
+
+export default [
+  makeCommand({ name: 'mp4', aliases: ['video'], description: 'Manda el video de YouTube de un enlace o búsqueda', kind: 'video', asDocument: false }),
+  makeCommand({ name: 'mp4doc', description: 'Manda el video de YouTube como documento', kind: 'video', asDocument: true }),
+  makeCommand({ name: 'mp3', aliases: ['play'], description: 'Manda el audio de YouTube de un enlace o búsqueda', kind: 'audio', asDocument: false }),
+  makeCommand({ name: 'mp3doc', description: 'Manda el audio de YouTube como documento', kind: 'audio', asDocument: true })
+] satisfies Plugin[]
