@@ -1,4 +1,10 @@
-//  codigo de YouTube/mp4/mp3/ytdoc
+// Descargas de YouTube: .mp4 / .video (video) · .mp4doc (video como documento) · .mp3 / .play (audio) · .mp3doc (audio como documento)
+//
+// El bot solo reacciona al mensaje del comando (🔎 → ⏳ → ✅ / ❌) y manda el archivo sin texto; si falla, manda el error.
+// Motores, en este orden (descargar()):
+//   1) Star API (no necesita cookies). Variables: STAR_APIKEY y STAR_API_URL (opcionales, ya trae valores por defecto)
+//   2) yt-dlp local (Termux: pkg install yt-dlp ffmpeg). Opcional: YTDLP_BIN, YTDLP_COOKIES, PROXY_URL
+// ffmpeg es opcional: si está instalado se convierte el audio a mp3 y se arregla el video para WhatsApp.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,7 +23,7 @@ const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 
 const STAR_URL = (process.env.STAR_API_URL || 'https://starapi-mocha.vercel.app').replace(/\/+$/, '')
 const STAR_KEY = process.env.STAR_APIKEY || 'star-40957a3aff539128808cd5b4daf8d3ba'
-const STAR_TYPES = { audio: ['mp3', 'audio'], video: ['mp4', 'video'] } // valores que acepta ?type= (se prueba en orden)
+const STAR_TYPES = { audio: ['audio'], video: ['video'] } // la API solo acepta ?type=video o ?type=audio
 
 type Kind = 'audio' | 'video'
 interface VideoInfo { title: string; channel: string; seconds: number }
