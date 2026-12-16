@@ -113,8 +113,13 @@ async function miniaturaPaquete(stickers: Buffer[]): Promise<Buffer> {
   return Buffer.from(await lienzo.encode('jpeg', 85))
 }
 
-async function enviarPaquetePremium({ sock, from, msg, nombre, publisher, descripcion = '', stickers }: {
+// Misma marca que usa el makeStickerPack del Baileys de Fer (solo la entienden otros bots Baileys, WhatsApp la ignora)
+const etiquetaBaileys = (premium: boolean) =>
+  '\u2063BAILEYS_META:' + Buffer.from(JSON.stringify({ premium, description: '', accessibilityLabel: '' })).toString('base64url')
+
+async function enviarPaquetePremium({ sock, from, msg, nombre, publisher, descripcion = '', stickers, valor = VALOR, origen = ORIGEN, etiqueta = false }: {
   sock: any; from: string; msg: any; nombre: string; publisher: string; descripcion?: string; stickers: Buffer[]
+  valor?: number; origen?: string; etiqueta?: boolean
 }) {
   const lib = await cargarBaileys()
   const faltan = ['encryptedStream', 'generateWAMessageFromContent', 'generateMessageIDV2'].filter(n => typeof lib?.[n] !== 'function')
@@ -140,8 +145,8 @@ async function enviarPaquetePremium({ sock, from, msg, nombre, publisher, descri
       mimetype: 'image/webp',
       isAnimated: esStickerAnimado(datos),
       emojis: [EMOJIS_PAQUETE[i % EMOJIS_PAQUETE.length]],
-      accessibilityLabel: '',
-      premium: VALOR
+      accessibilityLabel: etiqueta ? etiquetaBaileys(valor > 0) : '',
+      premium: valor
     }
   })
 
@@ -162,7 +167,7 @@ async function enviarPaquetePremium({ sock, from, msg, nombre, publisher, descri
     publisher,
     stickerPackId: idPaquete,
     packDescription: descripcion,
-    stickerPackOrigin: lib.proto.Message.StickerPackMessage.StickerPackOrigin[ORIGEN] ?? lib.proto.Message.StickerPackMessage.StickerPackOrigin.THIRD_PARTY,
+    stickerPackOrigin: lib.proto.Message.StickerPackMessage.StickerPackOrigin[origen] ?? lib.proto.Message.StickerPackMessage.StickerPackOrigin.THIRD_PARTY,
     stickerPackSize: zip.length,
     stickers: lista,
     fileSha256: subida.fileSha256,
@@ -203,7 +208,7 @@ async function enviarPaquetePremium({ sock, from, msg, nombre, publisher, descri
   const conservado = armado.message?.stickerPackMessage?.stickers?.every((x: any) => Number(x?.premium) > 0)
   if (!conservado) throw new Error('la librería no conserva el campo premium en los paquetes')
   await sock.relayMessage(from, armado.message, { messageId: armado.key.id })
-  log.info(`[spackprem] Paquete premium enviado (${stickers.length} stickers, premium=${VALOR}, origen ${ORIGEN})`)
+  log.info(`[spackprem] Paquete premium enviado (${stickers.length} stickers, premium=${valor}, origen ${origen}${etiqueta ? ', con etiqueta Baileys' : ''})`)
 }
 
 
@@ -211,18 +216,25 @@ export default {
   name: 'spackprem',
   aliases: ['stickersprem', 'spremium'],
   description: 'Manda stickers premium según tu búsqueda',
-  usage: '<búsqueda> [• cantidad]',
+  usage: '<búsqueda> [• cantidad] [v=1 o=third e=0]',
   async run(ctx) {
     const { from, sender, msg, sock, reply, account } = ctx
-    const [bruto, extra] = textoDelMensaje(msg).split(/\s+/).slice(1).join(' ').split('•').map(p => p.trim())
+    // Pruebas sin redeploy: v=<número> (valor premium) · o=first|third|user (origen del paquete) · e=1 (etiqueta Baileys)
+    const flags: Record<string, string> = {}
+    const texto = textoDelMensaje(msg).replace(/(?:^|\s)([voe])=(\S+)/gi, (_, k, v) => { flags[k.toLowerCase()] = v; return '' })
+    const [bruto, extra] = texto.split(/\s+/).slice(1).join(' ').split('•').map(p => p.trim())
     const query = bruto || ''
+    const valor = flags.v !== undefined && Number.isFinite(Number(flags.v)) ? Number(flags.v) : VALOR
+    const origen = ({ first: 'FIRST_PARTY', third: 'THIRD_PARTY', user: 'USER_CREATED' } as Record<string, string>)[(flags.o || '').toLowerCase()] ?? ORIGEN
+    const etiqueta = flags.e === '1'
+    const probando = Object.keys(flags).length > 0
     if (!query) {
       return reply(card({
         emoji: '💎',
         title: 'SPACK PREMIUM',
         story: 'Manda stickers premium de tu búsqueda.',
         lines: [`• *${ctx.usedPrefix}spackprem <búsqueda>*  (ejemplo: ${ctx.usedPrefix}spackprem Goku)`],
-        tip: `Cantidad: *${ctx.usedPrefix}spackprem Goku • 15* (máx. ${CANTIDAD_MAXIMA}).`
+        tip: `Cantidad: *${ctx.usedPrefix}spackprem Goku • 15* (máx. ${CANTIDAD_MAXIMA}). Pruebas: *${ctx.usedPrefix}spackprem Goku v=2 o=first e=1*.`
       }))
     }
 
@@ -268,8 +280,11 @@ export default {
         msg,
         nombre: `${aTitulo(query)} ≛ ${FIRMA}`,
         publisher: FIRMA,
-        descripcion: `Stickers premium de ${aTitulo(query)}`,
-        stickers
+        descripcion: `Stickers premium de ${aTitulo(query)}` + (probando ? ` · v=${valor} o=${origen.split('_')[0].toLowerCase()}${etiqueta ? ' e=1' : ''}` : ''),
+        stickers,
+        valor,
+        origen,
+        etiqueta
       })
     } catch (e: any) {
       log.warn(`[spackprem] No se pudo mandar el paquete: ${e.stack || errMsg(e)}`)
