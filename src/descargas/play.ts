@@ -15,6 +15,10 @@ import { rutaYtDlp, cookiesYtDlp, conCupo } from './tiktok.js'
 import { log, errMsg } from '../../core/logger.js'
 import type { Plugin, Sock, Msg } from '../../core/types.js'
 
+// Cookies de YouTube (cuenta secundaria) para yt-dlp. Si defines YTDLP_COOKIES o YTDLP_COOKIES_B64 en el entorno, esas mandan.
+// OJO: este archivo trae una sesión de Google; no lo subas a un repo público.
+if (!process.env.YTDLP_COOKIES && !process.env.YTDLP_COOKIES_B64) process.env.YTDLP_COOKIES_B64 = 'IyBOZXRzY2FwZSBIVFRQIENvb2tpZSBGaWxlCgojSHR0cE9ubHlfLnlvdXR1YmUuY29tCVRSVUUJLwlUUlVFCTE4MTMwMDY2NDMJVklTSVRPUl9QUklWQUNZX01FVEFEQVRBCUNnSk5XQklFR2dBZ2FnJTNEJTNECiNIdHRwT25seV8ueW91dHViZS5jb20JVFJVRQkvCVRSVUUJMTgzMjAxNDY0MwlfX1NlY3VyZS0zUFNJRAlnLmEwMDBGd2x0MjZhM3p0Y0FXVE5aVi1USFlXT2RLMzRud1NOOTJRd2hSeTBjdmtFVVIwRUlZUEVqUTktYWtSYUlYUE5TSHAzQmV3QUNnWUtBU1FTQVJBU0ZRSEdYMk1peVFBUFEzMHhDTWlGU3d5NzBuVnNDaG9WQVVGOHlLb0NEUUdmVk5mM0lRbkRPSzJTV0FONDAwNzYKI0h0dHBPbmx5Xy55b3V0dWJlLmNvbQlUUlVFCS8JVFJVRQkxNzk3NDU2MjQ2CUdQUwkxCi55b3V0dWJlLmNvbQlUUlVFCS8JRkFMU0UJMTgyODk5MDY0NQlTSURDQwlBUERfU0tHeVdTSnlhcEM0Q20yRHR4OHZ4X1NaNTYtS2EwMi0zN0VOa25HVDJtUlNqN3R6eVZUYVVSWl8yY1gtOXlkelNQMEx1ZwojSHR0cE9ubHlfLnlvdXR1YmUuY29tCVRSVUUJLwlUUlVFCTAJWVNDCVJ5Skh6b3VVT2xrCi55b3V0dWJlLmNvbQlUUlVFCS8JRkFMU0UJMTgzMjAxNDY0MwlTSUQJZy5hMDAwRndsdDI2YTN6dGNBV1ROWlYtVEhZV09kSzM0bndTTjkyUXdoUnkwY3ZrRVVSMEVJNVhlM0JVVmhlY2hkRUtrVUtSRGg0UUFDZ1lLQVUwU0FSQVNGUUhHWDJNaUc1NjZ2STNNV3prbTlFbEtWdlZsSHhvVkFVRjh5S3FqLXBqWE03aFBlX3BoV0owNnJCdXIwMDc2CiNIdHRwT25seV8ueW91dHViZS5jb20JVFJVRQkvCVRSVUUJMTgyODk5MDY0MwlfX1NlY3VyZS0xUFNJRFRTCXNpZHRzLUNqUUJIZTc4Z2RDSHo5TWhCTEQ2ZlFTbjNzZjJ2MUVOMlBFSktKcnN3bzREeHczTEF4V1d4aXRpZTNUWVB6dXB2cGVjOG9YbEVBQQoueW91dHViZS5jb20JVFJVRQkvCVRSVUUJMTgzMjAxNDY0MwlTQVBJU0lECW9jc1ZTbkdzMzRwNWNEREEvQW5aeXdFQ001VDcwWW5iTTEKI0h0dHBPbmx5Xy55b3V0dWJlLmNvbQlUUlVFCS8JVFJVRQkxODI4OTkwNjQ1CV9fU2VjdXJlLTFQU0lEQ0MJQVBEX1NLSFMtNEE2WXNLMzdodFF6RGxSRXZhcGlPYlVkcnJlV01JTlcxN19ETFpFUkpSN0Q5R1NWLTV1LXZ4ajRLOUxvMW1VCiNIdHRwT25seV8ueW91dHViZS5jb20JVFJVRQkvCVRSVUUJMTgzMjAxNDY0MwlTU0lECUEwVXdOM3llc2R1R1NZQU9XCi55b3V0dWJlLmNvbQlUUlVFCS8JVFJVRQkxODMyMDE0NjQzCV9fU2VjdXJlLTFQQVBJU0lECW9jc1ZTbkdzMzRwNWNEREEvQW5aeXdFQ001VDcwWW5iTTEKI0h0dHBPbmx5Xy55b3V0dWJlLmNvbQlUUlVFCS8JVFJVRQkxODMyMDE0NjQzCV9fU2VjdXJlLTFQU0lECWcuYTAwMEZ3bHQyNmEzenRjQVdUTlpWLVRIWVdPZEszNG53U045MlF3aFJ5MGN2a0VVUjBFSVdxdE5yMEJIMVc1SzdfTnRGN2l5ZkFBQ2dZS0FjVVNBUkFTRlFIR1gyTWluT0pxRmUybUNPOFljVl9FcjgxRE1ob1ZBVUY4eUtvSUhSWXB5YXplNFk3SU1Jby1EQVF4MDA3NgoueW91dHViZS5jb20JVFJVRQkvCVRSVUUJMTgzMjAxNDY0MwlfX1NlY3VyZS0zUEFQSVNJRAlvY3NWU25HczM0cDVjRERBL0FuWnl3RUNNNVQ3MFluYk0xCiNIdHRwT25seV8ueW91dHViZS5jb20JVFJVRQkvCVRSVUUJMTgyODk5MDY0NQlfX1NlY3VyZS0zUFNJRENDCUFQRF9TS0ZvSkZmZUhtZGxuSGowazlVRDZQaXFqVHh1UlFzNzBNWUE0X2dpSVp4V2pjWjVCQzFMQmpYVHlmR2dXdW01Sl9fXwojSHR0cE9ubHlfLnlvdXR1YmUuY29tCVRSVUUJLwlUUlVFCTE4Mjg5OTA2NDMJX19TZWN1cmUtM1BTSURUUwlzaWR0cy1DalFCSGU3OGdkQ0h6OU1oQkxENmZRU24zc2YydjFFTjJQRUpLSnJzd280RHh3M0xBeFdXeGl0aWUzVFlQenVwdnBlYzhvWGxFQUEKI0h0dHBPbmx5Xy55b3V0dWJlLmNvbQlUUlVFCS8JVFJVRQkxODEzMDA2NDQ2CV9fU2VjdXJlLVlOSUQJQ3RzQkNBVVNqUUVCcmRwT0NYM3lPRjVyN1VJVkdVNXFrS01RZGpERE02cEU4OXVUUXpKZEVnTjEteFh5MDItZ1NHOFh2RW1kSUJsTnlGTkN2MHJFRTFOOEFPZENxdUFweHZoUjJCOXlrMk52NVhlYkNvN2ZxNElqZ3Q1cUl4a25lYnhHcnpDWkFJZjNEYVIzN3VvSG1CTUhBTlpvWXlRbjlwOEgwTTVtWk11bFJzaXYyZElldWN0NFgzTTdzWlRjbEJ2dXE0a29CVEpGQWM4Zk1PcG5qZUJIUkJuSnVEZ2hXendKSTd3MWlQMUhQOFFDVWgySExBTTdneVdKOUtJdmpQdVdCUGFocTduVDhZNGpjdVJSUnJkOWgyaGxlQUZrREFBb0VXNEgKLnlvdXR1YmUuY29tCVRSVUUJLwlGQUxTRQkxODMyMDE0NjQzCUFQSVNJRAlkOUdDNDVCU1hnbUdFVW9XL0EtVE9pWVo4RTJvVTNzbTdkCiNIdHRwT25seV8ueW91dHViZS5jb20JVFJVRQkvCUZBTFNFCTE4MzIwMTQ2NDMJSFNJRAlBWnlHNF8wRkFJTkZPWFBPQgojSHR0cE9ubHlfLnlvdXR1YmUuY29tCVRSVUUJLwlUUlVFCTE4MzIwMTQ2NDMJTE9HSU5fSU5GTwlBT0JMOVZNd1JnSWhBTEtfVkQ2MHJZTzF5dHd3UXYtQVRaMHBRVXBzbFBqV1F2OXFwSWZQcEZyWUFpRUF4NjZDb2p0NkF0OTBhMGxkaWhqc3pWaXhxckZ3eFMwa0IyRFliY3hqbVVnOlFVTTRPR3hOWVZaWFpUVlBhVTlZVjNWUVdFcHFXRk4yTVRjMGNqVmlNM0Z0WnkxU2RHbHhSRXN0ZGxkWFpVdzRNemszZEV4NVgxQnlPRTF4TmxKM1YwRnZWMUIyWTJJMVZrRTVaVFZGVmpoM1puQjVTMUZDVEZWcVdURk9aVlJxZDBWZldrMXdjbkZOZVdKM1NtVkpUM0ZUWkZvelduWlJSbEEwYzNWZmNXTldVa2w0YTFCU1FWTXlTVFZMT0d0Zk5VcGxUM0k0V1RSeVIySktNVlU1ZHpWbgoueW91dHViZS5jb20JVFJVRQkvCVRSVUUJMTgzMjAxNDY0NAlQUkVGCWY2PTQwMDAwMDAwJnR6PUFtZXJpY2EuTWV4aWNvX0NpdHkKI0h0dHBPbmx5Xy55b3V0dWJlLmNvbQlUUlVFCS8JVFJVRQkxODEzMDA2NjQzCVZJU0lUT1JfSU5GTzFfTElWRQlDNDRLb0M2aTY4bwo='
+
 const MB = 1024 * 1024
 const UPLOAD_MAX_MS = 10 * 60 * 1000
 const VIDEO_LIMIT_MB = Number(process.env.VIDEO_LIMIT_MB) || 64 // hasta aquí se manda como video; más pesado, como documento
@@ -317,98 +321,4 @@ export async function toWhatsAppAudio(file: string, meta: { title?: string; chan
         audio = fs.readFileSync(converted)
       } catch (err) {
         log.warn(`[play] No se pudo convertir el audio (${firstLine(err)}); se envía tal cual`)
-        audio = fs.readFileSync(file)
-        mimetype = 'audio/mp4'
-        ext = 'm4a'
-      } finally {
-        remove(converted)
-      }
-    }
-  } finally {
-    remove(file)
-  }
-  return { audio, mimetype, ext }
-}
-
-async function sendAudio(args: SendArgs) {
-  const { link, info, asDocument } = args
-  const file = await download(link, 'audio')
-  log.info('[play] enviando audio a WhatsApp...')
-
-  const { audio, mimetype, ext } = await toWhatsAppAudio(file, { title: info.title, channel: info.channel })
-  const fileName = `${safeName(info.title, 'audio')}.${ext}`
-
-  // Solo el audio, sin texto ni tarjeta (si es muy pesado, como documento)
-  if (asDocument || audio.length / MB > VIDEO_LIMIT_MB) return sender(args)({ document: audio, mimetype, fileName })
-  return sender(args)({ audio, mimetype, ptt: false, fileName, seconds: Math.round(info.seconds) || undefined })
-}
-
-// ═════════ Caché en memoria: si alguien pide lo mismo otra vez, se reenvía sin volver a descargar ═════════
-
-const sentCache = new Map<string, any>()
-const CACHE_MAX = 50
-
-async function resendCached(sock: Sock, from: string, key: string, msg: Msg): Promise<boolean> {
-  const cached = sentCache.get(key)
-  if (!cached) return false
-  try {
-    await sock.sendMessage(from, { forward: cached }, { quoted: msg })
-    return true
-  } catch {
-    sentCache.delete(key)
-    return false
-  }
-}
-
-function remember(key: string, sent: any) {
-  if (!sent?.message) return
-  sentCache.set(key, sent)
-  if (sentCache.size > CACHE_MAX) sentCache.delete(sentCache.keys().next().value!)
-}
-
-// ═════════ Comandos ═════════
-
-interface CommandOptions { name: string; aliases?: string[]; description: string; kind: Kind; asDocument: boolean }
-
-function makeCommand({ name, aliases, description, kind, asDocument }: CommandOptions): Plugin {
-  return {
-    name,
-    aliases,
-    description,
-    usage: '<nombre o enlace>',
-    async run({ sock, from, msg, text }) {
-      const query = text.trim()
-      if (!query) {
-        await sock.sendMessage(from, { text: `Uso: .${name} <nombre o enlace>` }, { quoted: msg }).catch(() => {})
-        return react(sock, from, msg, '❌')
-      }
-
-      await react(sock, from, msg, '🔎')
-      log.info(`[play] .${name}: "${query.slice(0, 60)}"`)
-      try {
-        const link = await resolveLink(query)
-        const info = await getInfo(link, kind)
-        log.info(`[play] ${link} · ${info.title}`)
-
-        const cacheKey = `${kind}${asDocument ? 'doc' : ''}:${link}`
-        if (await resendCached(sock, from, cacheKey, msg)) return react(sock, from, msg, '✅')
-
-        await react(sock, from, msg, '⏳')
-        const args = { sock, from, msg, link, info, asDocument }
-        remember(cacheKey, kind === 'audio' ? await sendAudio(args) : await sendVideo(args))
-        await react(sock, from, msg, '✅')
-      } catch (err) {
-        log.error(`[play] ${name} falló:`, err instanceof Error ? err.stack || err.message : String(err))
-        await react(sock, from, msg, '❌')
-        await sock.sendMessage(from, { text: `❌ No pude descargar: ${firstLine(err).slice(0, 900)}` }, { quoted: msg }).catch(() => {})
-      }
-    }
-  }
-}
-
-export default [
-  makeCommand({ name: 'mp4', aliases: ['video'], description: 'Manda el video de YouTube de un enlace o búsqueda', kind: 'video', asDocument: false }),
-  makeCommand({ name: 'mp4doc', description: 'Manda el video de YouTube como documento', kind: 'video', asDocument: true }),
-  makeCommand({ name: 'mp3', aliases: ['play'], description: 'Manda el audio de YouTube de un enlace o búsqueda', kind: 'audio', asDocument: false }),
-  makeCommand({ name: 'mp3doc', description: 'Manda el audio de YouTube como documento', kind: 'audio', asDocument: true })
-] satisfies Plugin[]
+        au
