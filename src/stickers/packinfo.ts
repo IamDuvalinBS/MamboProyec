@@ -72,7 +72,14 @@ async function ejecutar(ctx: any) {
     const link = (propio.match(RE_LINK) || textoCitado.match(RE_LINK) || citado?.extendedTextMessage?.canonicalUrl?.match?.(RE_LINK) || citado?.extendedTextMessage?.matchedText?.match?.(RE_LINK))
     if (!citado && !link) return reply('Responde con *.packinfo* a un paquete de stickers, a un sticker o a un link de paquete (o escribe el link después del comando).')
 
-    if (link && !citado?.stickerPackMessage && !citado?.stickerMessage) return reply(await infoDeLink(link[1]))
+    if (link && !citado?.stickerPackMessage && !citado?.stickerMessage) {
+      // Además de la página pública, se muestran los campos del mensaje con el link (previsualización, ids internos que traiga)
+      const web = await infoDeLink(link[1])
+      const t = citado ? Object.keys(citado).filter(k => k !== 'messageContextInfo') : []
+      const campos = citado ? JSON.stringify(limpiar(t.length === 1 ? citado[t[0]] : citado), null, 1) : '(el link venía en tu mensaje, sin citar)'
+      const salida = `${web}\n\n📨 Campos del mensaje con el link:\n${campos}`
+      return reply(salida.length > 3500 ? salida.slice(0, 3500) + '\n…(recortado)' : salida)
+    }
 
     const tipos = Object.keys(citado).filter(k => k !== 'messageContextInfo')
     const pack = citado.stickerPackMessage
