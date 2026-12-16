@@ -141,7 +141,9 @@ export async function connect(): Promise<Sock | undefined> {
     closed = true
     connecting = false
     const code = lastDisconnect?.error?.output?.statusCode
-    log.warn(`Conexión cerrada (${code ?? 'sin código'})`)
+    const why = lastDisconnect?.error?.message || lastDisconnect?.error?.output?.payload?.message || ''
+    const reason = lastDisconnect?.error?.data?.reason || lastDisconnect?.error?.output?.payload?.error || ''
+    log.warn(`Conexión cerrada (${code ?? 'sin código'})${why ? ` · ${why}` : ''}${reason ? ` · razón: ${reason}` : ''}`)
 
     await flushMirror().catch(() => {})
     try { sock.ev.removeAllListeners() } catch {}
