@@ -18,7 +18,7 @@ const vincular: Plugin = {
   aliases: ['link'],
   description: 'Vincula tu WhatsApp con tu cuenta de la página con el código de Perfil → Mi WhatsApp',
   usage: '<código>',
-  private: true, // el código es de un solo uso, pero en un grupo lo vería cualquiera
+  // funciona en grupos: la página ata cada código a un número, así que a otra persona no le sirve
   async run({ reply, args, number, usedPrefix }) {
     const code = (args[0] || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
     if (!code) return reply(`Uso: *${usedPrefix}vincular CÓDIGO*\n> Genera el código en la página: *Perfil → Mi WhatsApp → Generar código* (vence en 10 minutos).`)
