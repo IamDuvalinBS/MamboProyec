@@ -32,7 +32,10 @@ function fetchRaw(sock: Sock, jid: string): Promise<any> {
 export async function cachedGroup(sock: Sock | undefined, jid: string): Promise<any> {
   if (!sock || !jid.endsWith('@g.us')) return undefined
   const hit = rawCache.get(jid)
-  if (hit && Date.now() - hit.at < RAW_TTL) return hit.raw
+  if (hit && Date.now() - hit.at < RAW_TTL) {
+    rawCache.delete(jid); rawCache.set(jid, hit) // los grupos activos salen al último
+    return hit.raw
+  }
   try {
     return await fetchRaw(sock, jid)
   } catch {

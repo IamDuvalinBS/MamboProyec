@@ -15,7 +15,8 @@ export const col = (name: string) => db.collection(name)
 
 export async function connectDB(retries = 5): Promise<Db | undefined> {
   for (let i = 1; i <= retries; i++) {
-    const client = new MongoClient(config.mongoUri, { maxPoolSize: 6, serverSelectionTimeoutMS: 10_000 })
+    const client = new MongoClient(config.mongoUri, { maxPoolSize: Number(process.env.MONGO_POOL) || 10, // lo comparten el principal y todos los subbots
+      minPoolSize: 2, serverSelectionTimeoutMS: 10_000 })
     try {
       await client.connect()
       db = client.db(config.dbName)

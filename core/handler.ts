@@ -29,7 +29,8 @@ const seen = new Set<string>()
 const isRepeated = (key: string) => {
   if (seen.has(key)) return true
   seen.add(key)
-  if (seen.size > 500) seen.delete(seen.values().next().value as string)
+  // 2000 porque el historial lo comparten el principal y los subbots
+  if (seen.size > 2000) seen.delete(seen.values().next().value as string)
   return false
 }
 

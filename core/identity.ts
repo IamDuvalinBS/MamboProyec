@@ -8,6 +8,7 @@ import type { Msg, Sock } from './types.js'
 
 const PN = '@s.whatsapp.net'
 const alias = new Map<string, string>() // lid -> número
+const sinNumero = new Map<string, number>() // LID que no se pudo resolver: no se vuelve a consultar en 1 minuto
 const isLid = (jid: unknown): jid is string => typeof jid === 'string' && jid.endsWith('@lid')
 const isPN = (jid: unknown): jid is string => typeof jid === 'string' && jid.endsWith(PN)
 
@@ -61,6 +62,7 @@ export async function resolve(sock: Sock, jid: string, { group, alt }: { group?:
   if (alt) learn(clean, alt)
   const known = alias.get(clean)
   if (known) return known
+  if ((sinNumero.get(clean) || 0) > Date.now()) return clean
 
   try {
     const pn = asPN(await sock.signalRepository?.lidMapping?.getPNForLID?.(clean))
@@ -79,6 +81,8 @@ export async function resolve(sock: Sock, jid: string, { group, alt }: { group?:
   if (known) return known
     } catch {}
   }
+  if (sinNumero.size >= 2000) sinNumero.clear()
+  sinNumero.set(clean, Date.now() + 60_000)
   return clean
 }
 
