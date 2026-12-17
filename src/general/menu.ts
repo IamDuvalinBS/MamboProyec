@@ -33,7 +33,7 @@ const GRUPOS: Group[] = [
   { titulo: 'BROMAS', icono: '🤡', descripcion: 'Medidores y shippeos al azar para vacilar con tus amigos.', categorias: ['Bromas'], alias: ['bromas', 'broma', 'jokes', 'joke'] },
   { titulo: 'REACCIONES', icono: '🎭', descripcion: 'Reacciones para interactuar con los demás.', categorias: ['Diversión'], alias: ['reacciones', 'reaccion', 'diversion', 'fun'] },
   { titulo: 'STICKERS', icono: '🌱', descripcion: 'Crea y personaliza tus stickers.', categorias: ['Stickers'], alias: ['stickers', 'sticker'] },
-  { titulo: 'NSFW', icono: '🔞', descripcion: 'Fotos y videos de anime +18, cortos o largos.', categorias: ['Anime'], alias: ['nsfw', 'anime', 'animes', 'hentai', '+18'] }
+  { titulo: 'NSFW', icono: '🔞', descripcion: 'Fotos y videos de anime +18, cortos o largos.', categorias: ['Nsfw'], alias: ['nsfw', 'anime', 'animes', 'hentai', '+18'] }
 ]
 
 // ═════════ Letras decorativas ═════════
