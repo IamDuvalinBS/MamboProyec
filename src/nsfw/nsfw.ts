@@ -1,6 +1,7 @@
 import { log, errMsg } from '../../core/logger.js'
-import { pick } from '../../core/utils.js'
+import { getTarget, pick, tag } from '../../core/utils.js'
 import { traerDeCarpeta, prepararArchivo, armarMensaje } from '../../core/web.js'
+import type { Listo } from '../../core/web.js'
 import type { Ctx, Plugin } from '../../core/types.js'
 
 // ═════════ NSFW (+18) ═════════
@@ -18,15 +19,55 @@ const CARPETAS: Carpeta[] = [
   { name: 'spank', id: 'yzmn8w4k', aliases: ['nalgada'] }
 ]
 
+// {a} = quien usa el comando, {b} = la persona mencionada o citada
+const NALGADAS = [
+  '{a} le dio una nalgada bien fuerte a {b} 🍑',
+  '{a} le dejó la mano marcada a {b} de una nalgada 🖐️',
+  '{a} no se aguantó y nalgueó a {b} 😳',
+  '{a} le soltó una nalgada a {b} que se escuchó en todo el grupo 👏'
+]
+
+function texto(ctx: Ctx, nombre: string): { caption: string; mentions: string[] } {
+  const otro = nombre === 'spank' ? getTarget(ctx.msg, ctx.args) : null
+  if (!otro || otro === ctx.sender) return { caption: `🔞 *${nombre}*`, mentions: [] }
+  return { caption: pick(NALGADAS).replace('{a}', tag(ctx.sender)).replace('{b}', tag(otro)), mentions: [ctx.sender, otro] }
+}
+
 const RECUERDA = 15 // no repite los últimos 15 archivos de cada carpeta
 const recientes = new Map<string, string[]>()
 
-async function mandar(ctx: Ctx, carpeta: Carpeta) {
-  const vistos = recientes.get(carpeta.id) ?? recientes.set(carpeta.id, []).get(carpeta.id)!
+// Reserva (como en keke): archivos ya bajados y convertidos para responder al instante
+const RESERVA = 2
+const reservas = new Map<string, Listo[]>()
+const llenando = new Set<string>()
+const vistosDe = (id: string) => recientes.get(id) ?? recientes.set(id, []).get(id)!
+const reservaDe = (id: string) => reservas.get(id) ?? reservas.set(id, []).get(id)!
+const traer = async (c: Carpeta) => prepararArchivo(await traerDeCarpeta(c.id, vistosDe(c.id), RECUERDA))
+
+async function llenar(c: Carpeta) {
+  if (llenando.has(c.id)) return
+  llenando.add(c.id)
   try {
-    const listo = await prepararArchivo(await traerDeCarpeta(carpeta.id, vistos, RECUERDA))
+    const cola = reservaDe(c.id)
+    while (cola.length < RESERVA) {
+      const listo = await traer(c)
+      if (!listo) break
+      cola.push(listo)
+    }
+  } catch (err) {
+    log.warn(`nsfw ${c.name}: no pude precargar (${errMsg(err)})`)
+  } finally {
+    llenando.delete(c.id)
+  }
+}
+
+async function mandar(ctx: Ctx, carpeta: Carpeta) {
+  try {
+    const listo = reservaDe(carpeta.id).shift() ?? (await traer(carpeta))
+    void llenar(carpeta) // repone en segundo plano
     if (!listo) throw new Error('el archivo de la carpeta no se pudo preparar')
-    return await ctx.reply(armarMensaje(listo, `🔞 *${carpeta.name}*`))
+    const { caption, mentions } = texto(ctx, carpeta.name)
+    return await ctx.reply(armarMensaje(listo, caption, mentions))
   } catch (err) {
     log.warn(`nsfw ${carpeta.name}: ${errMsg(err)}`)
     return ctx.reply('❌ No pude traer el archivo ahora mismo, inténtalo de nuevo en un momento.')
@@ -46,6 +87,9 @@ const nsfw: Plugin = {
   aliases: ['hentai', '+18'],
   description: 'Un archivo +18 al azar de cualquiera de las carpetas (solo premium)',
   premium: true,
+  async start() {
+    for (const c of CARPETAS) await llenar(c)
+  },
   run: ctx => mandar(ctx, pick(CARPETAS))
 }
 
