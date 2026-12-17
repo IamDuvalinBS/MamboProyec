@@ -1,8 +1,11 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { ROOT } from '../../core/config.js'
 import { proto } from '../../core/baileys.js'
+import { publicarDescarga } from '../../core/server.js'
+import { ZipWriter } from '../descargas/album.js'
 import { log, errMsg } from '../../core/logger.js'
 import type { Plugin, Sock } from '../../core/types.js'
 
@@ -11,6 +14,8 @@ const JID_BOT = '867051314767696@bot'
 const IGNORAR = new Set(['node_modules', 'auth_info', 'data', 'database', 'cache', 'tmp'])
 const EXT_TEXTO = new Set(['.ts', '.js', '.mjs', '.cjs', '.json', '.html', '.css', '.md', '.txt', '.sh', '.yaml', '.yml'])
 const PROTEGIDO = /(^|\/)(\.env[^/]*|firebase-key[^/]*|.*credenciales.*|.*secret.*|.*creds.*|.*llave.*)$/i
+// Un .ts con "creds" o "secret" en el nombre es código, no un secreto: sí va en el ZIP
+const EXT_CODIGO = /\.(ts|js|mjs|cjs)$/i
 const MAX_ARCHIVO = 600 * 1024
 const MAX_CARACTERES = Number(process.env.CODIGO_MAX_CARACTERES) || 60000
 const TAMANOS_RESPALDO = [15000, 6000]
@@ -173,6 +178,33 @@ function buscar(consulta: string): string[] {
   return por(r => r.toLowerCase().includes(q))
 }
 
+// ═════════ .codigo zip: todo el bot en un ZIP ═════════
+// Fuera del ZIP: librerías, sesión de WhatsApp, temporales y archivos .env / credenciales.
+const FUERA_ZIP = new Set(['node_modules', 'auth_info', '.git', '.npm', '.cache', 'cache', 'tmp', 'bin'])
+
+function listarTodo(dir = ROOT): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+    const abs = path.join(dir, e.name)
+    if (e.isDirectory()) return FUERA_ZIP.has(e.name) ? [] : listarTodo(abs)
+    const rel = path.relative(ROOT, abs).replace(/\\/g, '/')
+    const secreto = e.name !== '.env.example' && PROTEGIDO.test(rel) && !EXT_CODIGO.test(e.name)
+    return e.isFile() && !secreto && !e.name.endsWith('.zip') ? [rel] : []
+  })
+}
+
+let creandoZip = false
+
+async function crearZip() {
+  const marca = new Date().toLocaleString('sv-SE', { timeZone: 'America/Mexico_City' }).slice(0, 16).replace(' ', '_').replace(':', '-')
+  const name = `MamboProyec-${marca}.zip`
+  const file = path.join(os.tmpdir(), 'mambo-codigo.zip') // siempre el mismo: nunca se acumulan
+  const zip = new ZipWriter(file)
+  const archivos = listarTodo()
+  for (const rel of archivos) await zip.add(`MamboProyec-main/${rel}`, await fs.promises.readFile(path.join(ROOT, rel)))
+  await zip.close()
+  return { file, name, total: archivos.length }
+}
+
 interface EnvioOpciones {
   sock: Sock
   from: string
@@ -225,9 +257,32 @@ export default {
   name: 'codigo',
   aliases: ['vercodigo', 'verarchivo'],
   description: 'Muestra el código de un comando o archivo del bot',
-  usage: '<comando o archivo>',
+  usage: '<comando o archivo | zip>',
   dueno: true,
-  async run({ sock, from, msg, args, usedPrefix, reply }) {
+  async run({ sock, from, sender, isGroup, msg, args, usedPrefix, reply }) {
+    if (/^\.?zip$/i.test(args.join(' ').trim())) {
+      // Lleva todo el código: en un grupo se manda al privado de quien lo pidió
+      const destino = isGroup ? sender : from
+      if (creandoZip) return reply('⏳ Ya estoy armando un ZIP, espera un momento.')
+      creandoZip = true
+      try {
+        const { file, name, total } = await crearZip()
+        const enlace = publicarDescarga(file, name)
+        await sock.sendMessage(destino, {
+          document: { url: file },
+          mimetype: 'application/zip',
+          fileName: name,
+          caption: `📦 *${total} archivos*\n\n⬇️ Para guardarlo en *Descargas*, abre este enlace en tu navegador (dura 10 min):\n${enlace}\n\n⚠️ Incluye claves escritas en el código: no lo compartas.`
+        })
+        if (isGroup) await reply({ text: '📩 Te mandé el ZIP al privado.' })
+      } catch (err) {
+        await reply({ text: `❌ No pude crear el ZIP: ${errMsg(err)}` })
+      } finally {
+        creandoZip = false
+      }
+      return
+    }
+
     const fichas = args.filter(Boolean)
     const forzarTexto = fichas.some(f => f.toLowerCase() === 'texto')
     const limpias = fichas.filter(f => f.toLowerCase() !== 'texto')
@@ -236,7 +291,7 @@ export default {
     const consulta = limpias.join(' ')
 
     if (!consulta) {
-      return reply({ text: `📄 Uso: *${usedPrefix}codigo <comando o archivo>*\n> Ejemplos: *${usedPrefix}codigo kiss*, *${usedPrefix}codigo hug*, *${usedPrefix}codigo core/style.ts*, *${usedPrefix}codigo kiss texto* (sin formato rico). Todo el archivo va en un solo mensaje.` })
+      return reply({ text: `📄 Uso: *${usedPrefix}codigo <comando o archivo>*\n> Ejemplos: *${usedPrefix}codigo kiss*, *${usedPrefix}codigo hug*, *${usedPrefix}codigo core/style.ts*, *${usedPrefix}codigo kiss texto* (sin formato rico). Todo el archivo va en un solo mensaje.\n> Todo el bot: *${usedPrefix}codigo zip*` })
     }
 
     const hallados = buscar(consulta)
