@@ -63,7 +63,10 @@ async function traerArchivo(): Promise<Archivo> {
   let ultimo: Archivo | undefined
   for (let intento = 0; intento < 4; intento++) {
     const res = await fetch(`${API}/api/assets/${CARPETA}?key=${encodeURIComponent(clave)}&_=${Date.now()}`, { headers: HEADERS, signal: AbortSignal.timeout(8000) })
-    if (!res.ok) throw new Error(`HTTP ${res.status} en la página (revisa la API key y el ID de la carpeta)`)
+    if (!res.ok) {
+      const detalle = ((await res.json().catch(() => null)) as any)?.error
+      throw new Error(`HTTP ${res.status} en la página${detalle ? `: ${detalle}` : ''}`)
+    }
     const tipoRespuesta = (res.headers.get('content-type') || '').split(';')[0].trim()
 
     let archivo: Archivo
@@ -80,7 +83,7 @@ async function traerArchivo(): Promise<Archivo> {
     } else {
       // por si la carpeta responde directo con el archivo
       archivo = { buffer: Buffer.from(await res.arrayBuffer()), tipo: tipoRespuesta }
-      id = `${archivo.tipo}:${archivo.buffer.length}`
+      id = res.headers.get('x-asset-id') || `${archivo.tipo}:${archivo.buffer.length}`
       if (recientes.includes(id) && intento < 3) continue
     }
     recientes.push(id)
@@ -123,25 +126,50 @@ async function aMp4(archivo: Archivo): Promise<Buffer | undefined> {
   return undefined
 }
 
-async function contenido(archivo: Archivo, caption: string, mentions: string[]): Promise<Record<string, any>> {
+interface Listo { video?: Buffer; imagen?: Buffer }
+
+async function preparar(archivo: Archivo): Promise<Listo | undefined> {
   const { tipo, buffer } = archivo
-  if (tipo === 'video/mp4') return { video: buffer, mimetype: 'video/mp4', gifPlayback: true, caption, mentions }
-  const animado = tipo.startsWith('video/') || /gif|webp/.test(tipo)
-  if (animado) {
+  if (tipo === 'video/mp4') return { video: buffer }
+  if (tipo.startsWith('video/') || /gif|webp/.test(tipo)) {
     const mp4 = await aMp4(archivo)
-    if (mp4) return { video: mp4, mimetype: 'video/mp4', gifPlayback: true, caption, mentions }
+    if (mp4) return { video: mp4 }
   }
-  if (tipo.startsWith('image/')) return { image: buffer, caption, mentions } // imagen fija (o GIF sin ffmpeg)
-  return { text: caption, mentions }
+  return tipo.startsWith('image/') ? { imagen: buffer } : undefined // imagen fija (o GIF sin ffmpeg)
 }
+
+const armar = (l: Listo, caption: string, mentions: string[]): Record<string, any> =>
+  l.video ? { video: l.video, mimetype: 'video/mp4', gifPlayback: true, caption, mentions } : { image: l.imagen, caption, mentions }
+
+// ───── Reserva: GIFs ya descargados y convertidos, para responder al instante ─────
+const RESERVA = 5
+const reserva: Listo[] = []
+let llenando: Promise<void> | null = null
+
+const llenar = () =>
+  (llenando ??= (async () => {
+    let fallos = 0
+    while (reserva.length < RESERVA && fallos < 2) {
+      try {
+        const listo = await preparar(await traerArchivo())
+        if (listo) reserva.push(listo)
+        else fallos++
+      } catch (err) {
+        fallos++
+        log.warn(`keke: no pude precargar GIFs (${errMsg(err)})`)
+      }
+    }
+  })().finally(() => { llenando = null }))
 
 async function mandar(ctx: Ctx, caption: string, mentions: string[]) {
   try {
-    return await ctx.reply(await contenido(await traerArchivo(), caption, mentions))
+    const listo = reserva.shift() ?? (await preparar(await traerArchivo()))
+    llenar() // repone la reserva en segundo plano
+    if (listo) return await ctx.reply(armar(listo, caption, mentions))
   } catch (err) {
     log.warn(`keke: ${errMsg(err)}`)
-    return ctx.reply({ text: caption, mentions }) // si falla la página, al menos va el texto
   }
+  return ctx.reply({ text: caption, mentions }) // si falla la página, al menos va el texto
 }
 
 export default {
@@ -149,6 +177,9 @@ export default {
   aliases: ['kekito', 'pastel'],
   description: 'Dale una mordida de keke a alguien',
   usage: '[@usuario]',
+  start() {
+    llenar()
+  },
   async run(ctx) {
     const { sender, msg, args } = ctx
     const target = getTarget(msg, args) || sender
