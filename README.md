@@ -133,4 +133,12 @@ Variables opcionales: `MAX_SUBBOTS` (30) · `SUBBOT_RAM_TOPE` (0.88, no crea má
 - **Grupos**: banbot/unbanbot, gprefix, setprimary (bot principal por grupo), tratos (trato, aceptar, mistratos, perdon, buenaaccion, reportar).
 - **Reacciones**: baka, bleh, bonk, celebrate, clap, cringe, dramatic, drunk, heat, jump, patear, killall, lewd, lick, peck, psycho, push, scream, seduce, shipear, shoot, shy, sing, smoke, step, surprised, tickle, top5, besosrecuperar.
 - **Juegos** (la carpeta `juegos/` de Maxi: ajedrez, bolos, dino, gato, minigolf, pou, snake, uno, etc.) y su servidor de páginas.
-- **Página web** (Firebase, misiones y vínculo de cuentas): en Maxi el permiso de `.code` por misiones dependía de la página; en Mambo es abierto o por lista (`CODE_SOLO_PERMITIDOS`).
+- **Página web**: el permiso de `.code` por misiones sigue sin revisarse en Mambo (es abierto o por lista, `CODE_SOLO_PERMITIDOS`). El **premium** y el vínculo de cuentas sí están (ver abajo).
+
+## Premium y NSFW
+
+- El **premium** dura 15 días y se gana en la página (sección *Misiones*) con una misión difícil de juegos patrocinadores. Lo guarda y lo verifica el worker de la página; el bot solo pregunta.
+- Para que el bot sepa qué número es de qué cuenta: en la página, *Perfil → Mi WhatsApp → Generar código*, y en privado con el bot `.vincular CÓDIGO`. Con `.mipremium` (o `.vip`) ves tu estado.
+- Cualquier comando puede ser premium con una línea: `premium: true` (los owners siempre pueden). El código está en `core/web.ts` (`estadoPremium`) y en `core/handler.ts`.
+- **NSFW** (`src/anime/nsfw.ts`): `.anal .lewd .yuri .blowjob .cum .spank` y `.nsfw` (al azar). Cada uno manda un archivo al azar de una carpeta de assets de la página; para agregar una carpeta, una línea en `CARPETAS`. Solo premium y owners, no funcionan en canales.
+- Variables: `MAMBO_ASSETS_KEY` (tu API key `mb_...`) y, opcional, `MAMBO_ASSETS_URL`.
