@@ -7,7 +7,7 @@ import { log, errMsg } from '../../core/logger.js'
 import { card, denied, warn } from '../../core/style.js'
 import { sleep, getTarget } from '../../core/utils.js'
 import {
-  lib, makeWASocket, DisconnectReason, BufferJSON, initAuthCreds, proto, makeCacheableSignalKeyStore, fetchLatestBaileysVersion
+  lib, makeWASocket, DisconnectReason, BufferJSON, initAuthCreds, proto, makeCacheableSignalKeyStore, versionWA
 } from '../../core/baileys.js'
 import { handleMessage } from '../../core/handler.js'
 import { cachedGroup, dropGroup } from '../../core/groups.js'
@@ -384,24 +384,6 @@ function enlazarPrincipal(sock: Sock) {
   }
 }
 
-// ───────────── Versión de WhatsApp Web ─────────────
-// Baileys la saca de un archivo de GitHub que a veces queda viejo y WhatsApp lo rechaza (error 405).
-async function obtenerVersion(): Promise<number[] | undefined> {
-  if (G.version && Date.now() < G.version.hasta) return G.version.v
-  try {
-    let version: number[] | null = null
-    try {
-      const r = await lib.fetchLatestWaWebVersion?.()
-      if (r && Array.isArray(r.version) && r.isLatest !== false && !r.error) version = r.version
-    } catch {}
-    version ??= (await fetchLatestBaileysVersion()).version
-    G.version = { v: version!, hasta: Date.now() + 30 * 60_000 }
-    return version!
-  } catch {
-    return undefined // sin internet un momento: Baileys usa su versión integrada y no se queda sin reconectar
-  }
-}
-
 // ───────────── Cachés compartidas entre todos los subbots ─────────────
 // La lista de dispositivos de cada contacto es igual para todos: una sola copia ahorra memoria y consultas.
 const cacheDispositivos = {
@@ -619,12 +601,12 @@ async function abrir(entrada: Entrada) {
   liberar(entrada)
   const { state, guardarCreds, vaciar } = await cargarEstadoSub(numero)
   entrada.vaciar = vaciar
-  const version = await obtenerVersion()
+  const version = await versionWA()
   if (entrada.detenido) return
 
   const sock: Sock = makeWASocket({
     auth: state,
-    ...(version ? { version } : {}),
+    version,
     logger: silencio,
     printQRInTerminal: false,
     browser: ['Ubuntu', 'Chrome', '20.0.04'],
