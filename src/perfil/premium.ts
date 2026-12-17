@@ -15,7 +15,7 @@ const quedan = (ms: number) => {
 
 const vincular: Plugin = {
   name: 'vincular',
-  aliases: ['link'],
+  aliases: ['webvin'],
   description: 'Vincula tu WhatsApp con tu cuenta de la página con el código de Perfil → Mi WhatsApp',
   usage: '<código>',
   // funciona en grupos: la página ata cada código a un número, así que a otra persona no le sirve
