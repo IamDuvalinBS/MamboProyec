@@ -1,6 +1,7 @@
 import type { Plugin } from '../../core/types.js'
 import { getTarget } from '../../core/utils.js'
 import { getProfile } from '../../core/profile.js'
+import * as Gacha from '../../core/GachaBase.js'
 import type { EstadoPets, Clima } from '../../core/PetsBase.js'
 import { tarjeta, cargarMascotas, esDeNoche, htmlMascotas, obtenerClimaZonas, ZONAS, ESPECIES, RAREZAS, HUEVOS, CIUDAD, etapaDe, estadoActual, nivelDe, explorando, textoError } from '../../core/PetsBase.js'
 
@@ -30,7 +31,7 @@ export default [
     async run({ sock, from, sender, msg, args, reply }) {
       const objetivo = getTarget(msg, args.filter(a => !/^#?\d{1,2}$/.test(a))) || sender
       const propio = objetivo === sender
-      const { est, clima, ahora } = await cargarMascotas(objetivo)
+      const { cuenta, est, clima, ahora } = await cargarMascotas(objetivo)
       const sinNada = !est.mascotas.length && !est.incubadora && !Object.values(est.huevos).some(n => n > 0)
       if (sinNada && !propio) return reply(`🥚 @${objetivo.split('@')[0]} todavía no tiene mascotas.`, { mentions: [objetivo] })
       if (sinNada) {
@@ -55,8 +56,16 @@ export default [
           noche: esDeNoche(ahora),
           inicial: Number.isInteger(numero) ? numero - 1 : 0,
           firma: FIRMA,
-          climaZonas
+          climaZonas,
+          cartera: propio ? cuenta.wallet : null
         })
+        // Igual que el harem: HTML dentro del chat; si falla, botón con enlace; luego sendHtml
+        if (await Gacha.enviarHtmlEmbebido({ sock, from, msg, titulo: '🐾 Mundo Pets', html, pestana: 'MIS MASCOTAS' })) return
+        const url = Gacha.publicarHtml(html)
+        if (url && typeof sock.sendMixedButtons === 'function') {
+          const resumen = `🐾 *MUNDO PETS* de ${(propio && msg?.pushName) || perfil?.name || 'Entrenador'}\n> ${est.mascotas.length} ${est.mascotas.length === 1 ? 'mascota' : 'mascotas'}`
+          return await sock.sendMixedButtons(from, resumen, [{ name: 'cta_url', params: { display_text: 'Abrir mis mascotas', url, merchant_url: url } }], { footer: FIRMA, quoted: msg })
+        }
         await sock.sendHtml(from, html, [], msg, {})
       } catch (e) {
         console.log('[mispets] ERROR: ' + textoError(e))
