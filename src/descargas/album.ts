@@ -72,7 +72,7 @@ function crc32(buf: Buffer): number {
   return (c ^ 0xffffffff) >>> 0
 }
 
-class ZipWriter {
+export class ZipWriter {
   private out: fs.WriteStream
   private offset = 0
   private entries: { name: Buffer; crc: number; size: number; offset: number }[] = []

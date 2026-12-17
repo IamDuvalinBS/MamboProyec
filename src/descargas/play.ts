@@ -317,15 +317,15 @@ export async function toWhatsAppAudio(file: string, meta: { title?: string; chan
   let ext = 'mp3'
   try {
     if (path.extname(file) === '.mp3') {
-      audio = fs.readFileSync(file)
+      audio = await fs.promises.readFile(file)
     } else {
       const converted = tmpFile('mp3')
       try {
         await ffmpeg(['-i', file, '-vn', '-c:a', 'libmp3lame', '-b:a', '128k', '-metadata', `title=${meta.title || ''}`, '-metadata', `artist=${meta.channel || ''}`, converted])
-        audio = fs.readFileSync(converted)
+        audio = await fs.promises.readFile(converted)
       } catch (err) {
         log.warn(`[play] No se pudo convertir el audio (${firstLine(err)}); se envía tal cual`)
-        audio = fs.readFileSync(file)
+        audio = await fs.promises.readFile(file)
         mimetype = 'audio/mp4'
         ext = 'm4a'
       } finally {
