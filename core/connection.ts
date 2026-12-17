@@ -2,7 +2,7 @@
 import pino from 'pino'
 import readline from 'node:readline/promises'
 import {
-  lib, makeWASocket, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, Browsers
+  lib, makeWASocket, DisconnectReason, makeCacheableSignalKeyStore, Browsers, versionWA
 } from './baileys.js'
 import { config } from './config.js'
 import { log, errMsg } from './logger.js'
@@ -68,19 +68,11 @@ export async function connect(): Promise<Sock | undefined> {
     }
   }
 
-  let version: number[] | undefined
-  try {
-    // La versión directa de WhatsApp Web evita el 405; la de GitHub queda de respaldo
-    const r = await lib.fetchLatestWaWebVersion?.().catch(() => null)
-    if (r && Array.isArray(r.version) && r.isLatest !== false && !r.error) version = r.version
-    version ??= (await fetchLatestBaileysVersion()).version
-  } catch (err) {
-    log.warn(`No pude obtener la versión de WhatsApp Web (${errMsg(err)}), uso la de la librería`)
-  }
+  const version = await versionWA()
 
   const holder: { sock?: Sock } = {} // el socket aún no existe cuando se arma la configuración
   const sock = makeWASocket({
-    ...(version ? { version } : {}),
+    version,
     logger: silent,
     auth: {
       creds: state.creds,
