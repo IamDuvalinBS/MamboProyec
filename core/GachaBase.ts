@@ -97,7 +97,7 @@ if (BASE_PROPIA && process.env.GACHA_HTML_SERVIDOR !== '0' && PUERTO !== config.
 // Todo se carga a memoria una vez y se guarda en lote (igual que el motor de Maxi).
 
 /** Categorías que este bot tiene activas. Al portar pokemon/brawler/etc. se agregan aquí y en CAT (reglas.ts). */
-const CATEGORIAS_ACTIVAS = ['waifu']
+const CATEGORIAS_ACTIVAS = ['waifu', 'supercell']
 
 const COL = {
   personajes: 'gacha_personajes',
@@ -367,6 +367,50 @@ const filasPersonajes = (categoria: string): readonly Personaje[] => porCategori
 
 const contarPersonajes = (categoria: string) => porCategoria.get(categoria)?.length || 0
 
+type DatosPersonaje = Pick<Personaje, 'categoria' | 'clave' | 'nombre' | 'img'> & Partial<Pick<Personaje, 'serie' | 'genero' | 'rareza' | 'valor' | 'stats' | 'meta'>>
+
+/** Busca un personaje por categoría y clave (copia), o null. */
+const personajePorClave = (categoria: string, clave: string) => copia(porCategoria.get(categoria)?.find(f => f.clave === clave))
+
+/**
+ * Crea un personaje nuevo en el catálogo compartido (misma colección que usa Maxi).
+ * Usa insertOne para no pisar nunca un personaje que el otro bot haya creado al mismo tiempo; si el ID ya existe, reintenta con el siguiente.
+ */
+let colaCreacion: Promise<unknown> = Promise.resolve()
+function crearPersonajeNuevo(datos: DatosPersonaje): Promise<Personaje | null> {
+  const turno = colaCreacion.then(() => crearPersonajeInterno(datos))
+  colaCreacion = turno.catch(() => {})
+  return turno
+}
+
+async function crearPersonajeInterno(datos: DatosPersonaje): Promise<Personaje | null> {
+  if (!datos.categoria || datos.clave == null || !datos.nombre || !datos.img) return null
+  const existente = porCategoria.get(datos.categoria)?.find(f => f.clave === String(datos.clave))
+  if (existente) return copia(existente)
+  for (let intento = 0; intento < 6; intento++) {
+    const ultimo = await col(COL.personajes).find({}, { projection: { _id: 1 } }).sort({ _id: -1 }).limit(1).toArray()
+    const enMemoria = Math.max(0, ...personajes.keys())
+    const id = Math.max(Number(ultimo[0]?._id) || 0, enMemoria) + 1
+    const fila: Personaje = {
+      id, categoria: datos.categoria, clave: String(datos.clave), nombre: datos.nombre, serie: datos.serie ?? '', genero: datos.genero ?? '',
+      rareza: datos.rareza ?? 'Común', valor: Number.isFinite(datos.valor) ? Math.round(datos.valor as number) : 1000, img: datos.img,
+      stats: datos.stats ? clon(datos.stats) : null, meta: datos.meta ? clon(datos.meta) : null, creado: ahora()
+    }
+    try {
+      await col(COL.personajes).insertOne({ _id: id as any, categoria: fila.categoria, clave: fila.clave, nombre: fila.nombre, serie: fila.serie, genero: fila.genero, rareza: fila.rareza, valor: fila.valor, img: fila.img, stats: fila.stats, meta: fila.meta, creado: fila.creado })
+    } catch (err: any) {
+      if (err?.code === 11000) continue
+      throw err
+    }
+    personajes.set(fila.id, fila)
+    let lista = porCategoria.get(fila.categoria)
+    if (!lista) porCategoria.set(fila.categoria, (lista = []))
+    lista.push(fila)
+    return copia(fila)
+  }
+  return null
+}
+
 // ═════════ Propiedad ═════════
 function propietarios(charId: number | string): string[] {
   const d = duenos.get(Number(charId))
@@ -507,11 +551,21 @@ const CAT: Record<string, Categoria> = {
     emojiTotal: '💖', emojiValor: '💎', emojiLista: '📜',
     descripcionColeccion: p => `Aquí aparecen todas las waifus que has reclamado. Para conseguir más usa *${p}rw*.`,
     subirNivel: p => `Para subirlas de nivel usa *${p}waifushop* y *${p}waifudar <número> <ID>*.`
+  },
+  supercell: {
+    clave: 'supercell', unidad: 'personaje de Supercell', mejorado: 'PERSONAJE MEJORADO', emoji: '🌟', titulo: 'SUPERCELL',
+    singular: 'personaje de Supercell', indef: 'un personaje de Supercell', art: 'el', de: 'del', al: 'al',
+    plural: 'personajes de Supercell', unidades: 'personajes de Supercell', reclamado: 'PERSONAJE RECLUTADO',
+    rollCmd: 'supercell', claimCmd: 'reclutar', coleccionCmd: 'missupercell', topCmd: 'supertop', ticketCmd: 'ticketsc',
+    tituloColeccion: 'TUS PERSONAJES SUPERCELL', etiquetaTotal: 'Total de tus personajes', etiquetaTickets: 'Tickets de Supercell', tituloLista: 'SUPERCELL - DATOS',
+    emojiTotal: '🎮', emojiValor: '💰', emojiLista: '⚔️',
+    descripcionColeccion: p => `Aquí aparecen los personajes de Brawl Stars, Clash Royale y del resto del mundo Supercell que has reclutado. Para conseguir más usa *${p}supercell*.`,
+    subirNivel: p => `Para subirlos de nivel usa *${p}supertienda* y *${p}supermejorar <número> <ID>*.`
   }
 }
 
 // ═════════ Niveles y estadísticas ═════════
-const NIVEL_MAX: Record<string, number> = { waifu: 50 }
+const NIVEL_MAX: Record<string, number> = { waifu: 50, supercell: 30 }
 const TIENE_NIVELES = (categoria: string) => categoria in NIVEL_MAX
 const NIVEL_INICIAL = 0
 
@@ -774,6 +828,16 @@ const TIENDAS: Record<string, Tienda> = {
       { nombre: 'Ramo de Flores', emoji: '💐', precio: 11000, niveles: 8 },
       { nombre: 'Anillo de Joya', emoji: '💍', precio: 32000, niveles: 15 }
     ]
+  },
+  supercell: {
+    titulo: 'SUPERCELL COFRES', emoji: '💰', nombre: 'cofre', plural: 'cofres',
+    comandoTienda: 'supertienda', comandoComprar: 'supercomprar', comandoDar: 'supermejorar',
+    items: [
+      { nombre: 'Bolsa de Oro', emoji: '👝', precio: 1200, niveles: 1 },
+      { nombre: 'Cofre de Plata', emoji: '🥈', precio: 4500, niveles: 2 },
+      { nombre: 'Cofre Dorado', emoji: '🥇', precio: 12000, niveles: 4 },
+      { nombre: 'Cofre Mágico', emoji: '🔮', precio: 32000, niveles: 7 }
+    ]
   }
 }
 
@@ -828,7 +892,7 @@ const monto = money
 const encabezado = (emoji: string, titulo: string) => `⧼${emoji}⧽ \`\`\`##\`\`\` *${titulo}*`
 
 function fuenteDe(p: Pick<Personaje, 'categoria' | 'serie'>) {
-  if (p.categoria === 'waifu') return p.serie || 'Desconocida'
+  if (p.categoria === 'waifu' || p.categoria === 'supercell') return p.serie || 'Desconocida'
   return 'Desconocida'
 }
 
@@ -1371,7 +1435,7 @@ async function hacerRoll({ categoria, obtener, reply, sender, from, p, cooldownM
 const FIRMA_CLAIM = 'ByDuvalinBS'
 const PREFIJO_CLAIM = '✿ '
 const TEXTO_CLAIM_BASE = '{user} reclamó a {personaje} para seguir con su colección de {variante} ✨'
-const VARIANTES: Record<string, string> = { waifu: 'Waifus' }
+const VARIANTES: Record<string, string> = { waifu: 'Waifus', supercell: 'Supercell' }
 
 function textoTiempoReclamo(ms: number) {
 const segundos = Math.max(0, ms) / 1000
@@ -2244,6 +2308,7 @@ const PRESUPUESTO_MINIATURAS_MS = Number(process.env.GACHA_T_MINIATURAS_MS) || 2
 
 function claseDe(c: PersonajeDeUsuario, categoria: string, series: Map<string, number>) {
   if (categoria === 'waifu') return (series.get(c.serie || 'Desconocida') || 0) >= 2 ? (c.serie || 'Desconocida') : 'Otras'
+  if (categoria === 'supercell') return c.meta?.juego || c.meta?.tipo || c.rareza
   return c.meta?.tipo || c.rareza
 }
 
@@ -2425,6 +2490,6 @@ export { gachaListo, mostrarColeccion, hacerRoll, ejecutarClaim, personajeAleato
 // Internos que usa core/GachaExtra.ts
 export {
   CAT, COL, encabezado, arroba, personajes, propiedad, duenos, cooldowns, NIVEL_INICIAL,
-  filasPersonajes, filasDe, propietarios, leTiene, contarColeccion, personajePorId, agregarPropiedad,
+  filasPersonajes, personajePorClave, crearPersonajeNuevo, filasDe, propietarios, leTiene, contarColeccion, personajePorId, agregarPropiedad,
   olvidarNivel, marcar, reclamar, ticketsDe, itemTicket, sumarItem, enviarPersonaje, prepararImagen
 }

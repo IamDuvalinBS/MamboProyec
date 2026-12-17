@@ -13,7 +13,7 @@ const CATEGORIA = 'waifu'
 const MEDALLAS = ['🥇', '🥈', '🥉']
 
 // ═════════ .waifutop ═════════
-function topColeccionistas(limite = 10) {
+function topColeccionistas(CATEGORIA: string, limite = 10) {
   const filas: { usuario: string; cantidad: number; primero: number }[] = []
   for (const [usuario, m] of propiedad) {
     let n = 0
@@ -28,10 +28,10 @@ function topColeccionistas(limite = 10) {
   return filas.sort((a, b) => b.cantidad - a.cantidad || a.primero - b.primero).slice(0, limite)
 }
 
-export async function mostrarTop({ reply, usedPrefix: p }: Ctx) {
+export async function mostrarTop({ reply, usedPrefix: p }: Ctx, CATEGORIA = 'waifu') {
   await gachaListo()
   const cat = CAT[CATEGORIA]
-  const top = topColeccionistas(10)
+  const top = topColeccionistas(CATEGORIA, 10)
   if (!top.length) return reply({ text: `⚠️ Todavía no hay usuarios con ${cat.unidades} en el bot.` })
   const filas = top.map((u, i) => `${MEDALLAS[i] || `*${i + 1}*`} ${arroba(u.usuario)} ››\n> ${fmt(u.cantidad)} ${u.cantidad === 1 ? cat.unidad : cat.unidades} en el bot.`)
   return reply({
@@ -86,7 +86,7 @@ function puntajeDe(consulta: string, nombre: string) {
   return Infinity
 }
 
-function buscarWaifus(consulta: string, limite = 5) {
+function buscarWaifus(consulta: string, limite = 5, CATEGORIA = 'waifu') {
   const encontrados: { p: ReturnType<typeof filasPersonajes>[number]; s: number }[] = []
   for (const p of filasPersonajes(CATEGORIA)) {
     const s = Math.min(puntajeDe(consulta, p.nombre), puntajeDe(consulta, p.clave))
@@ -99,14 +99,14 @@ function buscarWaifus(consulta: string, limite = 5) {
 const galeriaDe = (p: { img: string; meta?: any }): string[] =>
   [...new Set([p.img, ...(p.meta?.galeria || []), ...(p.meta?.alt || [])].filter(Boolean))]
 
-export async function buscarPj({ reply, args, usedPrefix: p }: Ctx) {
+export async function buscarPj({ reply, args, usedPrefix: p }: Ctx, CATEGORIA = 'waifu') {
   await gachaListo()
   const consulta = args.join(' ').trim()
   if (palabras(consulta).join('').length < 2) {
     return reply({ text: `⚙️ Uso: *${p}buscarpj <nombre>*\nEjemplo: ${p}buscarpj Rem` })
   }
-  const encontrados = buscarWaifus(consulta, 6)
-  if (!encontrados.length) return reply({ text: `🔎 No encontré ninguna waifu parecida a *${consulta}*.` })
+  const encontrados = buscarWaifus(consulta, 6, CATEGORIA)
+  if (!encontrados.length) return reply({ text: `🔎 No encontré ${CATEGORIA === 'waifu' ? 'ninguna waifu' : 'ningún personaje'} parecid${CATEGORIA === 'waifu' ? 'a' : 'o'} a *${consulta}*.` })
 
   const cat = CAT[CATEGORIA]
   const { p: mejor } = encontrados[0]
@@ -114,7 +114,7 @@ export async function buscarPj({ reply, args, usedPrefix: p }: Ctx) {
   await enviarPersonaje({
     reply,
     personaje: mejor,
-    titulo: `${cat.titulo} - ENCONTRADA`,
+    titulo: `${cat.titulo} - ${CATEGORIA === 'waifu' ? 'ENCONTRADA' : 'ENCONTRADO'}`,
     lineasExtra: [
       `🆔 *ID* ›› #${mejor.id}`,
       duenosDe.length ? `👤 *Dueño* ›› ${arroba(duenosDe[0])}` : '👤 *Dueño* ›› Libre',
@@ -130,7 +130,7 @@ export async function buscarPj({ reply, args, usedPrefix: p }: Ctx) {
   }
 }
 
-export async function cimage({ reply, args, usedPrefix: p }: Ctx) {
+export async function cimage({ reply, args, usedPrefix: p }: Ctx, CATEGORIA = 'waifu') {
   await gachaListo()
   const fichas = [...args]
   let numero: number | null = null
@@ -149,7 +149,7 @@ export async function cimage({ reply, args, usedPrefix: p }: Ctx) {
     })
   }
 
-  const encontrados = buscarWaifus(consulta, 5)
+  const encontrados = buscarWaifus(consulta, 5, CATEGORIA)
   if (!encontrados.length) return reply({ text: `🔎 No encontré ninguna waifu parecida a *${consulta}*.` })
 
   const { p: w, s } = encontrados[0]
@@ -181,7 +181,7 @@ export async function cimage({ reply, args, usedPrefix: p }: Ctx) {
 }
 
 // ═════════ .ginfo (cooldown de .rw y tickets) ═════════
-export async function ginfo({ reply, msg, args, sender, usedPrefix: p }: Ctx) {
+export async function ginfo({ reply, msg, args, sender, usedPrefix: p }: Ctx, CATEGORIA = 'waifu') {
   await gachaListo()
   const objetivo = getTarget(msg, args) || sender
   const cat = CAT[CATEGORIA]
@@ -201,7 +201,7 @@ export async function ginfo({ reply, msg, args, sender, usedPrefix: p }: Ctx) {
 }
 
 // ═════════ .ticket / .darticket ═════════
-export async function usarTicket(ctx: Ctx) {
+export async function usarTicket(ctx: Ctx, CATEGORIA = 'waifu') {
   await gachaListo()
   const { sender, args, reply, usedPrefix: p } = ctx
   const cat = CAT[CATEGORIA]
@@ -218,7 +218,7 @@ export async function usarTicket(ctx: Ctx) {
         `🎟️ *Tus tickets* ›› ${tickets}`,
         '',
         `> Uso *${p}${cat.ticketCmd} <ID>*`,
-        `> Busca el ID de una waifu con *${p}buscarpj <nombre>*.`
+        `> Busca el ID con *${p}${CATEGORIA === 'waifu' ? 'buscarpj' : 'buscarsuper'} <nombre>*.`
       ].join('\n')
     })
   }
@@ -255,7 +255,7 @@ export async function usarTicket(ctx: Ctx) {
 
 const MAX_TICKETS_POR_ENTREGA = 1000
 
-export async function darTicket({ reply, msg, args, usedPrefix: p }: Ctx) {
+export async function darTicket({ reply, msg, args, usedPrefix: p }: Ctx, CATEGORIA = 'waifu') {
   await gachaListo()
   const cat = CAT[CATEGORIA]
   const cantidad = parseInt(args.find(a => /^\d{1,4}$/.test(a)) || '', 10)
@@ -266,8 +266,8 @@ export async function darTicket({ reply, msg, args, usedPrefix: p }: Ctx) {
       text: [
         encabezado('🎟️', 'ENTREGAR TICKETS'),
         '',
-        `✱ *Uso* ›› ${p}darticket <cantidad> @usuario`,
-        `✿ *Ejemplo* ›› ${p}darticket 1 @usuario`,
+        `✱ *Uso* ›› ${p}${CATEGORIA === 'waifu' ? 'darticket' : 'darticketsc'} <cantidad> @usuario`,
+        `✿ *Ejemplo* ›› ${p}${CATEGORIA === 'waifu' ? 'darticket' : 'darticketsc'} 1 @usuario`,
         '',
         '> También puedes responder al mensaje de la persona en lugar de mencionarla.'
       ].join('\n')
