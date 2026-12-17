@@ -3,9 +3,37 @@ import { getTarget } from '../../core/utils.js'
 import * as Gacha from '../../core/GachaBase.js'
 import { tarjeta } from '../../core/PetsBase.js'
 import * as R from '../../core/RachaBase.js'
+import { getContext } from '../../core/utils.js'
+import { groupCfg } from '../../core/database.js'
 
 const category = 'Rachita'
-const invitaciones = new Map<string, { de: string; nombre: string; vence: number }>() // invitado -> quién invitó
+const invitaciones = new Map<string, { de: string; para: string; nombre: string; vence: number }>() // id del mensaje de invitación
+
+// Se acepta respondiendo al mensaje de invitación con "RachaAceptar" (no es un comando).
+async function aceptar(ctx: Ctx) {
+  const { sender, msg, body, reply, from, isGroup } = ctx
+  if (body.toLowerCase().replace(/[^a-z]/g, '') !== 'rachaaceptar') return false
+  if (isGroup && groupCfg(from).apagado) return false
+  const id = getContext(msg).stanzaId
+  const inv = id ? invitaciones.get(id) : undefined
+  if (!inv || inv.vence < Date.now()) {
+    await reply('Responde directamente al mensaje de invitación (dura 10 min) con *RachaAceptar*.')
+    return true
+  }
+  if (inv.para !== sender) {
+    await reply('Esa invitación es para otra persona 👀')
+    return true
+  }
+  invitaciones.delete(id)
+  if (await R.buscar(sender) || await R.buscar(inv.de)) {
+    await reply('Alguno de los dos ya tiene rachita.')
+    return true
+  }
+  const r = R.nueva(inv.de, sender, { [inv.de]: inv.nombre, [sender]: msg?.pushName || 'Alguien' })
+  await R.guardar(r)
+  await mostrar(ctx, r)
+  return true
+}
 const SIN = '🥚 Todavía no tienes rachita. Invita a alguien con *.rinvitar @persona*'
 
 async function mostrar({ sock, from, msg, reply }: Ctx, r: R.Rachita) {
@@ -45,6 +73,7 @@ const cuidado = (name: string, que: R.Cuidado): Plugin => ({
 export default [
   {
     name: 'rachita', category, description: 'Ver su mascota de racha',
+    before: aceptar,
     start: () => { R.crearIndices().catch(() => {}) },
     async run(ctx) {
       const r = await R.buscar(ctx.sender)
@@ -57,21 +86,8 @@ export default [
       const otro = getTarget(msg, args)
       if (!otro || otro === sender) return reply('Menciona a la otra persona: *.rinvitar @persona*')
       if (await R.buscar(sender) || await R.buscar(otro)) return reply('Alguno de los dos ya tiene rachita. Usa *.rsalir* para dejarla.')
-      invitaciones.set(otro, { de: sender, nombre: msg?.pushName || 'Alguien', vence: Date.now() + 10 * 60_000 })
-      await reply(`💌 @${otro.split('@')[0]}, ¿quieres cuidar una rachita juntos? Responde *.raceptar* (10 min).`, { mentions: [otro] })
-    }
-  },
-  {
-    name: 'raceptar', category, description: 'Aceptar una invitación',
-    async run(ctx) {
-      const { sender, msg, reply } = ctx
-      const inv = invitaciones.get(sender)
-      if (!inv || inv.vence < Date.now()) return reply('No tienes invitaciones vigentes.')
-      invitaciones.delete(sender)
-      if (await R.buscar(sender) || await R.buscar(inv.de)) return reply('Alguno de los dos ya tiene rachita.')
-      const r = R.nueva(inv.de, sender, { [inv.de]: inv.nombre, [sender]: msg?.pushName || 'Alguien' })
-      await R.guardar(r)
-      return mostrar(ctx, r)
+      const enviado = await reply(`💌 @${otro.split('@')[0]}, ¿quieres cuidar una rachita juntos? Responde a *este mensaje* con *RachaAceptar* (10 min).`, { mentions: [otro] })
+      invitaciones.set(enviado.key.id, { de: sender, para: otro, nombre: msg?.pushName || 'Alguien', vence: Date.now() + 10 * 60_000 })
     }
   },
   cuidado('ralimentar', 'alimentar'),
@@ -146,6 +162,61 @@ export default [
         await R.guardar(r)
         await reply(`💗 Ahora se llama *${nombre}*`)
       })
+    }
+  },
+  {
+    name: 'rpregunta', category, description: 'La pregunta del día para los dos',
+    async run({ sender, reply }) {
+      const r = await R.buscar(sender)
+      if (!r) return reply(SIN)
+      await reply(`💭 *Pregunta del día*\n${R.preguntaDe(r.hoy.dia)}\n\nContesten los dos con *.rresponder tu respuesta*`)
+    }
+  },
+  {
+    name: 'rresponder', category, description: 'Contestar la pregunta del día', usage: '<respuesta>',
+    async run({ sender, text, reply }) {
+      const texto = text.trim().slice(0, 200)
+      if (!texto) return reply('Escribe tu respuesta: *.rresponder ...*')
+      await R.enCola(sender, async r => {
+        if (!r) return reply(SIN)
+        if (r.pregunta?.dia !== r.hoy.dia) r.pregunta = { dia: r.hoy.dia, respuestas: {} }
+        const resp = r.pregunta.respuestas
+        if (resp[sender]) return reply('Ya respondiste hoy.')
+        resp[sender] = texto
+        r.mimitos += 15
+        await R.guardar(r)
+        if (!r.miembros.every(m => resp[m])) return reply('✅ Guardada. +15 mimitos. Falta la otra persona.')
+        await reply(`💞 *${R.preguntaDe(r.hoy.dia)}*\n\n${r.miembros.map(m => `*${r.nombres[m]}:* ${resp[m]}`).join('\n')}`)
+      })
+    }
+  },
+  {
+    name: 'rnota', category, description: 'Dejar una notita en la rachita', usage: '<mensaje>',
+    async run({ sender, text, reply }) {
+      const texto = text.trim().slice(0, 120)
+      if (!texto) return reply('Escribe la notita: *.rnota te quiero*')
+      await R.enCola(sender, async r => {
+        if (!r) return reply(SIN)
+        r.nota = { de: sender, texto }
+        await R.guardar(r)
+        await reply('💌 Notita pegada. Se ve en *.rachita*')
+      })
+    }
+  },
+  {
+    name: 'rlogros', category, description: 'Hitos de su racha',
+    async run({ sender, reply }) {
+      const r = await R.buscar(sender)
+      if (!r) return reply(SIN)
+      await reply(tarjeta({ emoji: '🏅', titulo: 'LOGROS', lineas: R.LOGROS.map(([d, n]) => `${r.record >= d ? '✅' : '🔒'} ${n} (${d})`) }))
+    }
+  },
+  {
+    name: 'rtop', category, description: 'Las rachitas más largas',
+    async run({ reply }) {
+      const lista = await R.mejores()
+      if (!lista.length) return reply('Todavía nadie tiene récord.')
+      await reply(tarjeta({ emoji: '🏆', titulo: 'TOP RACHITAS', lineas: lista.map((r, i) => `${i + 1}. *${r.nombre}* — ${r.record} días (${r.miembros.map(m => r.nombres[m]).join(' y ')})`) }))
     }
   },
   {
