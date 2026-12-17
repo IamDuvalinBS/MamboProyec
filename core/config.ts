@@ -92,5 +92,6 @@ export const CATEGORY_TITLES: Record<string, string> = {
   grupos: 'Grupos',
   diversion: 'Diversión',
   pets: 'Pets',
+  rachita: 'Rachita',
   owner: 'Owner'
 }
