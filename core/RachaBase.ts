@@ -38,18 +38,40 @@ export interface Rachita {
   mimitos: number
   cosmeticos: string[]
   equipo: Record<string, string>
+  nota?: { de: string; texto: string }
+  pregunta?: { dia: string; respuestas: Record<string, string> }
+}
+
+// Zona horaria según el prefijo del número de quien pidió la racha (en países con varias, la principal).
+const ZONAS_TEL: Record<string, string> = {
+  '1809': 'America/Santo_Domingo', '1829': 'America/Santo_Domingo', '1849': 'America/Santo_Domingo',
+  '1787': 'America/Puerto_Rico', '1939': 'America/Puerto_Rico', '1': 'America/New_York',
+  '34': 'Europe/Madrid', '51': 'America/Lima', '52': 'America/Mexico_City', '53': 'America/Havana',
+  '54': 'America/Argentina/Buenos_Aires', '55': 'America/Sao_Paulo', '56': 'America/Santiago', '57': 'America/Bogota',
+  '58': 'America/Caracas', '502': 'America/Guatemala', '503': 'America/El_Salvador', '504': 'America/Tegucigalpa',
+  '505': 'America/Managua', '506': 'America/Costa_Rica', '507': 'America/Panama', '591': 'America/La_Paz',
+  '593': 'America/Guayaquil', '595': 'America/Asuncion', '598': 'America/Montevideo'
+}
+export function zonaDe(jid: string) {
+  const n = jid.endsWith('@s.whatsapp.net') ? jid.split('@')[0] : ''
+  for (const largo of [4, 3, 2, 1]) {
+    const z = ZONAS_TEL[n.slice(0, largo)]
+    if (z) return z
+  }
+  return 'America/Bogota'
 }
 
 const coleccion = () => col('rachitas')
 export const crearIndices = () => coleccion().createIndex({ miembros: 1 }, { unique: true })
 
-export const diaDe = (ts = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(ts)
+/** Día (AAAA-MM-DD) en la zona de quien pidió la racha (miembros[0]). */
+export const diaDe = (quien: string, ts = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: zonaDe(quien) }).format(ts)
 const distancia = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000)
 
 /** viva | revivible (se fallaron 1 o 2 días) | muerta */
 export function estado(r: Rachita): 'viva' | 'revivible' | 'muerta' {
   if (!r.ultimo) return 'viva'
-  const faltados = distancia(r.ultimo, diaDe()) - 1
+  const faltados = distancia(r.ultimo, diaDe(r.miembros[0])) - 1
   return faltados <= 0 ? 'viva' : faltados <= DIAS_PARA_REVIVIR ? 'revivible' : 'muerta'
 }
 
@@ -58,7 +80,7 @@ export const etapa = (racha: number) =>
 
 export async function buscar(jid: string): Promise<Rachita | null> {
   const r = (await coleccion().findOne({ miembros: jid })) as unknown as Rachita | null
-  if (r && r.hoy.dia !== diaDe()) r.hoy = { dia: diaDe(), hechos: {} }
+  if (r && r.hoy.dia !== diaDe(r.miembros[0])) r.hoy = { dia: diaDe(r.miembros[0]), hechos: {} }
   return r
 }
 
@@ -70,7 +92,7 @@ export function nueva(a: string, b: string, nombres: Record<string, string>): Ra
   return {
     _id: [a, b].sort().join('|'), miembros: [a, b], nombres,
     nombre: 'Mochi', especie: especies[Math.floor(Math.random() * especies.length)],
-    racha: 0, record: 0, ultimo: null, hoy: { dia: diaDe(), hechos: {} },
+    racha: 0, record: 0, ultimo: null, hoy: { dia: diaDe(a), hechos: {} },
     mimitos: 0, cosmeticos: [], equipo: {}
   }
 }
@@ -89,7 +111,7 @@ export function cuidar(r: Rachita, jid: string, que: Cuidado): { ok: boolean; su
   if (mios.includes(que)) return { ok: false, subio: false }
   mios.push(que)
   r.mimitos += PREMIO
-  const hoy = diaDe()
+  const hoy = diaDe(r.miembros[0])
   const subio = r.ultimo !== hoy && r.miembros.every(m => r.hoy.hechos[m]?.length)
   if (subio) {
     r.racha++
@@ -101,35 +123,71 @@ export function cuidar(r: Rachita, jid: string, que: Cuidado): { ok: boolean; su
 
 export function revivir(r: Rachita) {
   r.mimitos -= PRECIO_REVIVIR
-  r.ultimo = diaDe(Date.now() - 86_400_000)
+  r.ultimo = diaDe(r.miembros[0], Date.now() - 86_400_000)
 }
 
-const huevo = `<ellipse cx="160" cy="200" rx="50" ry="7" fill="#0002"/><path d="M160 80C195 80 215 135 215 160C215 190 190 202 160 202S105 190 105 160C105 135 125 80 160 80Z" fill="#fff6e8" stroke="#e8c9a0" stroke-width="3"/>
-<circle cx="142" cy="155" r="6" fill="#4a3140"/><circle cx="178" cy="155" r="6" fill="#4a3140"/><circle cx="144" cy="153" r="2" fill="#fff"/><circle cx="180" cy="153" r="2" fill="#fff"/>
-<ellipse cx="130" cy="170" rx="9" ry="5" fill="#ff9bbd"/><ellipse cx="190" cy="170" rx="9" ry="5" fill="#ff9bbd"/><path d="M152 167Q160 175 168 167" fill="none" stroke="#4a3140" stroke-width="3" stroke-linecap="round"/>`
+const huevo = `<g class="meneo"><path d="M160 112C205 112 232 180 232 218C232 262 200 280 160 280S88 262 88 218C88 180 115 112 160 112Z" fill="#fffaf0" stroke="#7b4a6b" stroke-width="5"/>
+<g fill="#ffd1e3"><circle cx="128" cy="160" r="12"/><circle cx="196" cy="182" r="9"/><circle cx="176" cy="135" r="6"/></g>
+<g fill="#4a2b45"><ellipse cx="137" cy="215" rx="10" ry="13"/><ellipse cx="183" cy="215" rx="10" ry="13"/></g>
+<g fill="#fff"><circle cx="141" cy="209" r="4.5"/><circle cx="187" cy="209" r="4.5"/><circle cx="134" cy="221" r="2"/><circle cx="180" cy="221" r="2"/></g>
+<g fill="#ff8fb8" opacity=".75"><ellipse cx="115" cy="233" rx="13" ry="7"/><ellipse cx="205" cy="233" rx="13" ry="7"/></g>
+<path d="M150 232Q155 240 160 232Q165 240 170 232" fill="none" stroke="#4a2b45" stroke-width="3.5" stroke-linecap="round"/>
+<path d="M160 113Q135 88 130 106Q132 122 160 113Q188 122 190 106Q185 88 160 113Z" fill="#ff6fa5" stroke="#7b4a6b" stroke-width="3" stroke-linejoin="round"/><circle cx="160" cy="112" r="7" fill="#ff9cc2" stroke="#7b4a6b" stroke-width="3"/></g>`
 
 export function htmlRachita(r: Rachita): string {
   const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
   const vida = estado(r)
   const e = etapa(r.racha)
-  const [c1, c2] = COSMETICOS[r.equipo.fondo]?.colores || ['#cfe9ff', '#fff6fb']
+  const [c1, c2] = COSMETICOS[r.equipo.fondo]?.colores || ['#b9a7ff', '#ffc2da']
   const listos = r.miembros.filter(m => r.hoy.hechos[m]?.length).length
-  const dibujo = e.id === 'huevo' && vida === 'viva' ? huevo : svgMascota({
+  const esHuevo = e.id === 'huevo' && vida === 'viva'
+  const dibujo = esHuevo ? huevo : svgMascota({
     especie: r.especie, etapa: e.id === 'huevo' ? 'cria' : e.id, dormido: vida !== 'viva',
-    animo: listos === 2 ? 'feliz' : 'normal', equipo: r.equipo, uid: 'rc', x: 160, y: 200, k: 1
+    animo: listos === 2 ? 'feliz' : 'normal', equipo: r.equipo, uid: 'rc', x: 160, y: 274, k: 1.3
   })
-  const filas = r.miembros.map(m => {
+  // Meta siguiente: 3 = nace, 14 = joven, 50 = adulto
+  const [desde, meta, premio] = r.racha < 3 ? [0, 3, 'para nacer 🐣'] : r.racha < 14 ? [3, 14, 'para ser joven'] : r.racha < 50 ? [14, 50, 'para ser adulto'] : [0, 50, '¡etapa máxima!']
+  const barra = Math.min(100, Math.round((r.racha - desde) / (meta - desde) * 100))
+  const tarjetas = r.miembros.map(m => {
     const hechos = r.hoy.hechos[m] || []
-    const iconos = (Object.keys(CUIDADOS) as Cuidado[]).map(k => `<span style="opacity:${hechos.includes(k) ? 1 : 0.25}">${CUIDADOS[k].emoji}</span>`).join(' ')
-    return `<div class="f"><b>${esc(r.nombres[m] || 'Alguien')}</b><span>${iconos}</span></div>`
+    const botones = (Object.keys(CUIDADOS) as Cuidado[]).map(k => `<i class="${hechos.includes(k) ? 'si' : ''}">${CUIDADOS[k].emoji}<small>.r${k}</small></i>`).join('')
+    return `<div class="p"><div class="n"><b>${esc(r.nombres[m] || 'Alguien')}</b><em class="${hechos.length ? 'ok' : ''}">${hechos.length ? '✔ cumplió' : 'falta hoy'}</em></div><div class="a">${botones}</div></div>`
   }).join('')
-  const aviso = vida === 'viva' ? (listos === 2 ? '¡Hoy ya la cuidaron los dos!' : 'Los dos deben cuidarla hoy')
-    : vida === 'revivible' ? `Se durmió… revívanla con ${PRECIO_REVIVIR} mimitos (.rrevivir)` : 'La rachita murió. Usen .rsalir para empezar otra'
-  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body{margin:0;padding:14px;font-family:system-ui,sans-serif;background:#fff6fb;color:#4a3140;text-align:center}
-.c{max-width:380px;margin:auto}svg{width:100%;border-radius:24px;background:linear-gradient(${c1},${c2})}
-h1{margin:10px 0 2px;font-size:22px}.f{display:flex;justify-content:space-between;background:#fff;border-radius:14px;padding:10px 14px;margin:8px 0}</style>
-<div class="c"><svg viewBox="0 0 320 230">${dibujo}</svg>
-<h1>${esc(r.nombre)} · ${vida === 'viva' ? '🔥' : '💤'} ${r.racha}</h1>
-<div>${e.nombre} · Récord ${r.record} · ✨ ${r.mimitos} mimitos</div>${filas}<p>${aviso}</p></div>`
+  const aviso = vida === 'viva' ? (listos === 2 ? '¡Hoy ya la cuidaron los dos! 💞' : `Faltan ${2 - listos} de 2 por cuidarla hoy`)
+    : vida === 'revivible' ? `Se durmió… usen .rrevivir (${PRECIO_REVIVIR} mimitos)` : 'La rachita murió. Usen .rsalir para empezar otra'
+  const brillos = [[30, 60], [285, 45], [52, 185], [278, 165], [95, 35], [235, 100]]
+    .map(([x, y], i) => `<text class="br" x="${x}" y="${y}" font-size="${14 + (i % 3) * 5}" style="animation-delay:-${i * 0.4}s">${i % 2 ? '💗' : '✨'}</text>`).join('')
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>*{box-sizing:border-box;margin:0}
+body{font-family:ui-rounded,"Nunito",system-ui,sans-serif;color:#4a2b45;background:linear-gradient(180deg,${c1},${c2} 55%,#fff1e6)}
+.app{max-width:420px;margin:auto;min-height:max(100vh,min(185vw,760px));padding:14px;display:flex;flex-direction:column;gap:10px}
+.top{display:flex;justify-content:space-between}.pill{background:#fff;border:3px solid #7b4a6b;border-radius:30px;padding:6px 14px;font-weight:900;box-shadow:0 4px 0 #7b4a6b}
+.escena{flex:1;display:flex;align-items:center;min-height:250px}svg{width:100%;overflow:visible}
+.meneo{transform-origin:160px 280px;animation:m 2.4s ease-in-out infinite}@keyframes m{0%,70%,100%{transform:rotate(0)}76%{transform:rotate(-7deg)}84%{transform:rotate(7deg)}92%{transform:rotate(-3deg)}}
+.br{animation:b 2.4s ease-in-out infinite}@keyframes b{50%{transform:translateY(-9px);opacity:.45}}
+.caja{background:#fff;border:3px solid #7b4a6b;border-radius:22px;padding:10px 14px;box-shadow:0 5px 0 #7b4a6b}
+h1{text-align:center;font-size:24px}.meta{display:flex;justify-content:space-between;font-size:12px;font-weight:800;margin-top:6px}
+.bar{height:14px;background:#f4e3ef;border-radius:9px;overflow:hidden;margin-top:4px}.bar u{display:block;height:100%;width:${barra}%;background:linear-gradient(90deg,#ff8fb8,#ffb35c)}
+.n{display:flex;justify-content:space-between;align-items:center;gap:8px}em{font-style:normal;font-size:11px;font-weight:800;background:#fde4ee;border-radius:9px;padding:3px 8px;white-space:nowrap}em.ok{background:#d5f5df}
+.a{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}i{font-style:normal;text-align:center;font-size:22px;background:#f7eef8;border-radius:12px;padding:5px 0;filter:grayscale(1);opacity:.6}
+i.si{filter:none;opacity:1;background:#ffe3ef}small{display:block;font-size:9px;font-weight:800}
+.av{text-align:center;font-weight:900;font-size:14px;padding:4px}</style></head><body><div class="app">
+<div class="top"><span class="pill">${vida === 'viva' ? '🔥' : '💤'} ${r.racha}</span><span class="pill">✨ ${r.mimitos}</span></div>
+<div class="escena"><svg viewBox="0 0 320 320">${brillos}
+<g fill="#fff"><ellipse cx="160" cy="288" rx="128" ry="24"/><circle cx="62" cy="282" r="26"/><circle cx="108" cy="294" r="28"/><circle cx="214" cy="294" r="28"/><circle cx="260" cy="282" r="26"/></g>
+<ellipse cx="160" cy="278" rx="72" ry="10" fill="#d9c4ee"/>${dibujo}</svg></div>
+<div class="caja"><h1>${esc(r.nombre)}</h1><div class="meta"><span>${e.nombre} · Récord ${r.record}</span><span>${r.racha >= 50 ? premio : `${r.racha}/${meta} ${premio}`}</span></div><div class="bar"><u></u></div></div>
+${tarjetas}${r.nota ? `<div class="caja">💌 <b>${esc(r.nombres[r.nota.de] || '')}:</b> ${esc(r.nota.texto)}</div>` : ''}<div class="av">${aviso}</div></div></body></html>`
 }
+
+export const PREGUNTAS = [
+  '¿Cuál es tu recuerdo favorito con la otra persona?', '¿Qué comida compartirían hoy?', '¿A qué lugar irían juntos?',
+  '¿Qué canción te recuerda a la otra persona?', '¿Qué es lo que más te hace reír de la otra persona?',
+  '¿Qué plan harían un domingo?', '¿Qué apodo le pondrías?', '¿Qué superpoder crees que tendría?',
+  '¿Qué fue lo primero que pensaste al conocerle?', '¿Qué quieres que hagan juntos este año?'
+]
+export const preguntaDe = (dia: string) => PREGUNTAS[Math.floor(Date.parse(dia) / 86_400_000) % PREGUNTAS.length]
+
+export const LOGROS = [[1, '🌱 Primer día'], [3, '🐣 Nacimiento'], [7, '⭐ Una semana'], [14, '🎀 Ya es joven'], [30, '👑 Un mes'], [50, '🏆 Adulto'], [100, '💎 Cien días']] as const
+
+export const mejores = async () => (await coleccion().find({ record: { $gt: 0 } }).sort({ record: -1 }).limit(10).toArray()) as unknown as Rachita[]
