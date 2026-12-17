@@ -1676,7 +1676,7 @@ function duracion(ms: number): string {
 
 function barra(icono: string, titulo: string, valor: number, clase: string): string {
   const v = Math.round(valor);
-  return `<div class="mp-n"><span class="mp-ni">${icono}</span><span class="mp-nt">${titulo}</span><div class="mp-bar ${clase}${v <= 25 ? " low" : ""}"><i style="width:${v}%"></i></div><b>${v} / 100</b></div>`;
+  return `<div class="mp-n"><span class="mp-ni">${icono}</span><span class="mp-nt">${titulo}</span><div class="mp-bar ${clase}${v <= 25 ? " low" : ""}"><i style="width:${v}%"></i></div><b>${v}<em>/100</em></b></div>`;
 }
 
 function animoDe(m: Mascota, estado: { clave: string }): string {
@@ -1799,7 +1799,6 @@ function tarjetaMascota(m: Mascota, i: number, ctx: CtxHtml): string {
   const climaEx = activa ? ctx.climaZonas?.[ex!.zona] : null;
   const n = esc(m.nombre);
   const num = i + 1;
-  const ocupada = Boolean(zonaPerdida || activa);
 
   // escena
   const escena = zonaPerdida
@@ -1840,14 +1839,10 @@ function tarjetaMascota(m: Mascota, i: number, ctx: CtxHtml): string {
   const prog = progresoEtapa(m.crec);
   const crec = prog.siguiente ? `🌱 Hacia ${prog.siguiente.nombre}: ${Math.round(prog.fraccion * 100)}%` : "🌱 Crecimiento completo";
 
-  const accion = (cls: string, icono: string, texto: string, cmd: string) =>
-    `<button class="mp-ac ${cls}${ocupada ? " dis" : ""}" data-t="${esc(ocupada ? `${m.nombre} está ${zonaPerdida ? "perdida" : "explorando"} y no puede hacer eso ahora.` : `Para esto escribe en el chat:\n.${cmd} ${num}`)}"><span>${icono}</span>${texto}</button>`;
-
   const totalMascotas = ctx.est.mascotas.length;
   return `<section class="mp-pet" data-estado="${clave}" hidden>
-<div class="mp-r2"><div class="mp-card mp-perfil"><div class="mp-av">${svgCabecita(m, `a${m.id}`)}</div><div><b>${esc(ctx.nombre)}</b><small>🐾 Cuidador de mascotas</small></div></div>
-<div class="mp-card mp-lvl"><div class="t"><b>Nivel</b><span class="mp-star"><em>${nv}</em></span></div><div class="mp-bar xp"><i style="width:${pctXp}%"></i></div><small>XP ${total} / ${techo}</small></div></div>
-<div class="mp-r3"><div class="mp-card mp-st"><span class="ic">🐾</span><div><small>Mis mascotas</small><b>${totalMascotas} / ${MAX_MASCOTAS}</b></div></div>
+<div class="mp-card mp-top"><div class="mp-av">${svgCabecita(m, `a${m.id}`)}</div><div class="mp-tx"><div class="t"><b>${esc(ctx.nombre)}</b><span class="mp-star"><em>${nv}</em></span></div><div class="mp-bar xp"><i style="width:${pctXp}%"></i></div><small>Nivel ${nv} · XP ${total} / ${techo}</small></div></div>
+<div class="mp-r3"><div class="mp-card mp-st"><span class="ic">🐾</span><div><small>Mascotas</small><b>${totalMascotas} / ${MAX_MASCOTAS}</b></div></div>
 <div class="mp-card mp-st"><span class="ic">🪙</span><div><small>Cartera</small><b class="${compacto(ctx.cartera).length > 7 ? "sm" : ""}">${compacto(ctx.cartera)}</b></div></div>
 <div class="mp-card mp-st"><span class="ic">🥚</span><div><small>Huevos</small><b>${ctx.huevos}</b></div></div></div>
 <div class="mp-scene r${m.rareza}"><div class="mp-esc">${escena}<div class="mp-bub"></div></div>
@@ -1856,7 +1851,6 @@ function tarjetaMascota(m: Mascota, i: number, ctx: CtxHtml): string {
 <div class="mp-plate"><b>${n} <i data-t="${esc(`Cambia el nombre con:\n.petnombre ${num} <nombre>`)}">✏️</i></b><span>${esp.emoji} ${esp.nombre} · ${ETIQUETA_ESTADO[clave]}</span></div></div>
 <div class="mp-r2 mp-info"><div class="mp-card mp-needs">${barra("🍖", "Hambre", m.hambre, "ham")}${barra("🎾", "Diversión", m.diversion, "div")}${barra("🫧", "Limpieza", m.limpieza, "lim")}${barra(m.dormido ? "😴" : "⚡", "Energía", m.energia, "ene")}</div>
 <div class="mp-card mp-estado"><div class="h">💗 <b>Estado</b></div><p>${textoEstado}</p><small>Ánimo ${felicidad(m)}% · ${rareza.emoji} ${rareza.nombre}</small></div></div>
-<div class="mp-acts">${accion("a1", "🍽️", "Alimentar", "petalimentar")}${accion("a2", "🎾", "Jugar", "petjugar")}${accion("a3", "🫧", "Bañar", "petbañar")}${accion("a4", m.dormido ? "☀️" : "🌙", m.dormido ? "Despertar" : "Dormir", m.dormido ? "petdespertar" : "petdormir")}</div>
 </section>`;
 }
 
@@ -1990,11 +1984,17 @@ b{font-weight:800}
 .mp-pet[hidden]{display:none}
 .mp-card{background:linear-gradient(#251356,#1d0f48);border:2px solid #7c4fe0;border-radius:16px;padding:8px 10px;box-shadow:inset 0 0 12px #8b5cf633,0 2px 8px #0006;min-width:0}
 .mp-card .h{margin-bottom:6px;font-size:13px}
-.mp-r2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px;margin-bottom:8px}
+.mp-r2{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px;margin-bottom:8px}
 .mp-r3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px}
 .mp-perfil{display:flex;align-items:center;gap:8px}
-.mp-perfil b{display:block;font-size:15px;overflow-wrap:anywhere;line-height:1.1}
-.mp-av{width:46px;height:46px;flex:none;border-radius:12px;overflow:hidden;background:linear-gradient(#f3d5ff,#c9a7ff);border:2px solid #d9bfff;display:flex;align-items:center;justify-content:center;font-size:26px}
+.mp-top{display:flex;align-items:center;gap:10px;padding:8px 10px;margin-bottom:8px}
+.mp-tx{flex:1;min-width:0}
+.mp-tx .t{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.mp-tx .t b{font-size:17px;overflow-wrap:anywhere;line-height:1.1}
+.mp-tx .mp-bar{height:10px;margin:5px 0 3px}
+.mp-perfil{padding:7px 10px}
+.mp-perfil b{flex:1;min-width:0;font-size:17px;overflow-wrap:anywhere;line-height:1.1}
+.mp-av{width:56px;height:56px;flex:none;border-radius:12px;overflow:hidden;background:linear-gradient(#f3d5ff,#c9a7ff);border:2px solid #d9bfff;display:flex;align-items:center;justify-content:center;font-size:26px}
 .mp-av svg{display:block;width:100%;height:100%}
 .mp-lvl .t{display:flex;justify-content:space-between;align-items:center}
 .mp-lvl .t b{font-size:16px;color:#d9c3ff}
@@ -2006,9 +2006,9 @@ b{font-weight:800}
 .mp-bar.ham i{background:linear-gradient(#a6ee7a,#4cc46a)}.mp-bar.div i{background:linear-gradient(#ff9ee0,#ff4fb0)}
 .mp-bar.lim i{background:linear-gradient(#8fd0ff,#3d8bff)}.mp-bar.ene i{background:linear-gradient(#ffe27a,#ffb020)}
 .mp-bar.low i{background:linear-gradient(#ff8a8a,#e5334b)}
-.mp-st{display:flex;align-items:center;gap:6px;padding:7px 8px}
-.mp-st .ic{font-size:22px;flex:none;filter:drop-shadow(0 0 6px #ff7fd1aa)}
-.mp-st small{display:block;font-size:10px}.mp-st b{display:block;font-size:16px;color:#ffd98a;line-height:1.1}
+.mp-st{display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 6px}
+.mp-st .ic{font-size:24px;flex:none;filter:drop-shadow(0 0 6px #ff7fd1aa)}
+.mp-st small{display:block;font-size:10px;white-space:nowrap}.mp-st b{display:block;font-size:16px;color:#ffd98a;line-height:1.1}
 .mp-st b.sm{font-size:13px}
 .mp-scene{position:relative;border:3px solid #ff7fd1;border-radius:18px;overflow:hidden;margin-bottom:8px;box-shadow:0 0 16px #ff7fd155,inset 0 0 14px #0007;background:#2a1a5e}
 .mp-scene.rpoco_comun{border-color:#6fe0a0}.mp-scene.rraro{border-color:#6fb4ff}.mp-scene.repico{border-color:#c07bff}.mp-scene.rlegendario{border-color:#ffd35a;box-shadow:0 0 18px #ffd35a66,inset 0 0 14px #0007}
@@ -2037,8 +2037,8 @@ g.mp-fl{position:static;animation:lat 2.4s ease-in-out infinite;pointer-events:n
 .mp-plate i{font-style:normal;font-size:13px;cursor:pointer}
 .mp-plate span{display:block;font-size:11.5px;color:#d9c8ff;font-weight:700}
 .mp-info{align-items:stretch}
-.mp-n{display:grid;grid-template-columns:18px 52px minmax(0,1fr) 44px;align-items:center;gap:4px;margin:3px 0;font-size:11.5px}
-.mp-n .mp-nt{font-weight:700}.mp-n b{text-align:right;font-size:10.5px;color:#e6dcff}
+.mp-n{display:grid;grid-template-columns:18px 56px minmax(0,1fr) 40px;align-items:center;gap:4px;margin:5px 0;font-size:12px}
+.mp-n .mp-nt{font-weight:700;white-space:nowrap}.mp-n b{text-align:right;font-size:11px;color:#e6dcff;white-space:nowrap}.mp-n b em{font-style:normal;font-size:9px;color:#bba6ee}
 .mp-n .mp-bar{margin:0}
 .mp-estado .h{color:#ff9ee0}
 .mp-estado p{font-size:12.5px;line-height:1.35;font-weight:700;color:#efe6ff;overflow-wrap:anywhere}
