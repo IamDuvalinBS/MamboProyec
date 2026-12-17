@@ -23,6 +23,7 @@ const GRUPOS: Group[] = [
   { titulo: 'GACHA', icono: '🎴', descripcion: 'Colecciona waifus, pokémon, brawlers y más.', categorias: ['Gacha'], alias: ['gacha', 'rw', 'pokemon', 'brawl'] },
   { titulo: 'WAIFUS', icono: '💖', descripcion: 'Tira, reclama, colecciona y vota por tus waifus.', categorias: ['Waifu'], alias: ['waifus', 'waifu'] },
   { titulo: 'PETS', icono: '🐾', descripcion: 'Incuba huevos, cuida a tus mascotas y mira cómo crecen.', categorias: ['Pets'], alias: ['pets', 'pet', 'mascotas', 'mascota'] },
+  { titulo: 'RACHITA', icono: '🔥', descripcion: 'Cuiden entre dos una mascota de racha.', categorias: ['Rachita'], alias: ['rachita', 'racha'] },
   { titulo: 'CARS', icono: '🏎️', descripcion: 'Compra, colecciona y vende carritos en miniatura.', categorias: ['Cars'], alias: ['cars', 'car', 'carros', 'carro', 'autos'] },
   { titulo: 'GRUPOS', icono: '👥', descripcion: 'Administración y utilidades para tus grupos.', categorias: ['Grupos'], alias: ['grupos', 'grupo', 'groups', 'group'] },
   { titulo: 'PERFIL', icono: '👤', descripcion: 'Personaliza y consulta tu perfil.', categorias: ['Perfil'], alias: ['perfil', 'profile'] },
