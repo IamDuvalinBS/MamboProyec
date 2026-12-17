@@ -152,11 +152,12 @@ function cacheChica() {
       const e = mapa.get(k)
       if (!e) return undefined
       if (Date.now() > e.vence) { mapa.delete(k); return undefined }
+      mapa.delete(k); mapa.set(k, e) // lo más usado sale al último
       return e.valor
     },
     set: (k: string, valor: unknown) => {
       if (mapa.size >= CACHE_CLAVES_MAX && !mapa.has(k)) mapa.delete(mapa.keys().next().value as string)
-      mapa.set(k, { valor, vence: Date.now() + 10 * 60_000 })
+      mapa.set(k, { valor, vence: Date.now() + 30 * 60_000 })
     },
     del: (k: string) => void mapa.delete(k),
     flushAll: () => mapa.clear()
@@ -367,6 +368,11 @@ function enlazarPrincipal(sock: Sock) {
     }
   })
   sock.ev.on('groups.upsert', (list: any[]) => list.forEach(g => g.id && G.principal.grupos?.add(g.id)))
+  // Si sacan al principal de un grupo, los subbots dejan de esperarlo ahí
+  sock.ev.on('group-participants.update', ({ id, participants, action }: any) => {
+    if (action !== 'remove') return
+    if ((participants || []).some((p: any) => G.principal.ids.has(idDe(typeof p === 'string' ? p : p?.id)))) G.principal.grupos?.delete(id)
+  })
   // core/connection.ts ya baja todos los grupos del principal al conectar: se aprovecha esa misma consulta (sin pedirla dos veces)
   const original = sock.groupFetchAllParticipating?.bind(sock)
   if (original) {
@@ -406,8 +412,9 @@ const cacheDispositivos = {
     return e.v
   },
   set: (k: string, v: unknown) => {
+    G.dispositivos.delete(k)
     if (G.dispositivos.size >= 1500) G.dispositivos.delete(G.dispositivos.keys().next().value as string)
-    G.dispositivos.set(k, { v, vence: Date.now() + 5 * 60_000 })
+    G.dispositivos.set(k, { v, vence: Date.now() + 30 * 60_000 })
   },
   del: (k: string) => void G.dispositivos.delete(k),
   flushAll: () => G.dispositivos.clear()
@@ -533,7 +540,8 @@ const nuevaEntrada = (numero: string, extra: Partial<Entrada> = {}): Entrada => 
   credsPendiente: false, vinculando: null, codigoPedido: false, conectando: false, ...extra
 })
 
-const esperaReintento = (e: Entrada) => Math.min(REINTENTO_MAX_MS, REINTENTO_BASE_MS * 2 ** Math.min(e.reintentos++, 4))
+// El extra al azar evita que todos los subbots reconecten en el mismo instante tras un corte de internet
+const esperaReintento = (e: Entrada) => Math.min(REINTENTO_MAX_MS, REINTENTO_BASE_MS * 2 ** Math.min(e.reintentos++, 4)) + Math.floor(Math.random() * 4000)
 
 function liberar(entrada: Entrada) {
   if (entrada.temporizador) clearTimeout(entrada.temporizador)
