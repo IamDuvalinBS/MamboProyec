@@ -6,10 +6,11 @@ import { getAccount, saveAccount, groupCfg, isBanned } from './database.js'
 import { resolveMessage } from './identity.js'
 import { isFunado } from './funados.js'
 import { getGroup, findParticipant, findBot } from './groups.js'
-import { denied } from './style.js'
+import { denied, avisoPremium } from './style.js'
 import { rememberName } from './profile.js'
 import { unwrapMessage, getText, getButtonId, isOwner as ownerCheck, isDueno as duenoCheck, number, sleep } from './utils.js'
 import { log, errMsg } from './logger.js'
+import { estadoPremium } from './web.js'
 import type { Ctx, Msg, Sock } from './types.js'
 
 const DEBUG = process.env.DEBUG_MSG === '1' // préndelo con: DEBUG_MSG=1 npm start
@@ -61,7 +62,7 @@ const warnOff = (group: string, name: string) => {
 // ───── Canales (@newsletter) ─────
 // Solo los admins publican en un canal, y el bot necesita ser admin para poder contestar.
 // Estas categorías usan la cuenta o los datos de una persona/grupo, y en un canal no se sabe quién escribió.
-const SIN_CANAL = new Set(['economia', 'trabajos', 'gacha', 'casino', 'apuestas', 'negocios', 'pets', 'perfil', 'grupos', 'subbots', 'owner'])
+const SIN_CANAL = new Set(['economia', 'trabajos', 'gacha', 'casino', 'apuestas', 'negocios', 'pets', 'perfil', 'grupos', 'subbots', 'owner', 'anime'])
 const rolCanal = new Map<string, { admin: boolean; at: number }>()
 
 async function botEsAdminCanal(sock: Sock, jid: string): Promise<boolean> {
@@ -198,7 +199,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
     return reply(denied('Este comando fue desactivado por mi Owner, intenta más tarde.'))
   }
 
-  if (isChannel && (SIN_CANAL.has(cmd.category!) || cmd.owner || cmd.dueno || cmd.group || cmd.private)) {
+  if (isChannel && (SIN_CANAL.has(cmd.category!) || cmd.owner || cmd.dueno || cmd.group || cmd.private || cmd.premium)) {
     return reply('❌ Ese comando no funciona en canales, úsalo en un grupo o en privado.')
   }
 
@@ -207,6 +208,11 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   if (cmd.owner && !ctx.isOwner) return reply(denied('Este comando solo puede ser utilizado por owners.'))
   if (cmd.group && !isGroup) return reply(denied('Este comando solo funciona en grupos.'))
   if (cmd.private && isGroup) return reply(denied('Este comando solo funciona en privado.'))
+  // Comandos premium (+18, etc.): los owners siempre pueden; los demás necesitan premium activo en la página
+  if (cmd.premium && !ctx.isOwner) {
+    const estado = await estadoPremium(ctx.number)
+    if (!estado.premium) return reply(denied(avisoPremium(estado, ctx.usedPrefix, config.webLink)))
+  }
 
   // La cuenta se pide ya, en paralelo con los datos del grupo: así no se esperan una detrás de la otra
   // En un canal no hay usuario: se usa una cuenta vacía que no se guarda

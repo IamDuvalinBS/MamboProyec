@@ -106,3 +106,20 @@ export async function sendProductCard(sock: Sock, jid: string, { image, title, d
     return false
   }
 }
+
+/** Texto cuando alguien sin premium usa un comando premium. `estado` es lo que contestó la página. */
+export function avisoPremium(estado: { vinculado: boolean; error?: boolean }, prefijo: string, webLink: string): string {
+  const web = webLink.split('?')[0]
+  if (estado.error) return 'No pude comprobar tu premium ahora mismo (la página no respondió). Inténtalo en un momento.'
+  if (!estado.vinculado) {
+    return [
+      'Este comando es *premium* 💎.',
+      `El premium dura 15 días y se gana con una misión en la página (sección *Misiones*): ${web}`,
+      '',
+      `1. Entra a la página y, en tu *Perfil*, genera el código de *Mi WhatsApp*.`,
+      `2. Escríbeme en privado: *${prefijo}vincular CÓDIGO*`,
+      '3. Completa la misión Premium en *Misiones*.'
+    ].join('\n')
+  }
+  return `Este comando es *premium* 💎 y tu premium no está activo (o ya venció).\nCompleta la misión Premium en la sección *Misiones*: ${web}`
+}

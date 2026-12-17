@@ -75,6 +75,8 @@ export interface Plugin {
   owner?: boolean
   /** Solo dueños (comandos riesgosos). Los owners no pueden. */
   dueno?: boolean
+  /** Solo premium (se consigue en la página, sección Misiones, y dura 15 días). Los owners siempre pueden. */
+  premium?: boolean
   group?: boolean
   private?: boolean
   admin?: boolean
