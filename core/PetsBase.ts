@@ -1241,12 +1241,10 @@ function rostro(especie: string, p: Paleta, animo: string, dormido: boolean, moj
   if (dormido) {
     ojos = `<g stroke="#2a1c1a" stroke-width="3" stroke-linecap="round" fill="none"><path d="M${-sep - 6} ${ojo + 1}Q${-sep} ${ojo + 7} ${-sep + 6} ${ojo + 1}"/><path d="M${sep - 6} ${ojo + 1}Q${sep} ${ojo + 7} ${sep + 6} ${ojo + 1}"/></g>`;
   } else {
-    const felino = (x: number, iris: string) => `<ellipse cx="${x}" cy="${ojo}" rx="7" ry="8.5" fill="${iris}"/><ellipse cx="${x}" cy="${ojo}" rx="2.6" ry="7" fill="#2a1c1a"/><circle cx="${x - 2.2}" cy="${ojo - 3}" r="2.4" fill="#fff"/>`;
-    const comun = (x: number, rx = 6, ry = 7.6) => `<ellipse cx="${x}" cy="${ojo}" rx="${rx}" ry="${ry}" fill="#2a1c1a"/><circle cx="${x - 1.8}" cy="${ojo - 2.8}" r="2.5" fill="#fff"/><circle cx="${x + 2}" cy="${ojo + 2.6}" r="1.2" fill="#fff"/>`;
+    const felino = (x: number, iris: string) => `<ellipse cx="${x}" cy="${ojo}" rx="8.2" ry="10" fill="${iris}"/><ellipse cx="${x}" cy="${ojo}" rx="3.6" ry="8.4" fill="#2a1c1a"/><circle cx="${x - 2.6}" cy="${ojo - 3.6}" r="3.4" fill="#fff"/><circle cx="${x + 2.6}" cy="${ojo + 3.4}" r="1.5" fill="#fff"/>`;
+    const comun = (x: number, rx = 8, ry = 9.8) => `<ellipse cx="${x}" cy="${ojo}" rx="${rx}" ry="${ry}" fill="#2a1c1a"/><ellipse cx="${x}" cy="${ojo + 3}" rx="${rx - 1.6}" ry="${ry - 4.6}" fill="#6b3f8f" opacity=".55"/><circle cx="${x - 2.4}" cy="${ojo - 3.6}" r="3.6" fill="#fff"/><circle cx="${x + 2.8}" cy="${ojo + 3.4}" r="1.7" fill="#fff"/><circle cx="${x + 3.4}" cy="${ojo - 4}" r=".9" fill="#fff"/>`;
     const unOjo = (x: number) => {
-      if (especie === "gato") return felino(x, "#e9b92f");
-      if (especie === "dragon") return felino(x, "#f2c94c");
-      if (especie === "ajolote") return comun(x, 5.4, 6.4);
+      if (especie === "ajolote") return comun(x, 7, 8.4);
       return comun(x);
     };
     ojos = unOjo(-sep) + unOjo(sep);
@@ -1254,8 +1252,8 @@ function rostro(especie: string, p: Paleta, animo: string, dormido: boolean, moj
       ojos += `<g stroke="${especie === "pinguino" ? "#8793ad" : p.oscuro}" stroke-width="2.4" stroke-linecap="round"><path d="M${-sep - 7} ${ojo - 11}L${-sep + 5} ${ojo - 14}"/><path d="M${sep + 7} ${ojo - 11}L${sep - 5} ${ojo - 14}"/></g>`;
     }
   }
-  const op = animo === "feliz" || dormido ? 0.55 : 0.3;
-  const rubor = `<ellipse cx="${-sep - 8}" cy="${ojo + 13}" rx="6" ry="3.6" fill="#ff8aa5" opacity="${op}"/><ellipse cx="${sep + 8}" cy="${ojo + 13}" rx="6" ry="3.6" fill="#ff8aa5" opacity="${op}"/>`;
+  const op = animo === "feliz" || dormido ? 0.8 : 0.55;
+  const rubor = `<ellipse cx="${-sep - 9}" cy="${ojo + 13}" rx="7.5" ry="4.4" fill="#ff7fa8" opacity="${op}"/><ellipse cx="${sep + 9}" cy="${ojo + 13}" rx="7.5" ry="4.4" fill="#ff7fa8" opacity="${op}"/>`;
 
   const ny = especie === "perro" ? 10 : especie === "gato" ? 11 : 12;
   const my = ny + 3;
@@ -1319,6 +1317,11 @@ function accesoriosCabeza(equipo: Record<string, string>, especie: string): stri
 
 function accesoriosCuello(equipo: Record<string, string>, y: number): string {
   let s = "";
+  if (!equipo.cuello) {
+    s += `<path d="M-27 ${y - 2}Q0 ${y + 12} 27 ${y - 2}" fill="none" stroke="#ff5fae" stroke-width="6" stroke-linecap="round"/>`
+      + `<path d="M-20 ${y + 1}Q0 ${y + 10} 20 ${y + 1}" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-dasharray="1 5" stroke-linecap="round" opacity=".8"/>`
+      + `<circle cx="0" cy="${y + 8.5}" r="5.2" fill="#ffd23f" stroke="#c9962b" stroke-width="1.5"/><path d="M-3.4 ${y + 8.5}h6.8M0 ${y + 8.5}v3" stroke="#c9962b" stroke-width="1.2"/><circle cx="-1.6" cy="${y + 6.6}" r="1.2" fill="#fff" opacity=".9"/>`;
+  }
   if (equipo.cuello === "collar") {
     s += `<path d="M-30 ${y - 3}Q0 ${y + 13} 30 ${y - 3}" fill="none" stroke="#d93b4b" stroke-width="6" stroke-linecap="round"/>`
       + `<circle cx="0" cy="${y + 8}" r="5" fill="#ffd23f" stroke="#c9962b" stroke-width="1.5"/>`;
@@ -1377,22 +1380,24 @@ const LUPA = `<g><animateTransform attributeName="transform" type="rotate" value
 
 export interface OpcionesSvgMascota { especie: string; etapa?: string; dormido?: boolean; animo?: string; mojado?: boolean; equipo?: Record<string, string>; uid?: string; x?: number; y?: number; k?: number; buscando?: boolean }
 
+const chibi = (c: string) => `<g transform="translate(100 176) scale(.86) translate(-100 -176)">${c}</g>`;
+
 export function svgMascota({ especie, etapa = "adulto", dormido = false, animo = "normal", mojado = false, equipo = {}, uid = "a", x = 100, y = 180, k = 1, buscando = false }: OpcionesSvgMascota): string {
   const p = PALETAS[especie];
   const e = ETAPAS.find((t) => t.id === etapa) || ETAPAS[2];
   const ch = e.cabeza;
-  const cuelloY = 84 + 33 * ch;
+  const cuelloY = 98 + 33 * ch * 1.12;
   const cabeza = cabezaBase(especie, p);
   const cara = rostro(especie, p, animo, dormido, mojado);
   const zzz = dormido
     ? `<g class="zz" fill="#6b7fd6" font-weight="800" font-family="system-ui,sans-serif"><text x="150" y="60" font-size="20">Z</text><text x="166" y="42" font-size="15">z</text><text x="178" y="28" font-size="11">z</text></g>`
     : "";
-  return `<g transform="translate(${x} ${y}) scale(${(k * e.escala).toFixed(3)}) translate(-100 -180)">`
+  return `<g class="pt" transform="translate(${x} ${y}) scale(${(k * e.escala).toFixed(3)}) translate(-100 -180)">`
     + `<ellipse cx="100" cy="179" rx="56" ry="8" fill="#000" opacity=".16"/>`
-    + colas(especie, p, uid)
+    + chibi(colas(especie, p, uid))
     + `<g>${dormido ? `<animateTransform attributeName="transform" type="translate" values="0 0;0 1.6;0 0" dur="3.2s" repeatCount="indefinite"/>` : ""}`
-    + cuerpo(especie, p, equipo)
-    + `<g transform="translate(100 84) scale(${ch})"><g>`
+    + chibi(cuerpo(especie, p, equipo))
+    + `<g transform="translate(100 98) scale(${(ch * 1.12).toFixed(3)})"><g>`
     + (dormido
       ? `<animateTransform attributeName="transform" type="translate" values="0 0;0 2;0 0" dur="3.2s" repeatCount="indefinite"/>`
       : buscando
@@ -1669,11 +1674,9 @@ function duracion(ms: number): string {
   return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
 }
 
-const colorBarra = (v: number) => (v > 60 ? "#4cc46a" : v > 30 ? "#f3a53b" : "#e5534b");
-
-function barra(icono: string, titulo: string, valor: number): string {
+function barra(icono: string, titulo: string, valor: number, clase: string): string {
   const v = Math.round(valor);
-  return `<div class="nec"><span class="ni">${icono}</span><span class="nt">${titulo}</span><div class="bar"><i style="width:${v}%;background:${colorBarra(v)}"></i></div><b>${v}</b></div>`;
+  return `<div class="mp-n"><span class="mp-ni">${icono}</span><span class="mp-nt">${titulo}</span><div class="mp-bar ${clase}${v <= 25 ? " low" : ""}"><i style="width:${v}%"></i></div><b>${v} / 100</b></div>`;
 }
 
 function animoDe(m: Mascota, estado: { clave: string }): string {
@@ -1696,94 +1699,207 @@ function textoClimaZona(c: ClimaZona | null | undefined): string {
   return `${NOMBRE_CLIMA[c.tipo](c)}${c.temperatura !== null ? ` · ${Math.round(c.temperatura)}°` : ""}${c.esDia ? "" : " · noche"}`;
 }
 
-interface CtxHtml { ahora: number; llueve: boolean; noche: boolean; climaZonas: Record<string, ClimaZona> | null; flauta: boolean }
+interface CtxHtml { ahora: number; llueve: boolean; noche: boolean; climaZonas: Record<string, ClimaZona> | null; flauta: boolean; est: EstadoPets; nombre: string; cartera: number | null; huevos: number }
+
+const FRASE_ESTADO: Record<string, (n: string) => string> = {
+  dormido: (n) => `${n} está durmiendo. Shhh... 💤`,
+  hambriento: (n) => `${n} tiene mucha hambre. ¡Dale de comer!`,
+  cansado: (n) => `${n} está agotado y necesita dormir.`,
+  aburrido: (n) => `${n} está aburrido. ¡Quiere jugar!`,
+  sucio: (n) => `${n} está sucio. ¡Hora del baño!`,
+  mojado: (n) => `${n} se está mojando con la lluvia.`,
+  impermeable: (n) => `${n} está protegido con su impermeable. 😎`,
+  feliz: (n) => `${n} está muy feliz contigo. ¡Quiere jugar!`,
+  tranquilo: (n) => `${n} está tranquilo, aquí contigo.`
+};
+const ETIQUETA_ESTADO: Record<string, string> = {
+  dormido: "Durmiendo", hambriento: "Hambriento", cansado: "Agotado", aburrido: "Aburrido", sucio: "Sucio",
+  mojado: "Mojado", impermeable: "Protegido", feliz: "Feliz", tranquilo: "Tranquilo", explorando: "Explorando", perdida: "Perdida", listo: "De vuelta"
+};
+
+const compacto = (n: number | null): string => (n === null ? "—" : n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : Math.round(n).toLocaleString("en-US"));
+
+/** Cabecita de la mascota recortada para avatares y miniaturas. */
+function svgCabecita(m: Mascota, uid: string): string {
+  const e = ETAPAS.find((t) => t.id === etapaDe(m.crec).id) || ETAPAS[2];
+  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">${svgMascota({
+    especie: m.especie, etapa: e.id, dormido: m.dormido, animo: felicidad(m) >= 70 ? "feliz" : "normal", equipo: m.equipo, uid, x: 50, y: 106, k: 0.58 / e.escala
+  })}</svg>`;
+}
+
+/** Habitación acogedora donde descansa la mascota (de noche, de día o con lluvia en la ventana). */
+function svgHabitacion({ especie, etapa, dormido, animo, mojado, equipo, noche, llueve, hambre, uid }: { especie: string; etapa: string; dormido: boolean; animo: string; mojado: boolean; equipo: Record<string, string>; noche: boolean; llueve: boolean; hambre: number; uid: string }): string {
+  const cieloA = llueve ? "#6c7a96" : noche ? "#150f3d" : "#8fd3ff";
+  const cieloB = llueve ? "#a6b2c8" : noche ? "#3d2c86" : "#eaf8ff";
+  const yHilo = (x: number) => 9 + 13 * Math.sin((x / 320) * Math.PI * 3);
+  const colores = ["#ff7fc2", "#ffd35a", "#7fe3ff", "#c79bff"];
+  const luces = `<path d="${Array.from({ length: 33 }, (_, i) => `${i ? "L" : "M"}${i * 10} ${yHilo(i * 10).toFixed(1)}`).join("")}" fill="none" stroke="#7d5ad0" stroke-width="1.6"/>`
+    + Array.from({ length: 10 }, (_, i) => { const x = 14 + i * 32; const y = yHilo(x); return `<g class="mp-tw" style="animation-delay:-${(i * 0.37).toFixed(2)}s"><circle cx="${x}" cy="${(y + 6).toFixed(1)}" r="9" fill="${colores[i % 4]}" opacity=".22"/><circle cx="${x}" cy="${(y + 5).toFixed(1)}" r="4" fill="${colores[i % 4]}"/></g>`; }).join("");
+  const brillo = (x: number, y: number, r: number, d: number, c = "#fff") => `<path class="mp-tw" style="animation-delay:-${d}s" d="M${x} ${y - r}Q${x} ${y} ${x + r} ${y}Q${x} ${y} ${x} ${y + r}Q${x} ${y} ${x - r} ${y}Q${x} ${y} ${x} ${y - r}Z" fill="${c}"/>`;
+  let s = `<svg viewBox="0 0 320 254" xmlns="http://www.w3.org/2000/svg" class="mp-svg" role="img">`
+    + `<defs><linearGradient id="pa${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1a5e"/><stop offset="1" stop-color="#4b2f8e"/></linearGradient>`
+    + `<linearGradient id="vn${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${cieloA}"/><stop offset="1" stop-color="${cieloB}"/></linearGradient>`
+    + `<radialGradient id="lz${uid}" cx=".5" cy=".55" r=".6"><stop offset="0" stop-color="#ffb3e6" stop-opacity=".45"/><stop offset="1" stop-color="#ffb3e6" stop-opacity="0"/></radialGradient></defs>`
+    + `<rect width="320" height="254" fill="url(#pa${uid})"/>`
+    + `<g fill="#ffffff" opacity=".07"><circle cx="30" cy="30" r="2"/><circle cx="290" cy="20" r="2"/><circle cx="270" cy="95" r="1.6"/></g>`
+    + luces
+    // ventana
+    + `<rect x="92" y="14" width="124" height="102" rx="16" fill="#6f4cc0"/><rect x="99" y="21" width="110" height="88" rx="11" fill="url(#vn${uid})"/>`;
+  if (noche && !llueve) {
+    s += `<circle cx="150" cy="54" r="17" fill="#ffd98a"/><circle cx="158" cy="48" r="15" fill="#1d1450"/>`
+      + `<g fill="#fff" class="mp-tw"><circle cx="118" cy="38" r="1.6"/><circle cx="184" cy="40" r="1.4"/><circle cx="196" cy="72" r="1.6"/><circle cx="120" cy="86" r="1.3"/></g>`
+      + `<path d="M178 52l2.2 5 5 2.2-5 2.2-2.2 5-2.2-5-5-2.2 5-2.2z" fill="#ffd98a"/>`;
+  } else if (!llueve) {
+    s += `<circle cx="178" cy="48" r="15" fill="#ffe27a"/><circle cx="178" cy="48" r="22" fill="#ffe27a" opacity=".3"/><g fill="#fff" opacity=".95"><ellipse cx="128" cy="70" rx="20" ry="8"/><ellipse cx="142" cy="64" rx="13" ry="8"/></g>`;
+  } else {
+    s += `<g fill="#5d6b80"><ellipse cx="130" cy="44" rx="24" ry="10"/><ellipse cx="170" cy="38" rx="28" ry="11"/></g>`
+      + `<g class="lluvia" stroke="#e8f4ff" stroke-width="1.6" stroke-linecap="round" opacity=".85">`
+      + Array.from({ length: 12 }, (_, i) => `<line x1="${102 + i * 9}" y1="22" x2="${98 + i * 9}" y2="32" style="animation-delay:-${((i * 0.27) % 1).toFixed(2)}s"/>`).join("")
+      + `</g>`;
+  }
+  s += `<path d="M154 21V109M99 65H209" stroke="#6f4cc0" stroke-width="5"/><rect x="86" y="112" width="136" height="9" rx="4.5" fill="#7d5ad0"/>`
+    // piso
+    + `<rect y="170" width="320" height="84" fill="#35206b"/><path d="M0 170H320" stroke="#7d5ad0" stroke-width="3"/>`
+    + `<g stroke="#4a2f8f" stroke-width="2" opacity=".7"><path d="M60 170L30 254M160 170V254M260 170L290 254"/></g>`
+    // planta
+    + `<g><path d="M30 178h32l-4 34H34z" fill="#a8613f"/><rect x="27" y="173" width="38" height="8" rx="4" fill="#c27a52"/>`
+    + `<path d="M46 174Q30 150 24 124Q42 132 46 174Z" fill="#3fa76f"/><path d="M46 174Q50 140 66 118Q66 146 46 174Z" fill="#52c488"/><path d="M46 174Q40 146 44 112Q58 140 46 174Z" fill="#2f8f5b"/></g>`
+    // poste rascador
+    + `<g><rect x="244" y="196" width="46" height="12" rx="6" fill="#6a45b8"/><rect x="260" y="104" width="14" height="96" fill="#8a64d8"/>`
+    + `<path d="M260 118h14M260 136h14M260 154h14M260 172h14M260 190h14" stroke="#6a45b8" stroke-width="3"/>`
+    + `<rect x="236" y="98" width="62" height="14" rx="7" fill="#7a55c8"/><path d="M276 112V138" stroke="#e8c97a" stroke-width="2"/><circle cx="276" cy="143" r="7" fill="#ff7fc2"/></g>`
+    // plato
+    + `<g><ellipse cx="62" cy="206" rx="26" ry="7" fill="#6a45b8"/><path d="M36 200H88Q86 214 62 214Q38 214 36 200Z" fill="#8a64d8"/>`
+    + (hambre > 25 ? `<ellipse cx="62" cy="200" rx="22" ry="5" fill="#8a5a3a"/><g fill="#b87c52"><circle cx="52" cy="198" r="3"/><circle cx="62" cy="196" r="3"/><circle cx="72" cy="198" r="3"/></g>` : `<ellipse cx="62" cy="200" rx="22" ry="5" fill="#4b2f8e"/>`)
+    + `<g fill="#e9defd" opacity=".85"><ellipse cx="62" cy="207" rx="4" ry="3.2"/><circle cx="54" cy="203" r="1.6"/><circle cx="60" cy="201" r="1.6"/><circle cx="66" cy="201" r="1.6"/><circle cx="71" cy="203" r="1.6"/></g></g>`
+    // cojín y bola de estambre
+    + `<ellipse cx="160" cy="196" rx="74" ry="17" fill="#5b3aa5"/><ellipse cx="160" cy="188" rx="70" ry="15" fill="#8d68e6"/><ellipse cx="160" cy="185" rx="56" ry="9" fill="#a688f2" opacity=".75"/>`
+    + `<ellipse cx="160" cy="182" rx="95" ry="36" fill="url(#lz${uid})"/>`
+    + `<g><circle cx="262" cy="206" r="12" fill="#8a64d8"/><path d="M252 202Q262 196 272 204M251 208Q262 214 273 208M256 197Q268 200 270 212" stroke="#c9b0ff" stroke-width="2" fill="none"/><path d="M270 212Q284 214 292 208" stroke="#c9b0ff" stroke-width="2" fill="none"/></g>`
+    + svgMascota({ especie, etapa, dormido, animo, mojado, equipo, uid, x: 160, y: 196, k: 0.98 });
+  // corazoncitos / estrellitas alrededor cuando está contenta
+  if (animo === "feliz" && !dormido) {
+    s += `<g class="mp-fl"><path d="M96 112c-4-6-14-2-9 6 3 4 9 8 9 8s6-4 9-8c5-8-5-12-9-6z" fill="#ff7fb8"/><path d="M226 130c-3-5-11-2-7 5 2 3 7 6 7 6s5-3 7-6c4-7-4-10-7-5z" fill="#ff7fb8" opacity=".85"/></g>`;
+  }
+  s += brillo(112, 140, 7, 0.2, "#ffd9f3") + brillo(214, 150, 6, 1.1, "#d9e6ff") + brillo(70, 100, 5, 0.7) + brillo(250, 84, 6, 1.6, "#ffe9a8") + brillo(188, 128, 4, 0.4);
+  return s + `</svg>`;
+}
 
 function tarjetaMascota(m: Mascota, i: number, ctx: CtxHtml): string {
   const ex = m.expedicion;
   const activa = Boolean(ex && ctx.ahora < ex.fin);
   const zonaEx = ex ? ZONAS[ex.zona] : null;
   const zonaPerdida = m.perdida ? ZONAS[m.perdida.resultado.zona] : null;
-  const estado = zonaPerdida
-    ? { clave: "perdida", texto: "Se perdió", emoji: "🌫️" }
-    : activa
-      ? { clave: "explorando", texto: "Investigando la zona", emoji: "🔍" }
-      : estadoActual(m, ctx.llueve);
+  const base = estadoActual(m, ctx.llueve);
+  const clave = zonaPerdida ? "perdida" : activa ? "explorando" : ex ? "listo" : base.clave;
   const etapa = etapaDe(m.crec);
-  const prog = progresoEtapa(m.crec);
   const esp = ESPECIES[m.especie];
   const rareza = RAREZAS[m.rareza] || RAREZAS.comun;
   const casa = m.casa ? CASAS.niveles[m.casa - 1] : null;
   const climaEx = activa ? ctx.climaZonas?.[ex!.zona] : null;
-  const escenaPerdida = zonaPerdida
+  const n = esc(m.nombre);
+  const num = i + 1;
+  const ocupada = Boolean(zonaPerdida || activa);
+
+  // escena
+  const escena = zonaPerdida
     ? svgEscenaZona({ zona: zonaPerdida.id, clima: ctx.climaZonas?.[zonaPerdida.id], uid: `p${m.id}`, conMascota: false })
       .replace("</svg>", `<text x="160" y="150" text-anchor="middle" font-size="70" opacity=".9">❓</text></svg>`)
-    : null;
-  const escena = escenaPerdida || (activa ? svgEscenaZona({
-    zona: ex!.zona,
-    clima: climaEx,
-    especie: m.especie,
-    etapa: etapa.id,
-    animo: "normal",
-    equipo: m.equipo,
-    uid: `p${m.id}`
-  }) : svgEscena({
-    especie: m.especie,
-    etapa: etapa.id,
-    dormido: m.dormido,
-    animo: animoDe(m, estado),
-    mojado: estado.clave === "mojado",
-    equipo: m.equipo,
-    casa: m.casa,
-    llueve: ctx.llueve,
-    noche: ctx.noche,
-    uid: `p${m.id}`
-  }));
-  const prendas = ESPACIOS.map((e) => ACCESORIOS[m.equipo[e]]).filter(Boolean)
-    .map((a) => `<span class="chip">${a.emoji} ${esc(a.nombre)}</span>`).join("") || `<span class="chip vacio">Sin accesorios</span>`;
+    : activa
+      ? svgEscenaZona({ zona: ex!.zona, clima: climaEx, especie: m.especie, etapa: etapa.id, animo: "normal", equipo: m.equipo, uid: `p${m.id}` })
+      : svgHabitacion({
+        especie: m.especie, etapa: etapa.id, dormido: m.dormido, animo: animoDe(m, base),
+        mojado: base.clave === "mojado", equipo: m.equipo, noche: ctx.noche, llueve: ctx.llueve, hambre: m.hambre, uid: `p${m.id}`
+      });
+  const lugar = zonaPerdida ? "🌫️ Perdida" : activa ? "🔍 Explorando" : casa ? "🏠 En casa" : "🏚️ Sin casa";
+
+  // estado (tarjeta de la derecha)
+  let textoEstado: string;
+  if (zonaPerdida) {
+    textoEstado = `${n} se perdió volviendo de ${zonaPerdida.emoji} ${esc(zonaPerdida.nombre)}. Vuelve sola en ${duracion(Math.max(0, (m.perdida?.vuelve ?? 0) - ctx.ahora))}${ctx.flauta ? " o llámala con .petllamar 🎶" : ""}.`;
+  } else if (activa) {
+    const pct = Math.round(Math.min(1, (ctx.ahora - ex!.inicio) / (ex!.fin - ex!.inicio)) * 100);
+    textoEstado = `${n} investiga ${zonaEx!.emoji} ${esc(zonaEx!.nombre)}. Vuelve en ${duracion(ex!.fin - ctx.ahora)}.<div class="mp-bar xp"><i style="width:${pct}%"></i></div>`;
+  } else if (ex) {
+    textoEstado = `¡${n} volvió de ${zonaEx!.emoji} ${esc(zonaEx!.nombre)}! Usa <b>.petreclamar</b> para ver lo que encontró.`;
+  } else {
+    textoEstado = esc((FRASE_ESTADO[base.clave] || FRASE_ESTADO.tranquilo)(m.nombre));
+  }
+
+  // nivel / XP
+  const nv = nivelDe(m);
+  const total = Math.floor((m.crec || 0) + (m.xp || 0));
+  const piso = xpParaNivel(nv);
+  const techo = xpParaNivel(nv + 1);
+  const pctXp = Math.max(0, Math.min(100, Math.round(((total - piso) / Math.max(1, techo - piso)) * 100)));
+
+  const prendas = ESPACIOS.map((e) => ACCESORIOS[m.equipo[e]]).filter(Boolean).map((a) => `${a.emoji} ${a.nombre}`).join(", ") || "Sin accesorios";
+  const hab = HABILIDADES[m.especie];
   const prep = prepActiva(m, ctx.ahora);
-  const bannerPerdida = zonaPerdida
-    ? `<div class="exp perdida">🌫️ ${esc(m.nombre)} se perdió volviendo de ${zonaPerdida.emoji} ${esc(zonaPerdida.nombre)}. Volverá sola en ${duracion(Math.max(0, (m.perdida?.vuelve ?? 0) - ctx.ahora))} o llámala ahora con <b>.petllamar</b> ${ctx.flauta ? "🎶" : "(necesitas la flauta mágica)"}.</div>`
-    : "";
-  const banner = bannerPerdida || (activa
-    ? `<div class="exp"><div class="ct"><span>🔍 ${zonaEx!.emoji} ${esc(zonaEx!.nombre)}</span><span>Vuelve en ${duracion(ex!.fin - ctx.ahora)}</span></div><div class="bar g"><i style="width:${Math.round(Math.min(1, (ctx.ahora - ex!.inicio) / (ex!.fin - ex!.inicio)) * 100)}%"></i></div><small>${esc(zonaEx!.lugar)} · ${textoClimaZona(climaEx)}</small></div>`
-    : ex
-      ? `<div class="exp listo">✅ ¡${esc(m.nombre)} volvió de ${zonaEx!.emoji} ${esc(zonaEx!.nombre)}! Usa <b>.petreclamar</b> para recibir lo que encontró.</div>`
-      : "");
-  const meta = prog.siguiente
-    ? `Hacia ${esc(prog.siguiente.nombre)}: ${Math.round(prog.fraccion * 100)}%`
-    : "Crecimiento completo";
-  return `<section class="pet" data-estado="${estado.clave}" hidden>
-<div class="escwrap">${escena}<div class="bub"></div></div>
-<div class="fila"><div class="nom"><b>${esc(m.nombre)}</b><small>#${i + 1} · ${esp.emoji} ${esp.nombre}</small></div>
-<div class="ins"><span class="pill nv">Nv ${nivelDe(m)}</span><span class="pill e${etapa.id}">${etapa.nombre}</span><span class="pill cal r${m.rareza}">${rareza.emoji} ${rareza.nombre}</span></div></div>
-<div class="rasgo">✨ ${esc(esp.rasgo)}<br>⭐ ${esc(HABILIDADES[m.especie].nombre)}: ${esc(HABILIDADES[m.especie].texto)} <b>${nivelDe(m) >= NIVEL_HABILIDAD ? "(activa)" : `(Nv ${NIVEL_HABILIDAD})`}</b></div>
-${banner}<div class="est">${estado.emoji} ${estado.texto}<span>Ánimo ${felicidad(m)}%</span></div>
-<div class="crec"><div class="ct"><span>🌱 Crecimiento</span><span>${meta}</span></div><div class="bar g"><i style="width:${Math.round(prog.fraccion * 100)}%"></i></div></div>
-${barra("🍖", "Comida", m.hambre)}${barra(m.dormido ? "😴" : "⚡", "Energía", m.energia)}${barra("🎾", "Diversión", m.diversion)}${barra("🫧", "Limpieza", m.limpieza)}
-<div class="chips">${prep ? `<span class="chip prep">🛡️ Preparado ×${prep}</span>` : ""}<span class="chip casa">${casa ? `🏠 ${esc(casa.nombre)}` : "🏚️ Sin casa"}</span>${prendas}</div>
-<div class="cmds">${zonaPerdida ? "Está perdida; no puede hacer nada hasta que regrese." : activa ? "Está explorando; no puede jugar, comer ni dormir hasta que vuelva." : `Usa <b>.petalimentar ${i + 1}</b> · <b>.petjugar ${i + 1}</b> · <b>.petbañar ${i + 1}</b> · <b>.${m.dormido ? "petdespertar" : "petdormir"} ${i + 1}</b> · <b>.petinvestigar</b>`}</div>
+  const infoPata = `${esp.emoji} ${esp.nombre} · ${etapa.nombre} · ${rareza.emoji} ${rareza.nombre}\n✨ ${esp.rasgo}\n⭐ ${hab.nombre}: ${hab.texto} ${nv >= NIVEL_HABILIDAD ? "(activa)" : `(Nv ${NIVEL_HABILIDAD})`}\n${casa ? `🏠 ${casa.nombre}` : "🏚️ Sin casa"}${prep ? ` · 🛡️ Preparado ×${prep}` : ""}`;
+  const prog = progresoEtapa(m.crec);
+  const crec = prog.siguiente ? `🌱 Hacia ${prog.siguiente.nombre}: ${Math.round(prog.fraccion * 100)}%` : "🌱 Crecimiento completo";
+
+  const accion = (cls: string, icono: string, texto: string, cmd: string) =>
+    `<button class="mp-ac ${cls}${ocupada ? " dis" : ""}" data-t="${esc(ocupada ? `${m.nombre} está ${zonaPerdida ? "perdida" : "explorando"} y no puede hacer eso ahora.` : `Para esto escribe en el chat:\n.${cmd} ${num}`)}"><span>${icono}</span>${texto}</button>`;
+
+  const totalMascotas = ctx.est.mascotas.length;
+  return `<section class="mp-pet" data-estado="${clave}" hidden>
+<div class="mp-r2"><div class="mp-card mp-perfil"><div class="mp-av">${svgCabecita(m, `a${m.id}`)}</div><div><b>${esc(ctx.nombre)}</b><small>🐾 Cuidador de mascotas</small></div></div>
+<div class="mp-card mp-lvl"><div class="t"><b>Nivel</b><span class="mp-star"><em>${nv}</em></span></div><div class="mp-bar xp"><i style="width:${pctXp}%"></i></div><small>XP ${total} / ${techo}</small></div></div>
+<div class="mp-r3"><div class="mp-card mp-st"><span class="ic">🐾</span><div><small>Mis mascotas</small><b>${totalMascotas} / ${MAX_MASCOTAS}</b></div></div>
+<div class="mp-card mp-st"><span class="ic">🪙</span><div><small>Cartera</small><b class="${compacto(ctx.cartera).length > 7 ? "sm" : ""}">${compacto(ctx.cartera)}</b></div></div>
+<div class="mp-card mp-st"><span class="ic">🥚</span><div><small>Huevos</small><b>${ctx.huevos}</b></div></div></div>
+<div class="mp-scene r${m.rareza}"><div class="mp-esc">${escena}<div class="mp-bub"></div></div>
+<div class="mp-lugar"><span>${lugar.split(" ")[0]}</span>${lugar.split(" ").slice(1).join(" ")}</div>
+<div class="mp-side"><button data-t="${esc(`${m.nombre} · Ánimo ${felicidad(m)}%\n${crec}`)}">❤️</button><button data-t="${esc(`Accesorios de ${m.nombre}:\n${prendas}\n(.petequipar ${num} <accesorio>)`)}">👕</button><button data-t="${esc(infoPata)}">🐾</button></div>
+<div class="mp-plate"><b>${n} <i data-t="${esc(`Cambia el nombre con:\n.petnombre ${num} <nombre>`)}">✏️</i></b><span>${esp.emoji} ${esp.nombre} · ${ETIQUETA_ESTADO[clave]}</span></div></div>
+<div class="mp-r2 mp-info"><div class="mp-card mp-needs">${barra("🍖", "Hambre", m.hambre, "ham")}${barra("🎾", "Diversión", m.diversion, "div")}${barra("🫧", "Limpieza", m.limpieza, "lim")}${barra(m.dormido ? "😴" : "⚡", "Energía", m.energia, "ene")}</div>
+<div class="mp-card mp-estado"><div class="h">💗 <b>Estado</b></div><p>${textoEstado}</p><small>Ánimo ${felicidad(m)}% · ${rareza.emoji} ${rareza.nombre}</small></div></div>
+<div class="mp-acts">${accion("a1", "🍽️", "Alimentar", "petalimentar")}${accion("a2", "🎾", "Jugar", "petjugar")}${accion("a3", "🫧", "Bañar", "petbañar")}${accion("a4", m.dormido ? "☀️" : "🌙", m.dormido ? "Despertar" : "Dormir", m.dormido ? "petdespertar" : "petdormir")}</div>
 </section>`;
+}
+
+function tiendaOtras(est: EstadoPets, ctx: CtxHtml): string {
+  const otras = est.mascotas.map((m, i) => `<button class="mp-tile" data-i="${i}"><div class="mp-av">${svgCabecita(m, `t${m.id}`)}</div><b>${esc(m.nombre)}</b><small>Nv. ${nivelDe(m)}</small><i class="${felicidad(m) >= 60 ? "ok" : ""}">♥</i></button>`);
+  const nuevo = est.mascotas.length < MAX_MASCOTAS
+    ? `<button class="mp-tile nuevo" data-t="${esc("¿Quieres otra mascota?\nCompra un huevo con .pettienda")}"><div class="mp-av">🥚</div><b>Nueva</b><small>${est.mascotas.length}/${MAX_MASCOTAS}</small></button>`
+    : "";
+  return est.mascotas.length ? `<div class="mp-card mp-otras"><div class="h">🐾 <b>Mis otras mascotas</b></div><div class="mp-fila">${otras.join("")}${nuevo}</div></div>` : "";
 }
 
 function bloqueIncubadora(est: EstadoPets, ahora: number): string {
   const inc = estadoIncubadora(est, ahora);
-  if (!inc) return "";
+  if (!inc) return `<div class="mp-card mp-vacio">🔥 Aún no tienes incubadora.<br><small>Cómprala con .petcomprar incubadora</small></div>`;
   const filas = inc.huevos.map((h) => {
     const dato = HUEVOS[h.tipo];
-    return `<div class="egg"><span>${dato.emoji} ${dato.nombre}</span><div class="bar g"><i style="width:${Math.round(h.fraccion * 100)}%"></i></div><b>${h.listo ? "¡Listo!" : duracion(h.restante)}</b></div>`;
+    return `<div class="mp-egg"><span>${dato.emoji} ${dato.nombre}</span><div class="mp-bar xp"><i style="width:${Math.round(h.fraccion * 100)}%"></i></div><b>${h.listo ? "¡Listo!" : duracion(h.restante)}</b></div>`;
   }).join("");
   const libres = inc.nivel.espacios - inc.huevos.length;
-  return `<div class="caja"><div class="ct2">🔥 ${esc(inc.nivel.nombre)} · nivel ${inc.nivel.nivel}</div>${filas}${libres > 0 ? `<div class="libre">${libres} espacio${libres > 1 ? "s" : ""} libre${libres > 1 ? "s" : ""}</div>` : ""}</div>`;
+  return `<div class="mp-card"><div class="h">🔥 <b>${esc(inc.nivel.nombre)}</b> · nivel ${inc.nivel.nivel}</div>${filas}${libres > 0 ? `<small class="mp-libre">${libres} espacio${libres > 1 ? "s" : ""} libre${libres > 1 ? "s" : ""} · .petincubar</small>` : ""}${inc.huevos.some((h) => h.listo) ? `<small class="mp-libre">¡Hay huevos listos! Usa .petnacer</small>` : ""}</div>`;
 }
 
 function bloqueInventario(est: EstadoPets): string {
-  const huevos = Object.entries(HUEVOS).filter(([k]) => est.huevos[k] > 0).map(([k, h]) => `<span class="chip">${h.emoji} ${est.huevos[k]}</span>`);
-  const comida = Object.entries(COMIDAS).filter(([k]) => est.comida[k] > 0).map(([k, c]) => `<span class="chip">${c.emoji} ${est.comida[k]}</span>`);
-  const prendas = Object.entries(ACCESORIOS).filter(([k]) => est.accesorios[k] > 0).map(([k, a]) => `<span class="chip">${a.emoji} ${est.accesorios[k]}</span>`);
-  const jabon = est.jabon > 0 ? [`<span class="chip">${JABON.emoji} ${est.jabon}</span>`] : [];
-  const flauta = est.flauta ? [`<span class="chip">${FLAUTA.emoji} Flauta mágica</span>`] : [];
-  const todo = [...huevos, ...comida, ...jabon, ...flauta, ...prendas];
-  return `<div class="caja"><div class="ct2">🎒 Mochila</div><div class="chips">${todo.join("") || `<span class="chip vacio">Vacía</span>`}</div></div>`;
+  const chip = (e: string, c: number | string) => `<span class="mp-chip">${e} ${c}</span>`;
+  const huevos = Object.entries(HUEVOS).filter(([k]) => est.huevos[k] > 0).map(([k, h]) => chip(h.emoji, est.huevos[k]));
+  const comida = Object.entries(COMIDAS).filter(([k]) => est.comida[k] > 0).map(([k, c]) => chip(c.emoji, est.comida[k]));
+  const prendas = Object.entries(ACCESORIOS).filter(([k]) => est.accesorios[k] > 0).map(([k, a]) => chip(a.emoji, est.accesorios[k]));
+  const extra = [...(est.jabon > 0 ? [chip(JABON.emoji, est.jabon)] : []), ...(est.flauta ? [`<span class="mp-chip">${FLAUTA.emoji} Flauta mágica</span>`] : [])];
+  const botin = Object.entries(est.items || {}).filter(([k, c]) => c > 0 && ITEMS[k]).map(([k, c]) => chip(ITEMS[k].emoji, c));
+  const seccion = (titulo: string, lista: string[]) => (lista.length ? `<div class="mp-card"><div class="h"><b>${titulo}</b></div><div class="mp-chips">${lista.join("")}</div></div>` : "");
+  const todo = seccion("🥚 Huevos", huevos) + seccion("🍖 Comida y cuidados", [...comida, ...extra]) + seccion("🎀 Accesorios", prendas) + seccion("🧭 Botín de expediciones", botin);
+  return todo || `<div class="mp-card mp-vacio">🎒 Tu mochila está vacía.</div>`;
+}
+
+function bloqueTienda(): string {
+  const fila = (e: string, t: string, p: number, x = "") => `<div class="mp-row"><span>${e} ${esc(t)}${x ? `<small>${x}</small>` : ""}</span><b>${compacto(p)}</b></div>`;
+  const huevos = Object.values(HUEVOS).map((h) => fila(h.emoji, h.nombre, h.precio, `${h.horas} h`));
+  const comida = [...Object.values(COMIDAS).map((c) => fila(c.emoji, c.nombre, c.precio, `+${c.hambre} hambre`)), fila(JABON.emoji, JABON.nombre, JABON.precio)];
+  const acc = Object.values(ACCESORIOS).map((a) => fila(a.emoji, a.nombre, a.precio));
+  const casas = [fila("🔥", "Incubadora", INCUBADORA.precio), fila("🏠", "Casa", CASAS.precio)];
+  const sec = (t: string, l: string[]) => `<div class="mp-card"><div class="h"><b>${t}</b></div>${l.join("")}</div>`;
+  return sec("🥚 Huevos", huevos) + sec("🍖 Comida y cuidados", comida) + sec("🎀 Accesorios", acc) + sec("🏡 Hogar", casas)
+    + `<div class="mp-pista">Compra con <b>.petcomprar &lt;artículo&gt;</b> · precios en ${esc(money(0).replace(/^[\d.,]+\s*/, ""))}</div>`;
 }
 
 const CSS = String.raw`*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -1859,33 +1975,147 @@ small{color:#8a735d;font-size:11px}
 .vacioPets{background:#fff;border-radius:20px;padding:18px 14px;text-align:center;box-shadow:0 4px 14px rgba(90,60,20,.18);margin-bottom:10px;line-height:1.5}
 .pie{text-align:center;color:#a0876d;font-size:11px;margin-top:4px}`;
 
-const SCRIPT = String.raw`(function(){
-var tabs=[].slice.call(document.querySelectorAll('.tab')),pets=[].slice.call(document.querySelectorAll('.pet'));
-var F={dormido:['Zzz...','💤 Cinco minutos más...'],hambriento:['¡Tengo mucha hambre!','🍖 ¿Hay comida?'],cansado:['Necesito dormir...','🥱 Estoy agotado'],aburrido:['¿Jugamos?','🎾 Estoy aburrido'],sucio:['Necesito un baño 🫧','Estoy lleno de lodo'],mojado:['Brrr, qué frío','🌧️ Me estoy mojando'],impermeable:['Mi impermeable funciona 😎'],feliz:['¡Qué buen día!','💛 ¡Te quiero!','¡Sigamos jugando!'],tranquilo:['Todo está tranquilo','🙂 Aquí estoy']};
-function ir(i){tabs.forEach(function(t,j){t.classList.toggle('on',j===i)});pets.forEach(function(p,j){p.hidden=j!==i})}
-tabs.forEach(function(t,i){t.onclick=function(){ir(i)}});
-pets.forEach(function(p){var w=p.querySelector('.escwrap'),b=p.querySelector('.bub'),tm;
-w.onclick=function(e){var l=F[p.getAttribute('data-estado')]||F.tranquilo;b.textContent=l[Math.floor(Math.random()*l.length)];b.classList.add('on');clearTimeout(tm);tm=setTimeout(function(){b.classList.remove('on')},2200);
-var r=w.getBoundingClientRect(),h=document.createElement('span');h.className='fl';h.textContent=['💛','✨','💖'][Math.floor(Math.random()*3)];h.style.left=Math.max(5,Math.min(r.width-25,(e.clientX-r.left)-10))+'px';w.appendChild(h);setTimeout(function(){h.remove()},1200)}});
-ir(Math.min(pets.length-1,Math.max(0,__INICIAL__)))})();`;
+const CSS_MP = String.raw`*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{background:#160c33;overflow-x:hidden;overscroll-behavior:none}
+body{color:#f4ecff;font-family:ui-rounded,"Nunito","Quicksand","Segoe UI",system-ui,sans-serif;font-size:13px;padding:8px 8px 84px;width:100%;background:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2790%27 height=%2790%27%3E%3Cg fill=%27%23ffffff%27 fill-opacity=%27.05%27%3E%3Ccircle cx=%2720%27 cy=%2730%27 r=%277%27/%3E%3Ccircle cx=%277%27 cy=%2716%27 r=%273.4%27/%3E%3Ccircle cx=%2716%27 cy=%2712%27 r=%273.4%27/%3E%3Ccircle cx=%2728%27 cy=%2716%27 r=%273.4%27/%3E%3Ccircle cx=%2762%27 cy=%2772%27 r=%277%27/%3E%3Ccircle cx=%2749%27 cy=%2758%27 r=%273.4%27/%3E%3Ccircle cx=%2758%27 cy=%2754%27 r=%273.4%27/%3E%3Ccircle cx=%2770%27 cy=%2758%27 r=%273.4%27/%3E%3C/g%3E%3C/svg%3E"),radial-gradient(circle at 20% 0,#3a1f7a 0,transparent 55%),radial-gradient(circle at 90% 40%,#2a1566 0,transparent 50%),#160c33}
+button{font:inherit;color:inherit;border:0;cursor:pointer;background:none}
+small{color:#bba6ee;font-size:10.5px;font-weight:600}
+b{font-weight:800}
+.mp-logo{display:flex;justify-content:center;align-items:center;gap:8px;margin:2px auto 10px;padding:8px 18px 6px;width:max-content;max-width:100%;border:2px solid #8b5cf6;border-radius:26px 26px 14px 14px;background:linear-gradient(#2c1768,#1d0f4a);box-shadow:0 0 18px #8b5cf655,inset 0 0 14px #8b5cf633}
+.mp-logo .p{font-size:20px;filter:drop-shadow(0 0 6px #ff7fd1)}
+.mp-logo .tx{line-height:.9;text-align:center}
+.mp-logo .a{display:block;font-size:19px;font-weight:900;color:#fff;transform:rotate(-4deg);-webkit-text-stroke:1px #5b2fb8;text-shadow:0 2px 0 #5b2fb8}
+.mp-logo .b{display:block;font-size:30px;font-weight:900;letter-spacing:1px;background:linear-gradient(#ff9ee0,#c86bff);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-stroke:1.2px #fff;filter:drop-shadow(0 2px 0 #5b2fb8)}
+.mp-view{display:none}.mp-view.on{display:block}
+.mp-pet[hidden]{display:none}
+.mp-card{background:linear-gradient(#251356,#1d0f48);border:2px solid #7c4fe0;border-radius:16px;padding:8px 10px;box-shadow:inset 0 0 12px #8b5cf633,0 2px 8px #0006;min-width:0}
+.mp-card .h{margin-bottom:6px;font-size:13px}
+.mp-r2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px;margin-bottom:8px}
+.mp-r3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px}
+.mp-perfil{display:flex;align-items:center;gap:8px}
+.mp-perfil b{display:block;font-size:15px;overflow-wrap:anywhere;line-height:1.1}
+.mp-av{width:46px;height:46px;flex:none;border-radius:12px;overflow:hidden;background:linear-gradient(#f3d5ff,#c9a7ff);border:2px solid #d9bfff;display:flex;align-items:center;justify-content:center;font-size:26px}
+.mp-av svg{display:block;width:100%;height:100%}
+.mp-lvl .t{display:flex;justify-content:space-between;align-items:center}
+.mp-lvl .t b{font-size:16px;color:#d9c3ff}
+.mp-star{width:34px;height:34px;display:flex;align-items:center;justify-content:center;background:linear-gradient(#ff9ee0,#a85cff);clip-path:polygon(50% 0,62% 34%,98% 36%,70% 58%,80% 94%,50% 73%,20% 94%,30% 58%,2% 36%,38% 34%);margin:-3px 0}
+.mp-star em{font-style:normal;font-weight:900;font-size:13px;color:#fff;text-shadow:0 1px 2px #0008;margin-top:2px}
+.mp-bar{height:9px;border-radius:6px;background:#0d0628;border:1px solid #3a2380;overflow:hidden;margin:4px 0 3px;min-width:0}
+.mp-bar i{display:block;height:100%;border-radius:6px}
+.mp-bar.xp i{background:linear-gradient(90deg,#ff9ee0,#b46bff)}
+.mp-bar.ham i{background:linear-gradient(#a6ee7a,#4cc46a)}.mp-bar.div i{background:linear-gradient(#ff9ee0,#ff4fb0)}
+.mp-bar.lim i{background:linear-gradient(#8fd0ff,#3d8bff)}.mp-bar.ene i{background:linear-gradient(#ffe27a,#ffb020)}
+.mp-bar.low i{background:linear-gradient(#ff8a8a,#e5334b)}
+.mp-st{display:flex;align-items:center;gap:6px;padding:7px 8px}
+.mp-st .ic{font-size:22px;flex:none;filter:drop-shadow(0 0 6px #ff7fd1aa)}
+.mp-st small{display:block;font-size:10px}.mp-st b{display:block;font-size:16px;color:#ffd98a;line-height:1.1}
+.mp-st b.sm{font-size:13px}
+.mp-scene{position:relative;border:3px solid #ff7fd1;border-radius:18px;overflow:hidden;margin-bottom:8px;box-shadow:0 0 16px #ff7fd155,inset 0 0 14px #0007;background:#2a1a5e}
+.mp-scene.rpoco_comun{border-color:#6fe0a0}.mp-scene.rraro{border-color:#6fb4ff}.mp-scene.repico{border-color:#c07bff}.mp-scene.rlegendario{border-color:#ffd35a;box-shadow:0 0 18px #ffd35a66,inset 0 0 14px #0007}
+.mp-esc{position:relative;line-height:0;cursor:pointer;touch-action:manipulation}
+.mp-svg,.mp-esc svg{display:block;width:100%;height:auto}
+.mp-esc svg .zz text{animation:zf 2.4s ease-in-out infinite}
+.pt{filter:drop-shadow(1.6px 0 0 #4a2a86) drop-shadow(-1.6px 0 0 #4a2a86) drop-shadow(0 1.6px 0 #4a2a86) drop-shadow(0 -1.6px 0 #4a2a86) drop-shadow(0 3px 4px #0006)}
+.mp-av .pt{filter:drop-shadow(1px 0 0 #4a2a86) drop-shadow(-1px 0 0 #4a2a86) drop-shadow(0 1px 0 #4a2a86) drop-shadow(0 -1px 0 #4a2a86)}
+.mp-bub{position:absolute;left:50%;top:34px;transform:translateX(-50%) scale(.85);max-width:70%;background:#fff;color:#3b2a1d;font-size:12px;font-weight:800;line-height:1.3;padding:5px 10px;border-radius:12px;opacity:0;transition:all .2s;box-shadow:0 2px 6px #0006;pointer-events:none}
+.mp-bub.on{opacity:1;transform:translateX(-50%)}
+.mp-fl{position:absolute;bottom:34%;font-size:20px;line-height:1;pointer-events:none;animation:sube 1.2s ease-out forwards}
+@keyframes sube{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-70px)}}
+@keyframes zf{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes caer{from{transform:translate(0,0)}to{transform:translate(-14px,150px)}}
+@keyframes tw{0%,100%{opacity:.3}50%{opacity:1}}
+@keyframes lat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+.lluvia line{animation:caer .8s linear infinite}
+.mp-tw{animation:tw 2.2s ease-in-out infinite}
+g.mp-fl{position:static;animation:lat 2.4s ease-in-out infinite;pointer-events:none}
+.mp-lugar{position:absolute;left:8px;top:8px;display:flex;align-items:center;gap:5px;padding:4px 9px 4px 5px;border-radius:12px;background:#1d0f48dd;border:2px solid #8b5cf6;font-weight:800;font-size:11px}
+.mp-lugar span{font-size:16px}
+.mp-side{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}
+.mp-side button{width:34px;height:34px;border-radius:50%;background:#1d0f48ee;border:2px solid #ff7fd1;font-size:16px;line-height:1;box-shadow:0 0 8px #ff7fd155}
+.mp-plate{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);min-width:56%;max-width:86%;text-align:center;padding:5px 14px 6px;border-radius:14px;background:linear-gradient(#2c1768f2,#1d0f48f2);border:2px solid #c9b0ff;box-shadow:0 2px 8px #0008}
+.mp-plate b{display:block;font-size:17px;line-height:1.1;overflow-wrap:anywhere}
+.mp-plate i{font-style:normal;font-size:13px;cursor:pointer}
+.mp-plate span{display:block;font-size:11.5px;color:#d9c8ff;font-weight:700}
+.mp-info{align-items:stretch}
+.mp-n{display:grid;grid-template-columns:18px 52px minmax(0,1fr) 44px;align-items:center;gap:4px;margin:3px 0;font-size:11.5px}
+.mp-n .mp-nt{font-weight:700}.mp-n b{text-align:right;font-size:10.5px;color:#e6dcff}
+.mp-n .mp-bar{margin:0}
+.mp-estado .h{color:#ff9ee0}
+.mp-estado p{font-size:12.5px;line-height:1.35;font-weight:700;color:#efe6ff;overflow-wrap:anywhere}
+.mp-estado small{display:block;margin-top:5px}
+.mp-acts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-bottom:8px}
+.mp-ac{display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 2px 6px;border-radius:14px;border:2px solid #ffffff55;font-weight:800;font-size:12px;color:#fff;text-shadow:0 1px 2px #0006;box-shadow:0 3px 0 #0005,inset 0 2px 0 #ffffff44}
+.mp-ac span{font-size:20px;line-height:1.1}
+.mp-ac.a1{background:linear-gradient(#b57dff,#7b44e0)}.mp-ac.a2{background:linear-gradient(#ff8fd0,#e8479f)}
+.mp-ac.a3{background:linear-gradient(#8fb6ff,#5a6ff0)}.mp-ac.a4{background:linear-gradient(#ffd35a,#f5a30f);color:#4a2b00;text-shadow:none}
+.mp-ac::after{content:"";position:absolute;left:10%;right:10%;top:3px;height:36%;border-radius:10px;background:linear-gradient(#ffffff77,#ffffff00);pointer-events:none}
+.mp-ac{position:relative;overflow:hidden}
+.mp-ac.dis{filter:grayscale(.7) brightness(.8)}
+.mp-ac:active,.mp-tile:active,.mp-side button:active{transform:scale(.95)}
+.mp-fila{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.mp-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 2px 5px;border-radius:13px;background:#160c38;border:2px solid #6a42cc}
+.mp-tile[hidden]{display:none}
+.mp-tile .mp-av{width:40px;height:40px;border-radius:50%;font-size:22px}
+.mp-tile b{font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mp-tile small{font-size:10px}
+.mp-tile i{position:absolute;right:4px;top:3px;font-style:normal;font-size:13px;color:#7d6aa8}.mp-tile i.ok{color:#ff6fc0}
+.mp-tile.nuevo{border-style:dashed;opacity:.85}
+.mp-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-top:1px solid #3a2380;font-size:12.5px}
+.mp-row:first-of-type{border-top:0}
+.mp-row small{display:block}
+.mp-row b{color:#ffd98a;flex:none}
+.mp-chips{display:flex;flex-wrap:wrap;gap:6px}
+.mp-chip{background:#160c38;border:2px solid #6a42cc;border-radius:20px;padding:3px 10px;font-weight:800;font-size:12px}
+.mp-egg{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;align-items:center;gap:8px;margin-top:6px;font-size:12px}
+.mp-egg b{font-size:11.5px;text-align:right}
+.mp-libre{display:block;margin-top:6px}
+.mp-vacio{text-align:center;line-height:1.5;padding:16px 10px}
+.mp-pista{text-align:center;color:#bba6ee;font-size:11.5px;margin:4px 0 8px;line-height:1.5}
+.mp-card+.mp-card{margin-top:8px}
+.mp-nav{position:fixed;left:8px;right:8px;bottom:8px;z-index:5;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:5px;border-radius:22px;background:linear-gradient(#2c1768,#1a0d44);border:2px solid #8b5cf6;box-shadow:0 0 18px #8b5cf666,0 4px 12px #000a}
+.mp-nav button{display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 0 4px;border-radius:16px;font-size:10.5px;font-weight:800;color:#bba6ee}
+.mp-nav button span{font-size:19px;line-height:1.1;filter:grayscale(.6)}
+.mp-nav button.on{background:#ffffff14;color:#fff}.mp-nav button.on span{filter:none}
+.mp-toast{position:fixed;left:50%;bottom:78px;transform:translateX(-50%) translateY(10px);z-index:9;max-width:92%;width:max-content;white-space:pre-line;text-align:center;font-weight:700;font-size:12px;line-height:1.45;padding:9px 14px;border-radius:14px;background:#fff;color:#2b1659;box-shadow:0 4px 16px #000a;opacity:0;pointer-events:none;transition:all .2s}
+.mp-toast.on{opacity:1;transform:translateX(-50%)}
+.mp-pie{text-align:center;color:#8f7bc4;font-size:11px;margin:10px 0 0}`;
 
-export function htmlMascotas({ nombre, est, ahora, clima, noche, inicial = 0, firma, climaZonas = null }: { nombre: string; est: EstadoPets; ahora: number; clima: Clima; noche: boolean; inicial?: number; firma: string; climaZonas?: Record<string, ClimaZona> | null }): string {
-  const ctx = { llueve: clima.llueve, noche, ahora, climaZonas, flauta: est.flauta };
+const SCRIPT_MP = String.raw`(function(){
+var d=document;function $(s){return [].slice.call(d.querySelectorAll(s))}
+var pets=$('.mp-pet'),tiles=$('.mp-tile[data-i]'),views=$('.mp-view'),navs=$('.mp-nav button'),tt=d.querySelector('.mp-toast'),tm;
+var F={dormido:['Zzz...','💤 Cinco minutos más...'],hambriento:['¡Tengo mucha hambre!','🍖 ¿Hay comida?'],cansado:['Necesito dormir...','🥱 Estoy agotado'],aburrido:['¿Jugamos?','🎾 Estoy aburrido'],sucio:['Necesito un baño 🫧','Estoy lleno de lodo'],mojado:['Brrr, qué frío','🌧️ Me estoy mojando'],impermeable:['Mi impermeable funciona 😎'],feliz:['¡Qué buen día!','💛 ¡Te quiero!','¡Sigamos jugando!'],tranquilo:['Todo está tranquilo','🙂 Aquí estoy'],explorando:['¡Voy a encontrar algo!','🔍 Hmm, huele raro por aquí'],listo:['¡Ya volví! 🎒'],perdida:['¿Dónde estoy...? 🌫️']};
+function toast(t){tt.textContent=t;tt.classList.add('on');clearTimeout(tm);tm=setTimeout(function(){tt.classList.remove('on')},2800)}
+function ir(i){pets.forEach(function(p,j){p.hidden=j!==i});tiles.forEach(function(t){t.hidden=+t.getAttribute('data-i')===i})}
+function ver(id){tt.classList.remove('on');views.forEach(function(v){v.classList.toggle('on',v.id===id)});navs.forEach(function(b){b.classList.toggle('on',b.getAttribute('data-v')===id)});window.scrollTo(0,0)}
+tiles.forEach(function(t){t.onclick=function(){ir(+t.getAttribute('data-i'));window.scrollTo(0,0)}});
+navs.forEach(function(b){b.onclick=function(){ver(b.getAttribute('data-v'))}});
+d.addEventListener('click',function(e){var t=e.target.closest&&e.target.closest('[data-t]');if(t)toast(t.getAttribute('data-t'))});
+pets.forEach(function(p){var w=p.querySelector('.mp-esc'),b=p.querySelector('.mp-bub'),tb;
+w.onclick=function(e){var l=F[p.getAttribute('data-estado')]||F.tranquilo;b.textContent=l[Math.floor(Math.random()*l.length)];b.classList.add('on');clearTimeout(tb);tb=setTimeout(function(){b.classList.remove('on')},2200);
+var r=w.getBoundingClientRect(),h=d.createElement('span');h.className='mp-fl';h.textContent=['💛','✨','💖','🐾'][Math.floor(Math.random()*4)];h.style.left=Math.max(5,Math.min(r.width-25,(e.clientX-r.left)-10))+'px';w.appendChild(h);setTimeout(function(){h.remove()},1200)}});
+ir(Math.min(pets.length-1,Math.max(0,__INICIAL__)));ver('v-inicio')})();`;
+
+export function htmlMascotas({ nombre, est, ahora, clima, noche, inicial = 0, firma, climaZonas = null, cartera = null }: { nombre: string; est: EstadoPets; ahora: number; clima: Clima; noche: boolean; inicial?: number; firma: string; climaZonas?: Record<string, ClimaZona> | null; cartera?: number | null }): string {
+  const huevos = Object.values(est.huevos).reduce((a, n) => a + (n > 0 ? n : 0), 0) + (est.incubadora?.huevos.length || 0);
+  const ctx: CtxHtml = { llueve: clima.llueve, noche, ahora, climaZonas, flauta: est.flauta, est, nombre, cartera, huevos };
   const tarjetas = est.mascotas.map((m, i) => tarjetaMascota(m, i, ctx)).join("");
-  const tabs = est.mascotas.length > 1
-    ? `<div class="tabs">${est.mascotas.map((m, i) => `<button class="tab">${ESPECIES[m.especie].emoji} ${esc(m.nombre)}</button>`).join("")}</div>`
-    : est.mascotas.length === 1 ? `<div class="tabs"><button class="tab">${ESPECIES[est.mascotas[0].especie].emoji} ${esc(est.mascotas[0].nombre)}</button></div>` : "";
+  const vacio = est.mascotas.length
+    ? ""
+    : `<div class="mp-card mp-vacio">🥚 Aún no tienes mascotas.<br>Compra un huevo, ponlo en la incubadora y espera a que nazca.<br><small>Usa .pettienda para ver los precios.</small></div>`;
   const textoClima = !clima.disponible
     ? `🌤️ ${esc(clima.ciudad)}`
     : `${clima.llueve ? "🌧️ Lloviendo" : noche ? "🌙 Despejado" : "☀️ Despejado"} · ${esc(clima.ciudad)}${clima.temperatura !== null ? ` · ${Math.round(clima.temperatura)}°` : ""}`;
-  const vacio = est.mascotas.length
-    ? ""
-    : `<div class="vacioPets">🥚 Aún no tienes mascotas.<br>Compra un huevo, ponlo en la incubadora y espera a que nazca.<br><small>Usa .pettienda para ver los precios.</small></div>`;
-  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${CSS}</style></head><body>
-<div class="top"><b>🐾 Mascotas de ${esc(nombre)}</b><span class="clima">${textoClima}</span></div>
-${tabs}${tarjetas}${vacio}${bloqueIncubadora(est, ahora)}${bloqueInventario(est)}
-<div class="pie">${esc(firma)}</div>
-<script>${SCRIPT.replace("__INICIAL__", String(inicial | 0))}</script></body></html>`;
+  const nav = (id: string, icono: string, texto: string) => `<button data-v="${id}"><span>${icono}</span>${texto}</button>`;
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${CSS_MP}</style></head><body>
+<div class="mp-logo"><span class="p">🐾</span><div class="tx"><span class="a">Mundo</span><span class="b">PETS</span></div><span class="p">🐾</span></div>
+<main class="mp-view" id="v-inicio">${tarjetas}${vacio}${tiendaOtras(est, ctx)}<div class="mp-pie">${textoClima}</div></main>
+<main class="mp-view" id="v-tienda">${bloqueTienda()}</main>
+<main class="mp-view" id="v-mochila">${bloqueInventario(est)}</main>
+<main class="mp-view" id="v-incub">${bloqueIncubadora(est, ahora)}</main>
+<div class="mp-pie">${esc(firma)}</div>
+<nav class="mp-nav">${nav("v-inicio", "🏠", "Inicio")}${nav("v-tienda", "🛍️", "Tienda")}${nav("v-mochila", "🎒", "Mochila")}${nav("v-incub", "🥚", "Incubadora")}</nav>
+<div class="mp-toast"></div>
+<script>${SCRIPT_MP.replace("__INICIAL__", String(inicial | 0))}</script></body></html>`;
 }
 
 export function htmlZonas({ nombre, est, ahora, climaZonas, firma }: { nombre: string; est: EstadoPets; ahora: number; climaZonas: Record<string, ClimaZona>; firma: string }): string {
