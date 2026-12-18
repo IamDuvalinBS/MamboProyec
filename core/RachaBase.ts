@@ -1,6 +1,7 @@
 // Rachita de cuidados: una mascota compartida entre dos personas. Colección propia: rachitas.
 import { col } from './database.js'
 import { svgMascota, ESPECIES } from './PetsBase.js'
+import { publicarRachita } from './web.js'
 
 export const CUIDADOS = {
   alimentar: { emoji: '🍓', hecho: 'ya comió' },
@@ -84,7 +85,16 @@ export async function buscar(jid: string): Promise<Rachita | null> {
   return r
 }
 
-export const guardar = (r: Rachita) => coleccion().replaceOne({ _id: r._id as any }, r as any, { upsert: true })
+export async function guardar(r: Rachita) {
+  const res = await coleccion().replaceOne({ _id: r._id as any }, r as any, { upsert: true })
+  // Avisa a la página (y a la burbuja de la app) de cada integrante; no espera ni rompe nada si falla.
+  const resumen = {
+    racha: r.racha, record: r.record, nombre: r.nombre, etapa: etapa(r.racha).nombre, estado: estado(r),
+    hoyListo: r.miembros.every(m => (r.hoy.hechos[m] || []).length > 0)
+  }
+  for (const m of r.miembros) if (m.endsWith('@s.whatsapp.net')) void publicarRachita(m.split('@')[0], resumen)
+  return res
+}
 export const borrar = (r: Rachita) => coleccion().deleteOne({ _id: r._id as any })
 
 export function nueva(a: string, b: string, nombres: Record<string, string>): Rachita {

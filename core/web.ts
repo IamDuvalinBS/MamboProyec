@@ -61,6 +61,20 @@ export async function vincularNumero(numero: string, code: string): Promise<{ ok
   }
 }
 
+/** Resumen de la rachita para la página y la burbuja de la app (solo llega si ese número está vinculado). */
+export interface ResumenRachita { racha: number; record: number; nombre: string; etapa: string; estado: 'viva' | 'revivible' | 'muerta'; hoyListo: boolean }
+export async function publicarRachita(numero: string, resumen: ResumenRachita): Promise<void> {
+  const digitos = numero.replace(/\D/g, '')
+  if (!/^\d{8,16}$/.test(digitos)) return
+  try {
+    await fetch(`${WEB_API}/api/bot/racha?key=${encodeURIComponent(WEB_KEY)}&jid=${digitos}`, {
+      method: 'POST', headers: { ...WEB_HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(resumen), signal: AbortSignal.timeout(8000)
+    })
+  } catch (err) {
+    log.warn(`rachita: no pude avisar a la página (${errMsg(err)})`)
+  }
+}
+
 // ═════════ Archivos de las carpetas de la página (GIFs, fotos, videos) ═════════
 export interface Archivo { buffer: Buffer; tipo: string }
 
