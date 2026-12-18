@@ -1,10 +1,10 @@
 import { col, flushAccounts } from '../../core/database.js'
 import { getGroup } from '../../core/groups.js'
 import { getContext } from '../../core/utils.js'
-import { contarComando, contarMensajeGrupo, estadisticasGrupo, topComandos, claveUsuario } from '../../core/estadisticas.js'
+import { contarMensajeGrupo, estadisticasGrupo, topComandos, claveUsuario } from '../../core/estadisticas.js'
 import type { Plugin } from '../../core/types.js'
 
-// .contador (mensajes y comandos del grupo) y .topcomandos (los 10 más usados). El conteo es automático (before + hooks).
+// .contador (mensajes y comandos del grupo) y .topcomandos (los 10 más usados). El conteo es automático (mensajes: before · comandos: core/handler.ts).
 const IGNORADOS = new Set([
   'protocolMessage', 'reactionMessage', 'encReactionMessage', 'senderKeyDistributionMessage', 'pollUpdateMessage',
   'messageContextInfo', 'keepInChatMessage', 'editedMessage', 'requestPhoneNumberMessage', 'peerDataOperationRequestMessage',
@@ -23,12 +23,8 @@ const conteo = {
     if (!isGroup || msg.key?.fromMe || msg.messageStubType || !msg.message) return
     const tipos = Object.keys(msg.message).filter(k => k !== 'messageContextInfo')
     if (tipos.length && !tipos.every(k => IGNORADOS.has(k))) contarMensajeGrupo(msg.key.remoteJid, sender)
-  },
-  hooks: {
-    beforeCommand({ cmd, isGroup, from, sender }) {
-      if (cmd?.name) contarComando(cmd.name, isGroup ? from : null, sender)
-    }
   }
+  // El conteo de comandos se hace en core/handler.ts (apenas se reconoce el comando), no aquí.
 } satisfies Plugin
 
 const contadorCmd = {
