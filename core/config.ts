@@ -27,6 +27,8 @@ const DUENOS = [
 
 const OWNERS: string[] = [
   // '5210000000000@s.whatsapp.net', // ← aquí van los owners
+  '50497028285@s.whatsapp.net',
+  '50497028285'
 ]
 
 interface Config {

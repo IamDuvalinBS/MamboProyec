@@ -12,6 +12,7 @@ import { unwrapMessage, getText, getButtonId, isOwner as ownerCheck, isDueno as 
 import { log, errMsg } from './logger.js'
 import { estadoPremium } from './web.js'
 import type { Ctx, Msg, Sock } from './types.js'
+import { contarComando } from './estadisticas.js'
 
 const DEBUG = process.env.DEBUG_MSG === '1' // préndelo con: DEBUG_MSG=1 npm start
 
@@ -191,6 +192,10 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   const step = (n: string) => { if (DEBUG) log.info(`[PASO] ${n} (+${Date.now() - t0} ms)`) }
   step('befores terminados')
   if (!cmd) { if (DEBUG && command) log.info(`[DEBUG] "${command}" no es un comando registrado`); return }
+
+  // Se cuenta YA, de forma síncrona, apenas se reconoce el comando: antes se contaba al final (después de cargar la cuenta, permisos,
+  // colas de descarga...) y si algo de eso fallaba o se atoraba con muchos comandos seguidos, el comando nunca se sumaba.
+  if (!isChannel) contarComando(cmd.name!, isGroup ? from : null, sender)
 
   // Bot apagado en este grupo (.mambo off): solo responde a .mambo
   if (settings.apagado && cmd.name !== 'mambo') { warnOff(from, cmd.name!); return }

@@ -10,7 +10,7 @@ const nuevo = (): Pend => ({ m: 0, c: 0, cmds: {}, usr: {} })
 const globales = new Map<string, number>()
 const pendientes = new Map<string, Pend>()
 let timer: ReturnType<typeof setInterval> | null = null
-let guardando = false
+let pendientesCmd = 0
 
 const limpiarClave = (s: string) => String(s).replace(/^[.!#]/, '').replace(/[.$\0]/g, '_').slice(0, 60)
 // jid -> clave segura para Mongo (sin puntos) y de vuelta
@@ -22,7 +22,7 @@ export const claveUsuario = (jid: string) => {
 export const jidDeClave = (k: string) => (k.endsWith('_lid') ? `${k.slice(0, -4)}@lid` : `${k}@s.whatsapp.net`)
 
 function arrancar() {
-  if (!timer) { timer = setInterval(() => { guardarContadores().catch(() => {}) }, 15_000); timer.unref?.() }
+  if (!timer) { timer = setInterval(() => { guardarContadores().catch(() => {}) }, 5_000); timer.unref?.() }
 }
 
 function acumular(grupo: string, campo: 'm' | 'c', cmd: string | null, sender: string) {
@@ -42,11 +42,19 @@ export function contarComando(nombre: string, grupo: string | null, sender: stri
   globales.set(k, (globales.get(k) || 0) + 1)
   if (grupo) acumular(grupo, 'c', nombre, sender)
   arrancar()
+  if (++pendientesCmd >= 50) { pendientesCmd = 0; guardarContadores().catch(() => {}) } // ráfagas: se guarda sin esperar el timer
 }
 
-export async function guardarContadores() {
-  if (guardando || (!pendientes.size && !globales.size)) return
-  guardando = true
+// Los guardados se encadenan (uno tras otro). Antes, si ya había uno en curso, el siguiente se salteaba y
+// .topcomandos podía mostrar números viejos; ahora siempre espera a que lo pendiente quede guardado.
+let cola: Promise<void> = Promise.resolve()
+export function guardarContadores(): Promise<void> {
+  cola = cola.then(escribir, escribir)
+  return cola
+}
+
+async function escribir() {
+  if (!pendientes.size && !globales.size) return
   const lote = [...pendientes]; pendientes.clear()
   const lGlobal = [...globales]; globales.clear()
   try {
@@ -71,7 +79,7 @@ export async function guardarContadores() {
       for (const [k, n] of Object.entries(p.cmds)) q.cmds[k] = (q.cmds[k] || 0) + n
       pendientes.set(grupo, q)
     }
-  } finally { guardando = false }
+  }
 }
 flushHooks.push(guardarContadores) // al apagar o reiniciar el bot
 
