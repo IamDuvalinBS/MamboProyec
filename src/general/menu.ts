@@ -214,16 +214,25 @@ const urlButton = (text: string, url: string) => ({
   buttonParamsJson: JSON.stringify({ display_text: text, url, merchant_url: url })
 })
 
+// Botón que manda un comando (al tocarlo entra como si lo escribieran)
+const replyButton = (text: string, id: string) => ({
+  name: 'quick_reply',
+  buttonParamsJson: JSON.stringify({ display_text: text, id })
+})
+
 function menuButtons() {
-  return ([
-    ['📢 CANAL OFICIAL', config.channelLink],
-    ['🧸 Comunidad', config.communityLink],
-    ['🌺 Grupo oficial', config.groupLink],
-    ['⚙️ Nuestra página', config.webLink]
-  ] as const)
-    .map(([text, url]) => [text, asUrl(url)] as const)
-    .filter(([, url]) => url)
-    .map(([text, url]) => urlButton(text, url))
+  return [
+    // Va afuera del desplegable y abre la página de avisos (.avisos), que ya trae el botón del canal oficial
+    replyButton('📣 UPDATES - AVISOS', `${config.prefix}avisos`),
+    ...([
+      ['🧸 Comunidad', config.communityLink],
+      ['🌺 Grupo oficial', config.groupLink],
+      ['⚙️ Nuestra página', config.webLink]
+    ] as const)
+      .map(([text, url]) => [text, asUrl(url)] as const)
+      .filter(([, url]) => url)
+      .map(([text, url]) => urlButton(text, url))
+  ]
 }
 
 const OUTSIDE_SHEET = 1
