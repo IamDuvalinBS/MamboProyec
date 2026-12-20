@@ -70,7 +70,9 @@ export const CSS_AMBIENTE = `.tw{animation:tw 2.4s ease-in-out infinite}@keyfram
 .fl{animation:fl 5s ease-in-out infinite}@keyframes fl{50%{transform:translateY(-6px)}}`
 
 // ───────────────────────── Animación de nacimiento ─────────────────────────
-const D = 14.5 // segundos que dura toda la animación
+const D = 14.5 // línea de tiempo base (los tiempos de abajo están escritos en esta escala)
+const S = 1.7 // cuánto se alarga: la animación real dura D * S segundos
+const DUR = D * S
 type Paso = [number, string, string?]
 const kf = (nombre: string, pasos: Paso[]) =>
   `@keyframes ${nombre}{${(pasos[pasos.length - 1][0] < D ? [...pasos, [D, pasos[pasos.length - 1][1]] as Paso] : pasos).map(([t, css, ease]) => `${(t / D * 100).toFixed(3)}%{${css};${ease ? `animation-timing-function:${ease};` : ''}}`).join('')}}`
@@ -113,11 +115,11 @@ export function htmlNacimiento({ especie, nombre }: { especie: string; nombre: s
   const confeti = Array.from({ length: 22 }, (_, i) => {
     const cols = ['#ff8fb8', '#ffd23f', '#7dd3fc', '#b9a7ff', '#8be3a8', '#ff7b7b']
     const x = 8 + ((i * 53) % 304), d = 10.6 + ((i * 0.23) % 1.8), dur = 3.4 + (i % 5) * 0.5
-    return `<rect class="cf" x="${x}" y="-12" width="${6 + (i % 3) * 2}" height="${9 + (i % 2) * 3}" rx="1.5" fill="${cols[i % cols.length]}" style="animation-delay:${d.toFixed(2)}s;animation-duration:${dur}s;--g:${(i % 2 ? 1 : -1) * (40 + (i * 7) % 80)}deg;--m:${(i % 3 - 1) * 24}px"/>`
+    return `<rect class="cf" x="${x}" y="-12" width="${6 + (i % 3) * 2}" height="${9 + (i % 2) * 3}" rx="1.5" fill="${cols[i % cols.length]}" style="animation-delay:${(d * S).toFixed(2)}s;animation-duration:${dur}s;--g:${(i % 2 ? 1 : -1) * (40 + (i * 7) % 80)}deg;--m:${(i % 3 - 1) * 24}px"/>`
   }).join('')
 
   const flor = (x: number, y: number, c: string, t: number, k = 1) =>
-    `<g transform="translate(${x} ${y}) scale(${k})"><g class="brota" style="animation-delay:${t}s"><path d="M0 0V-18" stroke="#3f9a45" stroke-width="3" stroke-linecap="round"/><path d="M0 -8Q-9 -10 -10 -16Q-2 -16 0 -8Z" fill="#59b95f"/>`
+    `<g transform="translate(${x} ${y}) scale(${k})"><g class="brota" style="animation-delay:${(t * S).toFixed(2)}s"><path d="M0 0V-18" stroke="#3f9a45" stroke-width="3" stroke-linecap="round"/><path d="M0 -8Q-9 -10 -10 -16Q-2 -16 0 -8Z" fill="#59b95f"/>`
     + `<g transform="translate(0 -22)">${[0, 72, 144, 216, 288].map(a => `<ellipse cy="-6.5" rx="4.4" ry="6.2" fill="${c}" transform="rotate(${a})"/>`).join('')}<circle r="4" fill="#ffd23f"/></g></g></g>`
   const flores = flor(30, 352, '#ff8fb8', 10.1) + flor(64, 368, '#fff', 10.4, 0.85) + flor(262, 356, '#b9a7ff', 10.25) + flor(296, 372, '#ffb35c', 10.6, 0.9) + flor(44, 330, '#7dd3fc', 10.8, 0.7) + flor(284, 332, '#ff8fb8', 10.95, 0.7)
 
@@ -131,9 +133,9 @@ export function htmlNacimiento({ especie, nombre }: { especie: string; nombre: s
   const css = `
 *{box-sizing:border-box;margin:0}
 body{font-family:ui-rounded,"Nunito",system-ui,sans-serif;color:#4a2b45;background:#2b2250;overflow-x:hidden}
-.app{position:relative;max-width:420px;margin:auto;min-height:100vh;display:flex;flex-direction:column;justify-content:center;background:#2b2250}
-svg{display:block;width:100%;height:auto}
-.a{animation-duration:${D}s;animation-fill-mode:both;animation-iteration-count:1;animation-timing-function:ease}
+.app{position:relative;max-width:520px;margin:auto;height:max(100vh,min(185vw,980px));overflow:hidden;background:#2b2250}
+svg{position:absolute;inset:0;display:block;width:100%;height:100%}
+.a{animation-duration:${DUR}s;animation-fill-mode:both;animation-iteration-count:1;animation-timing-function:ease}
 ${kf('cieloNoche', [[0, 'opacity:1'], [8.2, 'opacity:1'], [11, 'opacity:0']])}
 ${kf('estrellas', [[0, 'opacity:1'], [8.4, 'opacity:1'], [10, 'opacity:0']])}
 ${kf('sol', [[0, 'transform:translateY(150px)'], [8.2, 'transform:translateY(150px)'], [11.6, 'transform:translateY(-92px)', 'cubic-bezier(.2,.7,.3,1)']])}
@@ -194,9 +196,9 @@ ${chipCss}${crackCss}${marCss}
 @keyframes aletea{from{transform:scaleX(1)}to{transform:scaleX(.35)}}
 .nubes{animation:nubes 40s linear infinite}@keyframes nubes{from{transform:translateX(-30px)}to{transform:translateX(40px)}}
 .titulo{position:absolute;left:0;right:0;bottom:3.5%;text-align:center;pointer-events:none}
-.titulo .caja{display:inline-block;background:#fff;border:3px solid #7b4a6b;border-radius:22px;padding:8px 18px 10px;box-shadow:0 5px 0 #7b4a6b;animation:titulo ${D}s both}
+.titulo .caja{display:inline-block;background:#fff;border:3px solid #7b4a6b;border-radius:22px;padding:8px 18px 10px;box-shadow:0 5px 0 #7b4a6b;animation:titulo ${DUR}s both}
 .titulo h1{font-size:23px;line-height:1.15}.titulo p{font-size:12.5px;font-weight:800;margin-top:3px;color:#7a5a76}
-.rep{position:absolute;right:12px;top:12px;border:3px solid #7b4a6b;background:#fff;color:#4a2b45;border-radius:20px;padding:5px 13px;font:800 13px ui-rounded,system-ui,sans-serif;box-shadow:0 3px 0 #7b4a6b;animation:boton ${D}s both;cursor:pointer}
+.rep{position:absolute;right:12px;top:12px;border:3px solid #7b4a6b;background:#fff;color:#4a2b45;border-radius:20px;padding:5px 13px;font:800 13px ui-rounded,system-ui,sans-serif;box-shadow:0 3px 0 #7b4a6b;animation:boton ${DUR}s both;cursor:pointer}
 .sudor{animation:gota 1.1s ease-in infinite}@keyframes gota{0%{transform:translateY(-3px);opacity:0}25%{opacity:1}100%{transform:translateY(9px);opacity:0}}
 `
 
@@ -206,7 +208,7 @@ ${chipCss}${crackCss}${marCss}
 
   const sol = `<g class="a" style="animation-name:sol"><g transform="translate(160 292)"><g class="a" style="animation-name:rayos"><g class="girar">${Array.from({ length: 12 }, (_, i) => `<path d="M-9 -52L0 -130L9 -52Z" fill="#fff3a8" opacity=".55" transform="rotate(${i * 30})"/>`).join('')}</g></g><circle r="46" fill="#ffe27a"/><circle r="60" fill="#ffe27a" opacity=".28"/></g></g>`
 
-  const svg = `<svg viewBox="0 0 320 440" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Nacimiento de la rachita">
+  const svg = `<svg viewBox="0 -60 320 560" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Nacimiento de la rachita">
 <defs>
  <linearGradient id="dia" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fd3ff"/><stop offset=".7" stop-color="#d9f3ff"/><stop offset="1" stop-color="#fff3dc"/></linearGradient>
  <linearGradient id="noche" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2250"/><stop offset=".55" stop-color="#7a5aa6"/><stop offset="1" stop-color="#ffb3c6"/></linearGradient>
@@ -216,15 +218,15 @@ ${chipCss}${crackCss}${marCss}
  <clipPath id="cTop"><path d="M-130 -260H130V-82${ZIG.map(([x, y]) => `L${x} ${y + 2.5}`).join('')}L-130 -82Z"/></clipPath>
  <clipPath id="cBot"><path d="M-130 40H130V-86${ZIG.map(([x, y]) => `L${x} ${y}`).join('')}L-130 -86Z"/></clipPath>
 </defs>
-<rect width="320" height="440" fill="url(#dia)"/>
-<g class="a" style="animation-name:cieloNoche"><rect width="320" height="440" fill="url(#noche)"/>
- <g class="a" style="animation-name:estrellas" fill="#fff"><circle class="tw" cx="30" cy="40" r="1.8"/><circle class="tw" cx="80" cy="90" r="1.3" style="animation-delay:-.5s"/><circle class="tw" cx="140" cy="30" r="1.6" style="animation-delay:-1.1s"/><circle class="tw" cx="210" cy="70" r="1.4" style="animation-delay:-.2s"/><circle class="tw" cx="290" cy="34" r="1.8" style="animation-delay:-1.7s"/><circle class="tw" cx="260" cy="118" r="1.3" style="animation-delay:-.9s"/><circle class="tw" cx="46" cy="150" r="1.3" style="animation-delay:-1.4s"/><circle class="tw" cx="188" cy="126" r="1.2" style="animation-delay:-.3s"/>
+<rect y="-60" width="320" height="560" fill="url(#dia)"/>
+<g class="a" style="animation-name:cieloNoche"><rect y="-60" width="320" height="560" fill="url(#noche)"/>
+ <g class="a" style="animation-name:estrellas" fill="#fff"><circle class="tw" cx="30" cy="40" r="1.8"/><circle class="tw" cx="70" cy="-24" r="1.6" style="animation-delay:-.6s"/><circle class="tw" cx="130" cy="-40" r="1.9"/><circle class="tw" cx="196" cy="-14" r="1.4" style="animation-delay:-1.2s"/><circle class="tw" cx="270" cy="-36" r="1.7" style="animation-delay:-.4s"/><circle class="tw" cx="20" cy="-8" r="1.3"/><circle class="tw" cx="236" cy="12" r="1.5" style="animation-delay:-1.5s"/><circle class="tw" cx="80" cy="90" r="1.3" style="animation-delay:-.5s"/><circle class="tw" cx="140" cy="30" r="1.6" style="animation-delay:-1.1s"/><circle class="tw" cx="210" cy="70" r="1.4" style="animation-delay:-.2s"/><circle class="tw" cx="290" cy="34" r="1.8" style="animation-delay:-1.7s"/><circle class="tw" cx="260" cy="118" r="1.3" style="animation-delay:-.9s"/><circle class="tw" cx="46" cy="150" r="1.3" style="animation-delay:-1.4s"/><circle class="tw" cx="188" cy="126" r="1.2" style="animation-delay:-.3s"/>
   <g transform="translate(250 56)"><circle r="14" fill="#fff6cf"/><circle cx="6" cy="-3" r="12.5" fill="#6b4f9b"/></g></g></g>
 ${sol}
 <g class="nubes" fill="#fff" opacity=".85"><ellipse cx="70" cy="86" rx="34" ry="12"/><ellipse cx="92" cy="78" rx="22" ry="11"/><ellipse cx="236" cy="124" rx="30" ry="10"/><ellipse cx="254" cy="116" rx="19" ry="9"/></g>
 <g class="a" style="animation-name:colinas">
- <path d="M0 300Q70 250 150 282T320 268V440H0Z" fill="#a8e6a1"/>
- <path d="M0 330Q80 304 160 318T320 310V440H0Z" fill="#7ed67a"/>
+ <path d="M0 300Q70 250 150 282T320 268V500H0Z" fill="#a8e6a1"/>
+ <path d="M0 330Q80 304 160 318T320 310V500H0Z" fill="#7ed67a"/>
  <path d="M0 330Q80 304 160 318T320 310" fill="none" stroke="#9ff09a" stroke-width="3" opacity=".7"/>
 </g>
 ${flores}
@@ -235,7 +237,7 @@ ${chispas}
  <g transform="translate(0 -92)"><g class="a" style="animation-name:estalla">${Array.from({ length: 14 }, (_, i) => `<path d="M-7 -30L0 -150L7 -30Z" fill="#fff6b0" opacity="${i % 2 ? '.55' : '.85'}" transform="rotate(${i * (360 / 14)})"/>`).join('')}</g></g>
  <g class="a" style="animation-name:entra"><g class="a rock" ><g class="a resp" style="animation-name:respira">
   <g class="a" style="animation-name:cuenco"><path d="M-72 -84Q0 -108 72 -84L72 -70Q0 -60 -72 -70Z" fill="#e9cdb8" stroke="#7b4a6b" stroke-width="3" stroke-linejoin="round"/></g>
-  <g clip-path="url(#cEgg)"><g class="a" style="animation-name:c1"><g style="animation:tiembla .5s linear infinite 5s">${cria('asustado', 'p1')}</g></g>
+  <g clip-path="url(#cEgg)"><g class="a" style="animation-name:c1"><g style="animation:tiembla .5s linear infinite ${(5 * S).toFixed(1)}s">${cria('asustado', 'p1')}</g></g>
   <g class="a" style="animation-name:c2">${cria('normal', 'p2')}</g></g>
   <g class="frente-g a" style="animation-name:frente"><g clip-path="url(#cBot)">${huevoFull}</g>
     <g class="a" style="animation-name:zig"><path d="${poli(ZIG)}" fill="none" stroke="#7b4a6b" stroke-width="4" stroke-linejoin="round"/></g></g>
@@ -252,7 +254,7 @@ ${chispas}
  <g class="a" style="animation-name:c2b">${cria('normal', 'p3')}</g>
  <g class="a" style="animation-name:c3"><g class="a" style="animation-name:saltito"><g class="a" style="animation-name:mira">${cria('feliz', 'p4')}</g></g></g>
  <g transform="translate(0 -168)"><g class="a" style="animation-name:signo"><circle r="15" fill="#fff" stroke="#7b4a6b" stroke-width="3"/><path d="M0 -8V2M0 6V7.5" stroke="#e0394f" stroke-width="3.6" stroke-linecap="round"/></g></g>
- <g class="a" style="animation-name:flash"><rect x="-200" y="-400" width="400" height="500" fill="#fff"/></g>
+ <g class="a" style="animation-name:flash"><rect x="-200" y="-500" width="400" height="700" fill="#fff"/></g>
 </g>
 ${mariposa('mar1', '#ff8fb8', 0, 0, 1)}${mariposa('mar2', '#7dd3fc', 0, 0, -1)}
 <g>${confeti}</g>
