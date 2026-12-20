@@ -54,7 +54,7 @@ const eventopesca: Plugin = {
       return reply(card({
         emoji: '🎄',
         title: 'EVENTO DE PESCA ACTIVADO',
-        lines: [`✦ Duración: ${formatTime(dur)}`, `✦ Termina: ${horaMX(hasta)}`, '✦ .pesca: 2 min de espera, 75% de escape', '✦ Todos los peces pueden mutar (🎄 Navideño = bono)'],
+        lines: [`✦ Duración: ${formatTime(dur)}`, `✦ Termina: ${horaMX(hasta)}`, '✦ .pesca: 1:30 min de espera, 70% de escape', '✦ Todos los peces pueden mutar (🎄 Navideño = bono)'],
         tip: `Avisa con ${usedPrefix}aviso <mensaje> <link del grupo>`
       }))
     }
