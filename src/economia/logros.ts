@@ -77,7 +77,11 @@ export const CADENAS: Cadena[] = [
   { id: 'trivias', emoji: '🧠', nombre: 'Sabelotodo', stat: 'trivias', como: '.trivia', texto: n => `Juega ${fmt(n)} trivias`,
     tramos: tramos([20, 40_000, 700], [100, 250_000, 4_000]) },
   { id: 'cofres', emoji: '🧰', nombre: 'Cazatesoros', stat: 'cofres', como: '.cofre', texto: n => `Abre ${fmt(n)} cofres`,
-    tramos: tramos([10, 60_000, 1_000], [50, 400_000, 6_000]) }
+    tramos: tramos([10, 60_000, 1_000], [50, 400_000, 6_000]) },
+  { id: 'pescador', emoji: '🎣', nombre: 'Pescador', stat: 'pescas', como: '.pesca, .pescaexpress', texto: n => `Pesca ${fmt(n)} veces`,
+    tramos: tramos([25, 30_000, 500], [150, 200_000, 3_000], [600, 1_000_000, 15_000]) },
+  { id: 'cazararos', emoji: '🐋', nombre: 'Cazador de raros', stat: 'peces_raros', como: '.pesca', texto: n => `Captura ${fmt(n)} peces raros o mejores`,
+    tramos: tramos([10, 50_000, 800], [75, 400_000, 6_000], [300, 2_000_000, 25_000]) }
 ]
 
 // ───────────── Misiones diarias (se sortean 3 de estas) ─────────────
@@ -103,7 +107,10 @@ export const POOL: MisionDef[] = [
   { id: 'daily', como: '.daily', evento: 'dailies', rango: [1, 1], dinero: 5000, xp: 80, espera: { clave: 'daily', ms: 24 * HORA_MS }, texto: () => 'Reclama tu recompensa .daily' },
   { id: 'cofre', como: '.cofre', evento: 'cofres', rango: [1, 1], dinero: 6000, xp: 100, espera: { clave: 'cofre', ms: 24 * HORA_MS }, texto: () => 'Abre tu .cofre' },
   { id: 'negocios', como: '.ngreclamar', evento: 'negocios_cobros', rango: [1, 1], dinero: 8000, xp: 120, requiere: 'negocios', texto: () => 'Cobra las ganancias de tus negocios' },
-  { id: 'trivia', como: '.trivia', evento: 'trivias', rango: [1, 2], dinero: 3000, xp: 50, texto: m => `Juega ${vez(m, 'trivia', 'trivias')}` }
+  { id: 'trivia', como: '.trivia', evento: 'trivias', rango: [1, 2], dinero: 3000, xp: 50, texto: m => `Juega ${vez(m, 'trivia', 'trivias')}` },
+  { id: 'pescar', como: '.pesca, .pescaexpress', evento: 'pescas', rango: [2, 4], dinero: 4500, xp: 70, texto: m => `Pesca ${vez(m, 'vez', 'veces')}` },
+  { id: 'pezraro', como: '.pesca, .pescaexpress', evento: 'peces_raros', rango: [1, 2], dinero: 9000, xp: 130, texto: m => `Captura ${vez(m, 'pez raro o mejor', 'peces raros o mejores')}` },
+  { id: 'venderpeces', como: '.venderpeces', evento: 'peces_vendidos', rango: [2, 6], dinero: 1200, xp: 20, texto: m => `Vende ${vez(m, 'pez', 'peces')} en el mercado` }
 ]
 
 // ═════════ Código compartido (d-logros) ═════════
@@ -112,8 +119,8 @@ export const POOL: MisionDef[] = [
 export const CLAVE_DIARIAS = 'misioneseco'
 /** Comandos que no cuentan como actividad (se comparan con el nombre principal). */
 export const COMANDOS_LOGROS = new Set(['tareas', 'hitos'])
-const CATEGORIAS_LOGROS = new Set(['economia', 'trabajos', 'apuestas', 'negocios'])
-const CATEGORIAS_GANANCIA = new Set(['economia', 'trabajos', 'apuestas'])
+const CATEGORIAS_LOGROS = new Set(['economia', 'trabajos', 'apuestas', 'negocios', 'Pesca'])
+const CATEGORIAS_GANANCIA = new Set(['economia', 'trabajos', 'apuestas', 'Pesca'])
 const POOL_POR_ID = new Map(POOL.map(m => [m.id, m]))
 
 interface MisionGuardada { id: string; meta: number; avance: number; cobrada: boolean; avisada: boolean; dinero: number; xp: number }
@@ -289,8 +296,18 @@ export function antesDeComando({ cmd, account }: Ctx): Antes | null {
   return { wallet: account.wallet || 0, bank: account.bank || 0, cooldowns: { ...account.cooldowns }, carrera: { jornadas: c?.jornadas || 0, sueldos: c?.sueldos || 0 } }
 }
 
+// Eventos que un comando avisa por su cuenta (la pesca sabe qué pez salió; no se deduce de un antes/después).
+const eventosPropios = new Map<string, { tipo: string; cantidad?: number }[]>()
+export function anotarEvento(jid: string, tipo: string, cantidad = 1) {
+  const lista = eventosPropios.get(jid) || []
+  if (lista.length > 50) lista.length = 0 // por si un comando fuera del enganche los dejó sin contar
+  lista.push({ tipo, cantidad })
+  eventosPropios.set(jid, lista)
+}
+
 async function eventosDe({ cmd, account, sender }: Ctx, antes: Antes) {
-  const eventos: { tipo: string; cantidad?: number }[] = []
+  const eventos: { tipo: string; cantidad?: number }[] = eventosPropios.get(sender) || []
+  eventosPropios.delete(sender)
   const cambio = (clave: string) => (account.cooldowns[clave] || 0) !== (antes.cooldowns[clave] || 0)
   const dMano = (account.wallet || 0) - antes.wallet
   const dBanco = (account.bank || 0) - antes.bank
