@@ -1248,7 +1248,7 @@ function rostro(especie: string, p: Paleta, animo: string, dormido: boolean, moj
       return comun(x);
     };
     ojos = unOjo(-sep) + unOjo(sep);
-    if (animo === "triste") {
+    if (animo === "triste" || animo === "asustado") {
       ojos += `<g stroke="${especie === "pinguino" ? "#8793ad" : p.oscuro}" stroke-width="2.4" stroke-linecap="round"><path d="M${-sep - 7} ${ojo - 11}L${-sep + 5} ${ojo - 14}"/><path d="M${sep + 7} ${ojo - 11}L${sep - 5} ${ojo - 14}"/></g>`;
     }
   }
@@ -1267,7 +1267,7 @@ function rostro(especie: string, p: Paleta, animo: string, dormido: boolean, moj
   if (especie === "pinguino") {
     boca = `<path d="M-9 9Q0 3 9 9Q5 22 0 22Q-5 22 -9 9Z" fill="${p.nariz}" stroke="#c97a1a" stroke-width="1.2" stroke-linejoin="round"/><path d="M-6 13Q0 15 6 13" stroke="#c97a1a" stroke-width="1.4" fill="none"/>`;
   } else if (especie === "ajolote") {
-    const curva = dormido ? "M-12 17Q0 23 12 17" : animo === "feliz" ? "M-15 14Q0 28 15 14" : animo === "triste" ? "M-12 23Q0 13 12 23" : "M-12 17Q0 23 12 17";
+    const curva = dormido ? "M-12 17Q0 23 12 17" : animo === "feliz" ? "M-15 14Q0 28 15 14" : animo === "triste" ? "M-12 23Q0 13 12 23" : animo === "asustado" ? "M-8 21Q-4 16 0 21Q4 16 8 21" : "M-12 17Q0 23 12 17";
     boca = `<circle cx="-4" cy="10" r="1.2" fill="${p.nariz}"/><circle cx="4" cy="10" r="1.2" fill="${p.nariz}"/>`;
     trazo = `<path d="${curva}" stroke="${p.nariz}" stroke-width="2.5" fill="none" stroke-linecap="round"/>`;
   } else if (dormido) {
@@ -1275,6 +1275,8 @@ function rostro(especie: string, p: Paleta, animo: string, dormido: boolean, moj
   } else if (animo === "feliz") {
     trazo = `<path d="M0 ${my}V${my + 3}M-10 ${my + 4}Q0 ${my + 14} 10 ${my + 4}Z" stroke="#4a2e24" stroke-width="2" fill="#7a2b34" stroke-linejoin="round" stroke-linecap="round"/>`
       + `<path d="M-5 ${my + 9}Q0 ${my + 16} 5 ${my + 9}Z" fill="#f4788d"/>`;
+  } else if (animo === "asustado") {
+    trazo = `<path d="M0 ${my}V${my + 3}" stroke="#4a2e24" stroke-width="2" fill="none" stroke-linecap="round"/><ellipse cy="${my + 8}" rx="3.4" ry="4.4" fill="#7a2b34" stroke="#4a2e24" stroke-width="1.6"/>`;
   } else if (animo === "triste") {
     trazo = `<path d="M0 ${my}V${my + 3}M-6 ${my + 8}Q0 ${my + 3} 6 ${my + 8}" stroke="#4a2e24" stroke-width="2" fill="none" stroke-linecap="round"/>`;
   } else {
@@ -1288,25 +1290,60 @@ function rostro(especie: string, p: Paleta, animo: string, dormido: boolean, moj
   const gotas = mojado
     ? `<path d="M-30 -30Q-33 -24 -30 -21Q-27 -24 -30 -30Z" fill="#5ab3ff"/><path d="M24 -34Q21 -28 24 -25Q27 -28 24 -34Z" fill="#5ab3ff"/><path d="M36 -12Q33 -6 36 -3Q39 -6 36 -12Z" fill="#5ab3ff"/>`
     : "";
-  return rubor + ojos + boca + trazo + bigotes + gotas;
+  const sudor = animo === "asustado" && !dormido
+    ? `<path class="sudor" d="M37 -16Q31 -6 37 -1Q43 -6 37 -16Z" fill="#8fd3ff" stroke="#4aa3e0" stroke-width="1.2"/><circle cx="35" cy="-6" r="1.5" fill="#fff" opacity=".9"/>`
+    : "";
+  return rubor + ojos + boca + trazo + bigotes + gotas + sudor;
 }
 
-function accesoriosCabeza(equipo: Record<string, string>, especie: string): string {
+const sombreroNavidad = (rojo: string, rojoOscuro: string, pompon: string) =>
+  `<path d="M-25 -30C-25 -50 -6 -72 16 -69C34 -66 44 -52 42 -38C36 -50 28 -54 20 -50C26 -44 28 -36 26 -30Z" fill="${rojo}" stroke="${rojoOscuro}" stroke-width="1.8" stroke-linejoin="round"/>`
+  + `<ellipse cx="0" cy="-30" rx="28" ry="7" fill="#fff" stroke="#dfe3ee" stroke-width="1.5"/>`
+  + `<g fill="#f1f3fa"><circle cx="-18" cy="-30" r="3"/><circle cx="-6" cy="-27" r="3"/><circle cx="8" cy="-27" r="3"/><circle cx="19" cy="-30" r="3"/></g>`
+  + `<circle cx="42" cy="-36" r="7.5" fill="${pompon}" stroke="#dfe3ee" stroke-width="1.5"/>`;
+
+function accesoriosCabeza(equipo: Record<string, string>, especie: string, genero?: string, dormido = false): string {
   const ojo = OJO_Y[especie];
+  const sep = sepOjo(especie);
+  const traje = equipo.traje;
   let s = "";
-  if (equipo.cabeza === "gorrito") {
+  if (traje === "santa") {
+    s += `<g transform="rotate(6 0 -30)">${sombreroNavidad("#e0394f", "#a82636", "#fff")}</g>`;
+  }
+  if (traje === "grinch") {
+    s += `<g transform="rotate(-10 0 -30) scale(-1 1)">${sombreroNavidad("#c4252f", "#8c1a22", "#fff")}</g>`
+      + `<g stroke="#245a24" stroke-width="5.5" stroke-linecap="round"><path d="M${-sep - 11} ${ojo - 18}L${-sep + 9} ${ojo - 9}"/><path d="M${sep + 11} ${ojo - 18}L${sep - 9} ${ojo - 9}"/></g>`;
+  }
+  if (traje === "renos") {
+    s += espejo(`<g fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#6d4120" stroke-width="6.4"><path d="M-14 -33Q-24 -48 -21 -66"/><path d="M-20 -50Q-32 -52 -38 -62"/><path d="M-21 -63Q-28 -68 -27 -78"/></g>`
+      + `<g stroke="#b9803f" stroke-width="3"><path d="M-14 -33Q-24 -48 -21 -66"/><path d="M-20 -50Q-32 -52 -38 -62"/><path d="M-21 -63Q-28 -68 -27 -78"/></g></g>`)
+      + `<g transform="translate(0 -33)"><path d="M0 0C-8 -10 -22 -4 -10 4Z" fill="#e0394f" stroke="#a82636" stroke-width="1.2"/><path d="M0 0C8 -10 22 -4 10 4Z" fill="#e0394f" stroke="#a82636" stroke-width="1.2"/><circle cy="1" r="3.2" fill="#ff6b7d" stroke="#a82636" stroke-width="1"/></g>`;
+  }
+  if (genero && !traje && !equipo.cabeza) {
+    if (genero === "mujer") {
+      s += `<g transform="translate(-30 -27) rotate(-24)" fill="#ff7eb6" stroke="#d94c8a" stroke-width="1.6" stroke-linejoin="round"><path d="M0 0C-17 -15 -22 8 -5 7Z"/><path d="M0 0C17 -15 22 8 5 7Z"/><circle cy="2" r="3.8" fill="#ff9ccb"/></g>`;
+    } else if (genero === "hombre") {
+      s += `<path d="M-3 -35Q-10 -50 3 -51Q-1 -46 6 -40" fill="none" stroke="#ffffff" stroke-width="5.6" stroke-linecap="round" opacity=".55"/>`
+        + `<path d="M-3 -35Q-10 -50 3 -51Q-1 -46 6 -40" fill="none" stroke="#3a2a26" stroke-width="3.2" stroke-linecap="round"/>`;
+    } else {
+      s += `<g transform="translate(-29 -27) rotate(-18)"><path d="M0 -9L2.6 -3L9 -2.6L4 1.6L5.6 8L0 4.4L-5.6 8L-4 1.6L-9 -2.6L-2.6 -3Z" fill="#5ec2f2" stroke="#2f8fc4" stroke-width="1.4" stroke-linejoin="round"/></g>`;
+    }
+  }
+  if (genero === "mujer" && !dormido) {
+    s += `<g stroke="#2a1c1a" stroke-width="2.3" stroke-linecap="round"><path d="M${-sep - 7} ${ojo - 6}L${-sep - 14} ${ojo - 10}"/><path d="M${-sep - 8} ${ojo - 1}L${-sep - 16} ${ojo - 3}"/><path d="M${sep + 7} ${ojo - 6}L${sep + 14} ${ojo - 10}"/><path d="M${sep + 8} ${ojo - 1}L${sep + 16} ${ojo - 3}"/></g>`;
+  }
+  if (equipo.cabeza === "gorrito" && !traje) {
     s += `<g transform="rotate(12 0 -34)"><path d="M-15 -31L0 -68L15 -31Z" fill="#ff5d8f" stroke="#c63a68" stroke-width="1.5" stroke-linejoin="round"/>`
       + `<circle cx="-4" cy="-48" r="2.4" fill="#fff"/><circle cx="5" cy="-40" r="2.4" fill="#ffe14d"/><circle cx="-1" cy="-58" r="2" fill="#6ee7ff"/>`
       + `<circle cx="0" cy="-69" r="5" fill="#ffe14d"/><ellipse cy="-31" rx="17" ry="4" fill="#ffd0e0"/></g>`;
   }
-  if (equipo.cabeza === "corona") {
+  if (equipo.cabeza === "corona" && !traje) {
     s += `<g><path d="M-19 -30L-21 -54L-10 -43L0 -58L10 -43L21 -54L19 -30Z" fill="#ffd23f" stroke="#c9962b" stroke-width="2" stroke-linejoin="round"/>`
       + `<rect x="-19" y="-34" width="38" height="6" rx="2" fill="#f0b91f" stroke="#c9962b" stroke-width="1.5"/>`
       + `<circle cx="0" cy="-37" r="2.6" fill="#e0394f"/><circle cx="-11" cy="-37" r="2" fill="#3b82f6"/><circle cx="11" cy="-37" r="2" fill="#3b82f6"/>`
       + `<circle cx="-21" cy="-54" r="2.4" fill="#ffd23f" stroke="#c9962b"/><circle cx="21" cy="-54" r="2.4" fill="#ffd23f" stroke="#c9962b"/><circle cx="0" cy="-58" r="2.4" fill="#ffd23f" stroke="#c9962b"/></g>`;
   }
   if (equipo.cara === "gafas") {
-    const sep = sepOjo(especie);
     s += `<g><rect x="${-sep - 12}" y="${ojo - 9}" width="24" height="17" rx="7" fill="#17171c" stroke="#3a3a46" stroke-width="1.5"/>`
       + `<rect x="${sep - 12}" y="${ojo - 9}" width="24" height="17" rx="7" fill="#17171c" stroke="#3a3a46" stroke-width="1.5"/>`
       + `<path d="M${-sep + 12} ${ojo - 3}Q0 ${ojo - 6} ${sep - 12} ${ojo - 3}" stroke="#3a3a46" stroke-width="2.4" fill="none"/>`
@@ -1315,18 +1352,43 @@ function accesoriosCabeza(equipo: Record<string, string>, especie: string): stri
   return s;
 }
 
-function accesoriosCuello(equipo: Record<string, string>, y: number): string {
+function accesoriosCuello(equipo: Record<string, string>, y: number, genero?: string): string {
   let s = "";
-  if (!equipo.cuello) {
+  const traje = equipo.traje;
+  if (traje === "santa") {
+    s += `<path d="M-32 ${y - 3}Q0 ${y + 13} 32 ${y - 3}" fill="none" stroke="#f1f3fa" stroke-width="12" stroke-linecap="round"/>`
+      + `<g fill="#fff" stroke="#dfe3ee" stroke-width="1"><circle cx="-26" cy="${y - 1}" r="5"/><circle cx="-14" cy="${y + 5}" r="5.4"/><circle cx="0" cy="${y + 8}" r="5.6"/><circle cx="14" cy="${y + 5}" r="5.4"/><circle cx="26" cy="${y - 1}" r="5"/></g>`;
+  } else if (traje === "grinch") {
+    s += `<path d="M-33 ${y - 3}Q0 ${y + 14} 33 ${y - 3}" fill="none" stroke="#6fcf5b" stroke-width="13" stroke-linecap="round"/>`
+      + `<path d="M-33 ${y - 3}Q0 ${y + 14} 33 ${y - 3}" fill="none" stroke="#3e9a3a" stroke-width="13" stroke-dasharray="2 6" opacity=".55"/>`
+      + `<g fill="#6fcf5b" stroke="#3e9a3a" stroke-width="1"><circle cx="-24" cy="${y + 4}" r="4.6"/><circle cx="-8" cy="${y + 11}" r="4.8"/><circle cx="8" cy="${y + 11}" r="4.8"/><circle cx="24" cy="${y + 4}" r="4.6"/></g>`;
+  } else if (traje === "renos") {
+    s += `<path d="M-30 ${y - 3}Q0 ${y + 13} 30 ${y - 3}" fill="none" stroke="#6d4120" stroke-width="6.5" stroke-linecap="round"/>`
+      + `<path d="M-24 ${y}Q0 ${y + 10} 24 ${y}" fill="none" stroke="#e0394f" stroke-width="2" stroke-dasharray="3 5"/>`
+      + [-12, 0, 12].map((bx, i) => `<g transform="translate(${bx} ${y + 8 + (i === 1 ? 4 : 0)})"><circle r="5.2" fill="#ffd23f" stroke="#c9962b" stroke-width="1.4"/><path d="M-4.4 0H4.4" stroke="#c9962b" stroke-width="1.2"/><circle cx="-1.6" cy="-1.8" r="1.2" fill="#fff" opacity=".9"/></g>`).join("")
+      + `<path d="M16 ${y + 2}Q24 ${y - 4} 26 ${y + 4}Q24 ${y + 8} 16 ${y + 2}Z" fill="#2f8f4e" stroke="#1f6a38" stroke-width="1.2"/><circle cx="21" cy="${y + 3}" r="1.8" fill="#e0394f"/><circle cx="24" cy="${y + 1}" r="1.5" fill="#e0394f"/>`;
+  }
+  if (!equipo.cuello && !traje && genero === "hombre") {
+    s += `<path d="M-31 ${y - 4}Q0 ${y + 8} 31 ${y - 4}L4 ${y + 26}Q0 ${y + 30} -4 ${y + 26}Z" fill="#e0394f" stroke="#a82636" stroke-width="1.6" stroke-linejoin="round"/>`
+      + `<g fill="#fff" opacity=".9"><circle cx="-18" cy="${y}" r="1.8"/><circle cx="-8" cy="${y + 6}" r="1.8"/><circle cx="8" cy="${y + 6}" r="1.8"/><circle cx="18" cy="${y}" r="1.8"/><circle cx="0" cy="${y + 14}" r="1.8"/><circle cx="0" cy="${y + 3}" r="1.5"/></g>`;
+  } else if (!equipo.cuello && !traje && genero === "mujer") {
+    s += `<path d="M-27 ${y - 2}Q0 ${y + 12} 27 ${y - 2}" fill="none" stroke="#ff5fae" stroke-width="6" stroke-linecap="round"/>`
+      + `<path d="M-20 ${y + 1}Q0 ${y + 10} 20 ${y + 1}" fill="none" stroke="#fff" stroke-width="1.6" stroke-dasharray="1 5" stroke-linecap="round" opacity=".8"/>`
+      + `<path d="M0 ${y + 14}C-9 ${y + 6} -4 ${y + 2} 0 ${y + 7}C4 ${y + 2} 9 ${y + 6} 0 ${y + 14}Z" fill="#ff3d94" stroke="#c42072" stroke-width="1.3" stroke-linejoin="round"/>`;
+  } else if (!equipo.cuello && !traje && genero === "neutro") {
+    s += `<path d="M-27 ${y - 2}Q0 ${y + 12} 27 ${y - 2}" fill="none" stroke="#5ec2f2" stroke-width="6" stroke-linecap="round"/>`
+      + `<path d="M-20 ${y + 1}Q0 ${y + 10} 20 ${y + 1}" fill="none" stroke="#fff" stroke-width="1.6" stroke-dasharray="1 5" stroke-linecap="round" opacity=".8"/>`
+      + `<g transform="translate(0 ${y + 10})"><path d="M0 -6L1.8 -2L6 -1.8L2.7 1L3.8 5.4L0 3L-3.8 5.4L-2.7 1L-6 -1.8L-1.8 -2Z" fill="#ffd23f" stroke="#c9962b" stroke-width="1.2" stroke-linejoin="round"/></g>`;
+  } else if (!equipo.cuello && !traje && !genero) {
     s += `<path d="M-27 ${y - 2}Q0 ${y + 12} 27 ${y - 2}" fill="none" stroke="#ff5fae" stroke-width="6" stroke-linecap="round"/>`
       + `<path d="M-20 ${y + 1}Q0 ${y + 10} 20 ${y + 1}" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-dasharray="1 5" stroke-linecap="round" opacity=".8"/>`
       + `<circle cx="0" cy="${y + 8.5}" r="5.2" fill="#ffd23f" stroke="#c9962b" stroke-width="1.5"/><path d="M-3.4 ${y + 8.5}h6.8M0 ${y + 8.5}v3" stroke="#c9962b" stroke-width="1.2"/><circle cx="-1.6" cy="${y + 6.6}" r="1.2" fill="#fff" opacity=".9"/>`;
   }
-  if (equipo.cuello === "collar") {
+  if (equipo.cuello === "collar" && !traje) {
     s += `<path d="M-30 ${y - 3}Q0 ${y + 13} 30 ${y - 3}" fill="none" stroke="#d93b4b" stroke-width="6" stroke-linecap="round"/>`
       + `<circle cx="0" cy="${y + 8}" r="5" fill="#ffd23f" stroke="#c9962b" stroke-width="1.5"/>`;
   }
-  if (equipo.cuello === "bufanda") {
+  if (equipo.cuello === "bufanda" && !traje) {
     s += `<path d="M-34 ${y - 4}Q0 ${y + 14} 34 ${y - 4}" fill="none" stroke="#e64a5c" stroke-width="13" stroke-linecap="round"/>`
       + `<path d="M-34 ${y - 4}Q0 ${y + 14} 34 ${y - 4}" fill="none" stroke="#fff" stroke-width="13" stroke-dasharray="5 11" opacity=".85"/>`
       + `<path d="M18 ${y + 6}L28 ${y + 34}L14 ${y + 37}L8 ${y + 10}Z" fill="#e64a5c" stroke="#b83446" stroke-width="1.5" stroke-linejoin="round"/>`
@@ -1356,6 +1418,17 @@ function cuerpo(especie: string, p: Paleta, equipo: Record<string, string>): str
   if (especie === "dragon") {
     s += `<g stroke="#e0bb55" stroke-width="2.5" stroke-linecap="round" fill="none" opacity=".8"><path d="M86 140Q100 144 114 140"/><path d="M84 152Q100 157 116 152"/><path d="M86 164Q100 168 114 164"/></g>`;
   }
+  if (equipo.traje === "santa") {
+    s += `<path d="M62 124Q100 108 138 124L146 170Q100 184 54 170Z" fill="#e0394f" stroke="#a82636" stroke-width="2" stroke-linejoin="round"/>`
+      + `<path d="M100 116V180" stroke="#fff" stroke-width="7"/><path d="M54 170Q100 184 146 170" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/>`
+      + `<path d="M59 149Q100 160 141 149" fill="none" stroke="#2a1f1c" stroke-width="8"/><rect x="90" y="150" width="20" height="14" rx="3" fill="#ffd23f" stroke="#c9962b" stroke-width="2"/><rect x="96" y="154" width="8" height="6" rx="1.5" fill="#2a1f1c"/>`;
+  }
+  if (equipo.traje === "grinch") {
+    s += `<path d="M62 124Q100 108 138 124L146 170Q100 184 54 170Z" fill="#6fcf5b" stroke="#3e9a3a" stroke-width="2" stroke-linejoin="round"/>`
+      + `<path d="M54 170Q100 184 146 170" fill="none" stroke="#3e9a3a" stroke-width="7" stroke-dasharray="3 5"/>`
+      + `<g stroke="#3e9a3a" stroke-width="2" stroke-linecap="round" opacity=".7"><path d="M72 136l4 6M84 132l4 7M116 132l-4 7M128 136l-4 6M76 156l4 6M120 156l4 6"/></g>`
+      + `<path d="M100 164C91 155 94 148 100 153C106 148 109 155 100 164Z" fill="#e0394f" stroke="#a82636" stroke-width="1.5" stroke-linejoin="round"/>`;
+  }
   if (equipo.cuerpo === "impermeable") {
     s += `<path d="M62 124Q100 108 138 124L146 170Q100 184 54 170Z" fill="#ffd23f" stroke="#d7a912" stroke-width="2" stroke-linejoin="round"/>`
       + `<path d="M100 114V178" stroke="#d7a912" stroke-width="2"/><circle cx="94" cy="140" r="3" fill="#d7a912"/><circle cx="94" cy="158" r="3" fill="#d7a912"/>`
@@ -1378,11 +1451,11 @@ const LUPA = `<g><animateTransform attributeName="transform" type="rotate" value
   + `<circle cx="158" cy="132" r="14" fill="#cfeaff" fill-opacity=".55" stroke="#5b6a7e" stroke-width="4"/>`
   + `<path d="M150 127Q153 122 160 122" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" opacity=".9"/></g>`;
 
-export interface OpcionesSvgMascota { especie: string; etapa?: string; dormido?: boolean; animo?: string; mojado?: boolean; equipo?: Record<string, string>; uid?: string; x?: number; y?: number; k?: number; buscando?: boolean }
+export interface OpcionesSvgMascota { especie: string; etapa?: string; dormido?: boolean; animo?: string; mojado?: boolean; equipo?: Record<string, string>; uid?: string; x?: number; y?: number; k?: number; buscando?: boolean; genero?: "hombre" | "mujer" | "neutro" }
 
 const chibi = (c: string) => `<g transform="translate(100 176) scale(.86) translate(-100 -176)">${c}</g>`;
 
-export function svgMascota({ especie, etapa = "adulto", dormido = false, animo = "normal", mojado = false, equipo = {}, uid = "a", x = 100, y = 180, k = 1, buscando = false }: OpcionesSvgMascota): string {
+export function svgMascota({ especie, etapa = "adulto", dormido = false, animo = "normal", mojado = false, equipo = {}, uid = "a", x = 100, y = 180, k = 1, buscando = false, genero }: OpcionesSvgMascota): string {
   const p = PALETAS[especie];
   const e = ETAPAS.find((t) => t.id === etapa) || ETAPAS[2];
   const ch = e.cabeza;
@@ -1403,8 +1476,8 @@ export function svgMascota({ especie, etapa = "adulto", dormido = false, animo =
       : buscando
         ? `<animateTransform attributeName="transform" type="translate" values="0 0;0 5;0 0" dur="0.9s" repeatCount="indefinite"/>`
         : `<animateTransform attributeName="transform" type="translate" values="0 0;0 -1.6;0 0" dur="2.6s" repeatCount="indefinite"/>`)
-    + orejas(especie, p) + cabeza + cara + accesoriosCabeza(equipo, especie) + `</g></g>`
-    + `<g transform="translate(100 0)">${accesoriosCuello(equipo, cuelloY)}</g>`
+    + orejas(especie, p) + cabeza + cara + accesoriosCabeza(equipo, especie, genero, dormido) + `</g></g>`
+    + `<g transform="translate(100 0)">${accesoriosCuello(equipo, cuelloY, genero)}</g>`
     + `</g>` + zzz + (buscando ? LUPA : "") + `</g>`;
 }
 
