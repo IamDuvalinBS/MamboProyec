@@ -37,25 +37,33 @@ async function aceptar(ctx: Ctx) {
 const SIN = '🥚 Todavía no tienes rachita. Invita a alguien con *.rinvitar @persona*'
 
 /** Manda una página HTML al chat (embebida; si no se puede, con botón de link; si no, texto). */
-async function enviarPagina({ sock, from, msg, reply }: Ctx, titulo: string, html: string, pestana: string, texto: string, boton: string) {
+async function enviarPagina({ sock, from, msg, reply }: Ctx, titulo: string, html: string, pestana: string, texto: string, boton: string): Promise<boolean> {
   try {
-    if (await Gacha.enviarHtmlEmbebido({ sock, from, msg, titulo, html, pestana })) return
+    if (await Gacha.enviarHtmlEmbebido({ sock, from, msg, titulo, html, pestana })) return true
     const url = Gacha.publicarHtml(html)
     if (url && typeof sock.sendMixedButtons === 'function') {
-      return await sock.sendMixedButtons(from, texto, [{ name: 'cta_url', params: { display_text: boton, url, merchant_url: url } }], { quoted: msg })
+      await sock.sendMixedButtons(from, texto, [{ name: 'cta_url', params: { display_text: boton, url, merchant_url: url } }], { quoted: msg })
+      return true
     }
   } catch (e) {
     console.log('[rachita] ' + e)
   }
-  return reply(texto)
+  await reply(texto)
+  return false
 }
 
-const ANIMACIONES: Record<string, (r: Pick<R.Rachita, 'especie' | 'nombre'>) => { titulo: string; html: string; texto: string }> = {
-  nacer: r => ({ titulo: '🐣 ¡Está naciendo!', html: R.htmlNacimiento({ especie: r.especie, nombre: r.nombre }), texto: `🐣 ¡*${r.nombre}* está naciendo!` })
+// La animación sale una vez y al terminar la misma página cambia a la rachita normal (no se queda en la animación).
+const ANIMACIONES: Record<string, (r: R.Rachita, prueba: boolean) => { titulo: string; html: string; texto: string }> = {
+  nacer: (r, prueba) => ({
+    titulo: '🐣 ¡Está naciendo!',
+    html: R.htmlNacimiento({ especie: r.especie, nombre: r.nombre, siguiente: R.htmlRachita(r), id: prueba ? undefined : r._id }),
+    texto: `🐣 ¡*${r.nombre}* está naciendo!`
+  })
 }
-async function animar(ctx: Ctx, r: R.Rachita, id: string) {
-  const a = ANIMACIONES[id]?.(r)
-  if (a) await enviarPagina(ctx, a.titulo, a.html, 'NACIMIENTO', a.texto, 'Ver nacimiento')
+/** Devuelve true si mandó la página (que termina mostrando la rachita normal). */
+async function animar(ctx: Ctx, r: R.Rachita, id: string, prueba = false): Promise<boolean> {
+  const a = ANIMACIONES[id]?.(r, prueba)
+  return a ? enviarPagina(ctx, a.titulo, a.html, 'NACIMIENTO', a.texto, 'Ver nacimiento') : false
 }
 
 async function mostrar({ sock, from, msg, reply }: Ctx, r: R.Rachita) {
@@ -109,7 +117,8 @@ export default [
         if (pendientes.length) {
           for (const id of pendientes) R.animacionVista(r, ctx.sender, id)
           await R.guardar(r)
-          for (const id of pendientes) await animar(ctx, r, id)
+          // la animación termina en la rachita normal; si no se pudo mandar, se muestra la tarjeta de siempre
+          if (await animar(ctx, r, pendientes[pendientes.length - 1])) return
         }
         return mostrar(ctx, r)
       })
@@ -208,7 +217,9 @@ export default [
       const especies = Object.keys(ESPECIES)
       const especie = especies.includes(pedida) ? pedida : especies[Math.floor(Math.random() * especies.length)]
       const nombre = (especies.includes(pedida) ? ctx.args.slice(1) : ctx.args).join(' ').slice(0, 16) || 'Mochi'
-      await animar(ctx, { especie, nombre } as R.Rachita, 'nacer')
+      const falsa = R.nueva('5210000000001@s.whatsapp.net', '5210000000002@s.whatsapp.net', { '5210000000001@s.whatsapp.net': 'Ana', '5210000000002@s.whatsapp.net': 'Luis' })
+      Object.assign(falsa, { especie, nombre, racha: 3, record: 3, mimitos: 30 })
+      await animar(ctx, falsa, 'nacer', true)
     }
   },
   {
