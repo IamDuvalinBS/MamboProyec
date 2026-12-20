@@ -1,6 +1,7 @@
 import { card, waitText } from '../../core/style.js'
-import { fmt, money, pick, rand, tag } from '../../core/utils.js'
-import { saveAccount, useCooldown } from '../../core/database.js'
+import { fmt, formatTime, money, pick, rand, tag } from '../../core/utils.js'
+import { col, saveAccount, useCooldown } from '../../core/database.js'
+import { log, errMsg } from '../../core/logger.js'
 import { addXp } from '../../core/profile.js'
 import type { Plugin } from '../../core/types.js'
 import { failChance } from '../economia/daily.js'
@@ -13,6 +14,8 @@ import { crearTienda, estadoTrabajo, fila, gastar, medalla, menuTrabajo, plural,
 // Zonas: la línea principal (río → fosa, se abre con pescas y bote) y zonas especiales con peces propios
 // (estanque, manglar, tropical, hielo con abrigo, noche y madrugada por horario, tormenta por clima, laguna sagrada).
 // Con carnada de jefe intentas el pez gigante de la zona. Completar una colección (por rareza o por zona) paga un bono.
+// EVENTO (lo activa el owner con .eventopesca): .pesca pasa a 2 min de espera, 3 de cada 4 peces se escapan y TODOS salen mutados;
+// la mutación especial es la navideña 🎄 (más valor y bonos por cantidad).
 // .pesca sigilo = más suerte con peces raros a cambio de 10 min más de espera y sin roturas ni basura. .pescaexpress = 1 vez cada 24 h.
 
 const CLAVE = 'pesca'
@@ -30,11 +33,13 @@ interface EstadoPesca extends EstadoBase {
   acuario: Record<string, boolean> // colecciones ya cobradas
   jefes: number
   escapados: number
+  /** Mutaciones obtenidas en eventos: { navideno: 3, dorado: 1... } */
+  mut: Record<string, number>
 }
-const inicial = () => ({ pescas: 0, capturas: {} as Record<string, number>, mejor: null, roturas: 0, stock: {} as Record<string, Stock>, acuario: {} as Record<string, boolean>, jefes: 0, escapados: 0 })
+const inicial = () => ({ pescas: 0, capturas: {} as Record<string, number>, mejor: null, roturas: 0, stock: {} as Record<string, Stock>, acuario: {} as Record<string, boolean>, jefes: 0, escapados: 0, mut: {} as Record<string, number> })
 async function cargar(jid: string) {
   const e = await estadoTrabajo<EstadoPesca>(jid, CLAVE, inicial)
-  e.stock ||= {}; e.acuario ||= {}; e.jefes ??= 0; e.escapados ??= 0 // cuentas de la versión anterior
+  e.stock ||= {}; e.acuario ||= {}; e.jefes ??= 0; e.escapados ??= 0; e.mut ||= {} // cuentas de la versión anterior
   return e
 }
 
@@ -56,6 +61,70 @@ function clima(): Clima {
   return x < 22 ? 'tormenta' : x < 55 ? 'nublado' : 'despejado'
 }
 const CLIMA_TEXTO: Record<Clima, string> = { despejado: '☀️ despejado', nublado: '☁️ nublado', tormenta: '⛈️ tormenta' }
+
+// ───────────── Evento de pesca (lo activa el owner con .eventopesca) ─────────────
+// Mientras está activo: espera de 2 min, 75% de que cada pez se escape (en todas las rarezas) y todo pez capturado sale mutado.
+export const EVENTO_COOLDOWN_MS = 2 * 60_000
+export const ESCAPE_EVENTO = 0.75
+const COOLDOWN_NORMAL_MS = 30 * 60_000
+const DOC_EVENTO = 'evento_pesca'
+const evento = { hasta: 0 }
+let eventoCargado = false
+/** Lee el evento de Mongo (una vez): así sobrevive a los reinicios. */
+export async function cargarEvento() {
+  if (eventoCargado) return
+  try {
+    const d = await col('config').findOne({ _id: DOC_EVENTO as any })
+    evento.hasta = Number(d?.hasta) || 0
+    eventoCargado = true
+  } catch (err) { log.warn('evento de pesca:', errMsg(err)) }
+}
+export const eventoActivo = () => evento.hasta > Date.now()
+export const eventoRestante = () => Math.max(0, evento.hasta - Date.now())
+export const eventoHasta = () => evento.hasta
+/** hasta = momento en que termina (0 = apagar). */
+export async function fijarEvento(hasta: number) {
+  evento.hasta = hasta
+  eventoCargado = true
+  await col('config').updateOne({ _id: DOC_EVENTO as any }, { $set: { hasta } }, { upsert: true })
+}
+
+interface Mutacion { id: string; nombre: string; emoji: string; mult: number; peso: number }
+/** Mutaciones normales: solo salen en el evento. */
+const MUTACIONES: Mutacion[] = [
+  { id: 'brillante', nombre: 'Brillante', emoji: '✨', mult: 1.2, peso: 30 },
+  { id: 'gigante', nombre: 'Gigante', emoji: '🐘', mult: 1.4, peso: 25 },
+  { id: 'albino', nombre: 'Albino', emoji: '🤍', mult: 1.6, peso: 18 },
+  { id: 'neon', nombre: 'Neón', emoji: '🌈', mult: 1.8, peso: 14 },
+  { id: 'cristal', nombre: 'Cristal', emoji: '💎', mult: 2, peso: 8 },
+  { id: 'dorado', nombre: 'Dorado', emoji: '🥇', mult: 2.5, peso: 5 }
+]
+/** La especial del evento: sale en 15% de los peces, vale más y da bonos por cantidad. */
+const NAVIDENO: Mutacion = { id: 'navideno', nombre: 'Navideño', emoji: '🎄', mult: 2.5, peso: 0 }
+const P_NAVIDENO = 0.15
+const BONOS_NAVIDAD = [{ n: 1, bono: 10_000 }, { n: 3, bono: 30_000 }, { n: 8, bono: 90_000 }, { n: 15, bono: 250_000 }]
+
+/** Sortea la mutación de un pez (solo durante el evento). */
+function mutacion(): Mutacion | null {
+  if (!eventoActivo()) return null
+  if (Math.random() < P_NAVIDENO) return NAVIDENO
+  let t = Math.random() * MUTACIONES.reduce((s, m) => s + m.peso, 0)
+  return MUTACIONES.find(m => (t -= m.peso) < 0) || MUTACIONES[0]
+}
+/** Suma la mutación al historial y cobra los bonos navideños que toquen. */
+function registrarMutacion(e: EstadoPesca, mut: Mutacion, cuenta: { wallet: number }, lineas: string[]) {
+  e.mut[mut.id] = (e.mut[mut.id] || 0) + 1
+  lineas.push(`${mut.emoji} *Mutación* ›› ${mut.nombre} (valor x${mut.mult})`)
+  if (mut.id !== NAVIDENO.id) return
+  for (const b of BONOS_NAVIDAD) {
+    const k = `navidad_${b.n}`
+    if (e.mut[NAVIDENO.id] < b.n || e.acuario[k]) continue
+    e.acuario[k] = true
+    cuenta.wallet += b.bono
+    lineas.push(`🎄 *Bono navideño* ›› ${b.n === 1 ? 'tu primer pez navideño' : `${b.n} peces navideños`}: +${money(b.bono)}`)
+  }
+}
+const conMutacion = (p: Pez, m: Mutacion | null) => (m ? `${p.emoji} *${p.nombre}* (${m.emoji} ${m.nombre})` : `${p.emoji} *${p.nombre}*`)
 
 // ───────────── Zonas ─────────────
 interface Zona {
@@ -318,15 +387,17 @@ const pesca = crearTrabajo({
   name: 'pesca',
   aliases: ['pescar', 'fish'],
   usage: '[zona] [jefe] [sigilo]',
-  description: 'Pesca y guarda peces para venderlos en el mercado (cada 30 minutos)',
+  description: 'Pesca y guarda peces para venderlos en el mercado (cada 30 minutos; 2 en el evento)',
   categoria: CATEGORIA,
   emoji: '🎣',
   tituloExito: 'BUENA PESCA',
   tituloFallo: 'SE ROMPIÓ LA LÍNEA',
   emojiFallo: '💥',
-  cooldownMs: 30 * 60 * 1000,
+  // 2 min durante el evento (se lee en cada uso, no queda fijo)
+  get cooldownMs() { return eventoActivo() ? EVENTO_COOLDOWN_MS : COOLDOWN_NORMAL_MS },
   exitos: [{ texto: 'Pescaste algo.', min: 1, max: 1 }],
   async validar({ sender, args }) {
+    await cargarEvento()
     const e = await cargar(sender)
     const jefe = args.some(esJefe)
     if (!mejorCana(e)) return '🎣 No tienes caña. Compra una en *.tiendapesca* (la de madera cuesta poco).'
@@ -356,6 +427,7 @@ const pesca = crearTrabajo({
     anotarEvento(sender, 'pescas')
     const lineas = [`${z.emoji} *Zona* ›› ${z.nombre}${tiene(e, 'bote') && z.bote ? ' (en bote 🚤)' : ''}`]
     const esperaExtra = sigilo ? ESPERA_SIGILO : undefined
+    if (eventoActivo()) lineas.push(`🎄 *Evento de pesca* ›› activo, termina en ${formatTime(eventoRestante())}`)
     if (sigilo) lineas.push('🤫 *Sigilo* ›› más suerte con peces raros y sin roturas (+10 min de espera)')
 
     // ───── Pez jefe: casi siempre escapa ─────
@@ -373,11 +445,13 @@ const pesca = crearTrabajo({
       }
       e.jefes++
       anotarEvento(sender, 'peces_raros')
-      const { valor } = valorDe(e, boss, z)
+      const mutJ = mutacion()
+      const valor = Math.round(valorDe(e, boss, z).valor * (mutJ?.mult || 1))
       guardar(e, boss, valor)
+      if (mutJ) registrarMutacion(e, mutJ, cuenta, lineas)
       revisarAcuario(e, cuenta, lineas)
       saveAccount(sender)
-      return { exito: true, monto: 0, xp: Math.max(1, Math.round(valor / 10)), victoria: true, pago: `${boss.emoji} *${boss.nombre}* guardado (≈ ${money(valor)})`, relato: `¡Lo lograste! Después de una pelea épica sacaste a ${boss.emoji} *${boss.nombre}*. Nadie en el muelle lo podía creer.`, lineas, titulo: '¡PEZ JEFE CAPTURADO!', emoji: boss.emoji, tip: 'Véndelo con *.venderpeces* cuando el mercado esté alto.' }
+      return { exito: true, monto: 0, xp: Math.max(1, Math.round(valor / 10)), victoria: true, pago: `${conMutacion(boss, mutJ)} guardado (≈ ${money(valor)})`, relato: `¡Lo lograste! Después de una pelea épica sacaste a ${conMutacion(boss, mutJ)}. Nadie en el muelle lo podía creer.`, lineas, titulo: '¡PEZ JEFE CAPTURADO!', emoji: boss.emoji, tip: 'Véndelo con *.venderpeces* cuando el mercado esté alto.' }
     }
 
     const carnada = carnadaPara(e, z)!
@@ -404,22 +478,30 @@ const pesca = crearTrabajo({
     }
 
     const pez = elegirPez(e, z, cana, { premium, magica, extra: sigilo ? 2.5 : 0 })
-    const { bono, valor } = valorDe(e, pez, z)
+    // En el evento 3 de cada 4 peces se sueltan del anzuelo, sea cual sea su rareza
+    if (eventoActivo() && Math.random() < ESCAPE_EVENTO) {
+      saveAccount(sender)
+      return { exito: false, monto: 0, esperaExtra, pago: '💨 *Perdido* ›› se soltó del anzuelo (sin pérdida de dinero)', relato: `${pez.emoji} *${pez.nombre}* mordió, se sacudió y se soltó del anzuelo. Con el agua revuelta del evento, a 3 de cada 4 les pasa.`, lineas, titulo: 'SE ESCAPÓ', emoji: '💨', tip: 'En el evento pescas cada 2 minutos: insiste, 1 de cada 4 se queda.' }
+    }
+    const { bono, valor: base } = valorDe(e, pez, z)
+    const mut = mutacion()
+    const valor = Math.round(base * (mut?.mult || 1))
     guardar(e, pez, valor)
     const r = RAREZAS[pez.rareza]
     if (esRaro(pez)) anotarEvento(sender, 'peces_raros')
     lineas.push(`${r.emoji} *Rareza* ›› ${r.uno}`)
+    if (mut) registrarMutacion(e, mut, cuenta, lineas)
     if (bono) lineas.push(`🧊 *Equipo* ›› +${bono}% de valor`)
     revisarAcuario(e, cuenta, lineas)
     const prox = PRINCIPALES.find(x => x.desde > e.pescas)
     if (prox) lineas.push(`🌊 *Progreso* ›› ${fmt(e.pescas)} pescas (${prox.nombre} a las ${prox.desde}${prox.bote ? ' + bote' : ''})`)
     saveAccount(sender)
-    const raro = pez.rareza === 'legendario' ? '¡PEZ LEGENDARIO!' : pez.rareza === 'epico' ? '¡CAPTURA ÉPICA!' : 'BUENA PESCA'
+    const raro = mut?.id === NAVIDENO.id ? '¡PEZ NAVIDEÑO!' : pez.rareza === 'legendario' ? '¡PEZ LEGENDARIO!' : pez.rareza === 'epico' ? '¡CAPTURA ÉPICA!' : 'BUENA PESCA'
     return {
       exito: true, monto: 0, xp: Math.max(1, Math.round(valor / 10)), victoria: pez.rareza !== 'comun', esperaExtra,
-      pago: `${pez.emoji} *${pez.nombre}* guardado (≈ ${money(valor)})`,
-      relato: `Sacaste ${pez.emoji} *${pez.nombre}*. Quedó en tu hielera esperando buen precio.`,
-      lineas, titulo: raro, emoji: pez.emoji, tip: 'Mira los precios con *.mercadopeces* y véndelos con *.venderpeces*.'
+      pago: `${conMutacion(pez, mut)} guardado (≈ ${money(valor)})`,
+      relato: `Sacaste ${conMutacion(pez, mut)}. Quedó en tu hielera esperando buen precio.`,
+      lineas, titulo: raro, emoji: mut ? mut.emoji : pez.emoji, tip: 'Mira los precios con *.mercadopeces* y véndelos con *.venderpeces*.'
     }
   }
 })
@@ -531,6 +613,7 @@ const express = {
   category: CATEGORIA,
   description: 'Pesca instantánea sin carnada con premio al azar (1 vez cada 24 horas; los peces buenos se escapan más)',
   async run({ sender, args, account, reply }) {
+    await cargarEvento()
     const e = await cargar(sender)
     const cana = mejorCana(e)
     if (!cana) return reply('🎣 No tienes caña. Compra una en *.tiendapesca* (la de madera cuesta poco).')
@@ -551,7 +634,8 @@ const express = {
     const pez = elegirPez(e, z, cana, { extra: 0.6 })
     const r = RAREZAS[pez.rareza]
     const { bono, valor: base } = valorDe(e, pez, z)
-    const valor = Math.round(base * (0.8 + Math.random() * 0.7)) // premio al azar: de x0.8 a x1.5
+    const mut = mutacion() // en el evento también salen mutados
+    const valor = Math.round(base * (0.8 + Math.random() * 0.7) * (mut?.mult || 1)) // premio al azar: de x0.8 a x1.5
     const lineas = [`${z.emoji} *Zona* ›› ${z.nombre}`, `🎣 *Caña* ›› ${e.inv[cana] || 0} usos restantes`, `${r.emoji} *Rareza* ›› ${r.uno}`, `🎯 *Prob. de que escape* ›› ${Math.round(ESCAPE_EXPRESS[pez.rareza] * 100)}%`]
 
     if (Math.random() < ESCAPE_EXPRESS[pez.rareza]) {
@@ -560,7 +644,7 @@ const express = {
       saveAccount(sender)
       return reply(card({
         emoji: '💨', title: 'SE ESCAPÓ',
-        story: `${pez.emoji} *${pez.nombre}* se soltó del anzuelo justo cuando lo sacabas. Solo te quedaron unas escamas.`,
+        story: `${conMutacion(pez, mut)} se soltó del anzuelo justo cuando lo sacabas. Solo te quedaron unas escamas.`,
         lines: [...lineas, fila('🪙', 'Escamas vendidas', `+${money(escamas)}`)],
         tip: 'Mientras más raro el pez, más se escapa. Vuelves a intentar en 24 horas.'
       }))
@@ -568,6 +652,7 @@ const express = {
 
     guardar(e, pez, valor)
     if (esRaro(pez)) anotarEvento(sender, 'peces_raros')
+    if (mut) registrarMutacion(e, mut, account, lineas)
     if (bono) lineas.push(`🧊 *Equipo* ›› +${bono}% de valor`)
     revisarAcuario(e, account, lineas)
     const xp = Math.max(1, Math.round(valor / 10))
@@ -575,8 +660,8 @@ const express = {
     saveAccount(sender)
     await reply(card({
       emoji: '⚡', title: 'PESCA EXPRESS',
-      story: `Lanzaste y recogiste al instante: ${pez.emoji} *${pez.nombre}*. Quedó en tu hielera.`,
-      lines: [fila(pez.emoji, pez.nombre, `≈ ${money(valor)}`, 'guardado para vender'), ...lineas, fila('✨', 'Experiencia', `+${xp}`)],
+      story: `Lanzaste y recogiste al instante: ${conMutacion(pez, mut)}. Quedó en tu hielera.`,
+      lines: [fila(mut ? mut.emoji : pez.emoji, pez.nombre, `≈ ${money(valor)}`, 'guardado para vender'), ...lineas, fila('✨', 'Experiencia', `+${xp}`)],
       tip: ['Véndelo con *.venderpeces*', 'La próxima express es en 24 horas']
     }))
     if (leveledUp) await reply(avisoNivel(newLevel))
@@ -610,6 +695,15 @@ const resumenColeccion = (e: EstadoPesca, c: Coleccion) => {
   const tengo = c.peces.filter(p => e.capturas[p.id]).length
   return fila(c.emoji, c.nombre, `${tengo}/${c.peces.length}`, e.acuario[c.id] ? `✅ bono cobrado (${money(c.bono)})` : `bono ${money(c.bono)}`)
 }
+const lineasMutaciones = (e: EstadoPesca) => {
+  const n = e.mut[NAVIDENO.id] || 0
+  const sig = BONOS_NAVIDAD.find(b => n < b.n)
+  const otras = MUTACIONES.reduce((s, m) => s + (e.mut[m.id] || 0), 0)
+  return [
+    fila('🎄', 'Peces navideños', n, sig ? `próximo bono a los ${sig.n}: ${money(sig.bono)}` : '✅ todos los bonos cobrados'),
+    fila('🧬', 'Otras mutaciones', otras, MUTACIONES.map(m => `${m.emoji}${e.mut[m.id] || 0}`).join(' '))
+  ]
+}
 const acuario = {
   name: 'acuario',
   aliases: ['registropesca', 'pecesacuario', 'colecciones', 'albumpeces', 'libropesca'],
@@ -631,7 +725,7 @@ const acuario = {
     await reply(card({
       emoji: '🐠', title: 'TUS COLECCIONES',
       story: 'Captura al menos un pez de cada especie de una colección y cobras su bono (una sola vez). Los jefes cuentan aparte.',
-      lines: [sec('🏅', 'POR RAREZA'), '', ...POR_RAREZA.map(c => resumenColeccion(e, c)), '', sec('🌊', 'POR ZONA'), '', ...POR_ZONA.map(c => resumenColeccion(e, c))],
+      lines: [sec('🏅', 'POR RAREZA'), '', ...POR_RAREZA.map(c => resumenColeccion(e, c)), '', sec('🌊', 'POR ZONA'), '', ...POR_ZONA.map(c => resumenColeccion(e, c)), '', sec('🎄', 'MUTACIONES DEL EVENTO'), '', ...lineasMutaciones(e)],
       tip: ['Mira una con *.acuario <zona o rareza>*', 'Ej: *.acuario hielo* o *.acuario raros*']
     }))
   }
@@ -643,11 +737,12 @@ const zonas = {
   category: CATEGORIA,
   description: 'Zonas de pesca, su dificultad y qué necesitas para entrar',
   async run({ sender, reply }) {
+    await cargarEvento()
     const e = await cargar(sender)
     const fil = (z: Zona) => fila(z.emoji, z.nombre, estadoCorto(e, z), `valor x${z.mult} · ${z.dif} · id: *${z.id}*${z.rotura ? ' · ⚠️ la línea se rompe más' : ''}`)
     await reply(card({
       emoji: '🌊', title: 'ZONAS DE PESCA',
-      story: `Cada zona multiplica el precio de tus peces. Las especiales tienen peces propios y reglas: horario, clima o equipo. Son las ${hh(horaMX())} en México y hace ${CLIMA_TEXTO[clima()]} (cambia cada hora).`,
+      story: `Cada zona multiplica el precio de tus peces. Las especiales tienen peces propios y reglas: horario, clima o equipo. Son las ${hh(horaMX())} en México y hace ${CLIMA_TEXTO[clima()]} (cambia cada hora).${eventoActivo() ? `\n🎄 *Evento de pesca activo*: termina en ${formatTime(eventoRestante())}.` : ''}`,
       lines: [sec('🌊', 'LÍNEA PRINCIPAL'), '', ...PRINCIPALES.map(fil), '', sec('✨', 'ZONAS ESPECIALES'), '', ...ZONAS.filter(z => z.especial).map(fil)],
       tip: ['Elige con *.pesca <zona>*', 'Jefe de la zona: *.pesca <zona> jefe*', 'Peces raros: *.pesca <zona> sigilo*']
     }))
@@ -674,7 +769,7 @@ const menu = {
       ['.comprarpesca <artículo> [cantidad]', 'Compra en la tienda'],
       ['.mochilapesca', 'Tu equipo, zona y mejor captura']
     ],
-    tips: ['Sin caña o sin carnada no puedes pescar.', 'El pez jefe casi siempre escapa: la carne se pierde, pero el premio es enorme.', 'La carnada mágica se usa sola y garantiza un pez raro o épico.']
+    tips: ['🎄 En el evento de pesca: espera de 2 min, 3 de cada 4 peces se escapan y todos salen mutados (la mutación navideña da bonos).', 'Sin caña o sin carnada no puedes pescar.', 'El pez jefe casi siempre escapa: la carne se pierde, pero el premio es enorme.', 'La carnada mágica se usa sola y garantiza un pez raro o épico.']
   }))
 } satisfies Plugin
 
