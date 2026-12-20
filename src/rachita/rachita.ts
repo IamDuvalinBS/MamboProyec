@@ -1,7 +1,7 @@
 import type { Plugin, Ctx } from '../../core/types.js'
 import { getTarget } from '../../core/utils.js'
 import * as Gacha from '../../core/GachaBase.js'
-import { tarjeta } from '../../core/PetsBase.js'
+import { tarjeta, ESPECIES } from '../../core/PetsBase.js'
 import * as R from '../../core/RachaBase.js'
 import { getContext } from '../../core/utils.js'
 import { groupCfg } from '../../core/database.js'
@@ -36,12 +36,35 @@ async function aceptar(ctx: Ctx) {
 }
 const SIN = '🥚 Todavía no tienes rachita. Invita a alguien con *.rinvitar @persona*'
 
+/** Manda una página HTML al chat (embebida; si no se puede, con botón de link; si no, texto). */
+async function enviarPagina({ sock, from, msg, reply }: Ctx, titulo: string, html: string, pestana: string, texto: string, boton: string) {
+  try {
+    if (await Gacha.enviarHtmlEmbebido({ sock, from, msg, titulo, html, pestana })) return
+    const url = Gacha.publicarHtml(html)
+    if (url && typeof sock.sendMixedButtons === 'function') {
+      return await sock.sendMixedButtons(from, texto, [{ name: 'cta_url', params: { display_text: boton, url, merchant_url: url } }], { quoted: msg })
+    }
+  } catch (e) {
+    console.log('[rachita] ' + e)
+  }
+  return reply(texto)
+}
+
+const ANIMACIONES: Record<string, (r: Pick<R.Rachita, 'especie' | 'nombre'>) => { titulo: string; html: string; texto: string }> = {
+  nacer: r => ({ titulo: '🐣 ¡Está naciendo!', html: R.htmlNacimiento({ especie: r.especie, nombre: r.nombre }), texto: `🐣 ¡*${r.nombre}* está naciendo!` })
+}
+async function animar(ctx: Ctx, r: R.Rachita, id: string) {
+  const a = ANIMACIONES[id]?.(r)
+  if (a) await enviarPagina(ctx, a.titulo, a.html, 'NACIMIENTO', a.texto, 'Ver nacimiento')
+}
+
 async function mostrar({ sock, from, msg, reply }: Ctx, r: R.Rachita) {
   const texto = tarjeta({
     emoji: '🔥', titulo: r.nombre.toUpperCase(),
     lineas: [`Racha: ${r.racha} · ${R.etapa(r.racha).nombre}`, `✨ ${r.mimitos} mimitos`,
+      ...(r.record >= 3 ? [`Género: ${R.ACENTOS[r.genero || 'neutro'].emoji} ${R.ACENTOS[r.genero || 'neutro'].nombre}`] : []),
       ...r.miembros.map(m => `${r.nombres[m]}: ${(r.hoy.hechos[m] || []).map(k => R.CUIDADOS[k].emoji).join('') || 'falta hoy'}`)],
-    tip: 'Cuídenla con .ralimentar .rbanar .rjugar .rmimar'
+    tip: r.record >= 3 && !r.genero ? 'Cuídenla con .ralimentar .rbanar .rjugar .rmimar · Elijan su género con .rgenero' : 'Cuídenla con .ralimentar .rbanar .rjugar .rmimar'
   })
   try {
     const html = R.htmlRachita(r)
@@ -58,14 +81,18 @@ async function mostrar({ sock, from, msg, reply }: Ctx, r: R.Rachita) {
 
 const cuidado = (name: string, que: R.Cuidado): Plugin => ({
   name, category, description: `Cuidar la rachita (${R.CUIDADOS[que].emoji})`,
-  async run({ sender, reply }) {
+  async run(ctx) {
+    const { sender, reply } = ctx
     await R.enCola(sender, async r => {
       if (!r) return reply(SIN)
       if (R.estado(r) !== 'viva') return reply('💤 Tu rachita está dormida. Mírala con *.rachita*')
-      const { ok, subio } = R.cuidar(r, sender, que)
+      const { ok, subio, animacion } = R.cuidar(r, sender, que)
       if (!ok) return reply('✅ Ya hiciste ese cuidado hoy.')
+      // quien la dispara la ve ya (en el chat, así la ve quien esté ahí); la otra persona la ve en su próximo .rachita
+      if (animacion) R.animacionVista(r, sender, animacion)
       await R.guardar(r)
       await reply(`${R.CUIDADOS[que].emoji} *${r.nombre}* ${R.CUIDADOS[que].hecho}. +${R.PREMIO} mimitos${subio ? `\n🔥 ¡Racha de ${r.racha}!` : ''}`)
+      if (animacion) await animar(ctx, r, animacion)
     })
   }
 })
@@ -76,8 +103,16 @@ export default [
     before: aceptar,
     start: () => { R.crearIndices().catch(() => {}) },
     async run(ctx) {
-      const r = await R.buscar(ctx.sender)
-      return r ? mostrar(ctx, r) : ctx.reply(SIN)
+      await R.enCola(ctx.sender, async r => {
+        if (!r) return ctx.reply(SIN)
+        const pendientes = [...(r.pendientes?.[ctx.sender] || [])]
+        if (pendientes.length) {
+          for (const id of pendientes) R.animacionVista(r, ctx.sender, id)
+          await R.guardar(r)
+          for (const id of pendientes) await animar(ctx, r, id)
+        }
+        return mostrar(ctx, r)
+      })
     }
   },
   {
@@ -98,9 +133,21 @@ export default [
     name: 'rtienda', category, description: 'Cosméticos de la rachita',
     async run({ sender, reply }) {
       const r = await R.buscar(sender)
-      const lineas = Object.entries(R.COSMETICOS).map(([id, c]) =>
-        `${c.emoji} *${id}* — ${r?.cosmeticos.includes(id) ? 'ya es suyo' : `${c.precio} mimitos${c.racha ? ` (racha ${c.racha})` : ''}`}`)
-      await reply(tarjeta({ emoji: '🎀', titulo: 'COSMÉTICOS', lineas, tip: '.rcomprar nombre · .rponer nombre · .rponer quitar' }))
+      const linea = ([id, c]: [string, R.Cosmetico]) => {
+        const suyo = r?.cosmeticos.includes(id)
+        const precio = `${c.precio} mimitos${c.racha ? ` (racha ${c.racha})` : ''}`
+        if (suyo) return `${c.emoji} *${id}* — ya es suyo`
+        if (c.temporada && !R.enTemporada(c, sender)) return `🔒 *${id}* — fuera de temporada`
+        return `${c.emoji} *${id}* — ${precio}${c.temporada ? ` · solo hasta el ${c.temporada.fin}` : ''}`
+      }
+      const todos = Object.entries(R.COSMETICOS)
+      const aparte = (f: (c: R.Cosmetico) => boolean) => todos.filter(([, c]) => f(c)).map(linea)
+      const lineas = [
+        ...aparte(c => !c.temporada && c.espacio !== 'ambiente'),
+        '', '🛋️ *Ambientes* (cambian todo el cuarto)', ...aparte(c => c.espacio === 'ambiente'),
+        '', '🎄 *Temporada: Navidad*', ...aparte(c => !!c.temporada)
+      ]
+      await reply(tarjeta({ emoji: '🎀', titulo: 'TIENDA', lineas, tip: '.rcomprar nombre · .rponer nombre · .rponer quitar' }))
     }
   },
   {
@@ -112,6 +159,7 @@ export default [
       await R.enCola(sender, async r => {
         if (!r) return reply(SIN)
         if (r.cosmeticos.includes(id)) return reply('Ya lo tienen.')
+        if (!R.enTemporada(c, sender)) return reply(`🎄 Ese solo se vende en ${c.temporada!.nombre} (${c.temporada!.desde.split('-').reverse().join('/')} al ${c.temporada!.hasta.split('-').reverse().join('/')}). ¡Vuelve el próximo año!`)
         if (r.record < c.racha) return reply(`🔒 Se desbloquea con racha ${c.racha}.`)
         if (r.mimitos < c.precio) return reply(`Les faltan ${c.precio - r.mimitos} mimitos.`)
         r.mimitos -= c.precio
@@ -134,6 +182,33 @@ export default [
         await R.guardar(r)
         await reply('🎀 Listo. Mírala con *.rachita*')
       })
+    }
+  },
+  {
+    name: 'rgenero', category, description: 'Elegir el género de la rachita (después de que nace)', usage: '<hombre | mujer | neutro>',
+    async run({ sender, args, reply }) {
+      const op = (args[0] || '').toLowerCase().normalize('NFD').replace(/[^a-z]/g, '')
+      const g: R.Genero | null = ['hombre', 'nino', 'chico', 'macho', 'masculino', 'rojo'].includes(op) ? 'hombre'
+        : ['mujer', 'nina', 'chica', 'hembra', 'femenino', 'rosa'].includes(op) ? 'mujer'
+        : ['neutro', 'celeste', 'ninguno', 'quitar'].includes(op) ? 'neutro' : null
+      await R.enCola(sender, async r => {
+        if (!r) return reply(SIN)
+        if (r.record < 3) return reply('🥚 Todavía no nace. Cuando llegue a racha 3 podrán elegir su género.')
+        if (!g) return reply('Elijan: *.rgenero hombre* ❤️ · *.rgenero mujer* 🌸 · *.rgenero neutro* 🩵')
+        r.genero = g
+        await R.guardar(r)
+        await reply(`${R.ACENTOS[g].emoji} *${r.nombre}* ahora es ${g === 'neutro' ? 'neutro (celestito)' : g === 'hombre' ? 'hombrecito (rojito)' : 'mujercita (rosita)'}. Mírala con *.rachita*`)
+      })
+    }
+  },
+  {
+    name: 'rnacer', aliases: ['ranimacion'], category, description: 'Probar la animación de nacimiento (sin rachita)', usage: '[especie] [nombre]', owner: true,
+    async run(ctx) {
+      const pedida = (ctx.args[0] || '').toLowerCase()
+      const especies = Object.keys(ESPECIES)
+      const especie = especies.includes(pedida) ? pedida : especies[Math.floor(Math.random() * especies.length)]
+      const nombre = (especies.includes(pedida) ? ctx.args.slice(1) : ctx.args).join(' ').slice(0, 16) || 'Mochi'
+      await animar(ctx, { especie, nombre } as R.Rachita, 'nacer')
     }
   },
   {
