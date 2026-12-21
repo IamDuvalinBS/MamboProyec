@@ -15,6 +15,12 @@ import { listarAvisos, agregarAviso, borrarAviso, type Aviso } from './avisoseve
 const MAX_EVENTO_MS = 7 * 24 * 3_600_000
 const dormir = (ms: number) => new Promise(r => setTimeout(r, ms))
 
+// El handler parte el mensaje por espacios y pierde los saltos de línea; aquí se recupera el texto original sin el comando.
+const textoCrudo = (body: string, usedPrefix: string, respaldo: string) => {
+  const t = body.trim()
+  return (t.startsWith(usedPrefix) ? t.slice(usedPrefix.length).replace(/^\S+[ \t]*/, '') : respaldo).trim()
+}
+
 const hoyMX = () =>
   new Intl.DateTimeFormat('es-MX', { timeZone: process.env.GACHA_ZONA || 'America/Mexico_City', day: '2-digit', month: 'short', year: 'numeric' }).format(new Date())
 const horaMX = (ms: number) =>
@@ -74,25 +80,32 @@ const addaviso: Plugin = {
   name: 'addaviso',
   aliases: ['nuevoaviso', 'publicaraviso'],
   description: 'Publica un aviso en la página UPDATES - AVISOS',
-  usage: '[update|aviso|evento] Título | Texto',
+  usage: '[update|aviso|evento] [dd/mm/aa] Título | Texto',
   owner: true,
-  async run({ args, text, reply, usedPrefix }) {
-    let cuerpo = text.trim()
+  async run({ args, body, text, reply, usedPrefix }) {
+    let cuerpo = textoCrudo(body, usedPrefix, text)
     let tipo: Aviso['tipo'] = 'EVENTO'
     const primera = (args[0] || '').toLowerCase()
     if (TIPOS[primera]) {
       tipo = TIPOS[primera]
       cuerpo = cuerpo.slice(args[0].length).trim()
     }
+    // Fecha opcional que se muestra arriba en la tarjeta: .addaviso update 17/12/26 Título | Texto
+    let fecha = hoyMX()
+    const f = cuerpo.match(/^(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})\s+/)
+    if (f) {
+      fecha = f[1]
+      cuerpo = cuerpo.slice(f[0].length)
+    }
     const i = cuerpo.indexOf('|')
     const titulo = (i >= 0 ? cuerpo.slice(0, i) : '').trim()
     const texto = (i >= 0 ? cuerpo.slice(i + 1) : '').trim()
     if (!titulo || !texto) {
-      return reply(`Uso: *${usedPrefix}addaviso [update|aviso|evento] Título | Texto*\n> Sin tipo se publica como evento. El texto acepta *negrita*, \`\`\`etiqueta\`\`\`, ==marcador==, etc.`)
+      return reply(`Uso: *${usedPrefix}addaviso [update|aviso|evento] [17/12/26] Título | Texto*\n> Sin tipo se publica como evento. El texto acepta *negrita*, \`\`\`etiqueta\`\`\`, ==marcador==, etc.`)
     }
     if (titulo.length > 80) return reply('El título es muy largo (máx. 80 caracteres).')
     if (texto.length > 1500) return reply('El texto es muy largo (máx. 1500 caracteres).')
-    const total = await agregarAviso({ fecha: hoyMX(), tipo, titulo, texto })
+    const total = await agregarAviso({ fecha, tipo, titulo, texto })
     return reply(`✅ Aviso publicado en *UPDATES - AVISOS* (${total} guardados).`)
   }
 }
@@ -121,7 +134,8 @@ const aviso: Plugin = {
   description: 'Manda un mensaje (con tag all) a los grupos cuyos links pongas',
   usage: '<mensaje> <link del grupo>',
   owner: true,
-  async run({ sock, text, reply, usedPrefix }) {
+  async run({ sock, body, text: textoPlano, reply, usedPrefix }) {
+    const text = textoCrudo(body, usedPrefix, textoPlano)
     const codigos = [...new Set([...text.matchAll(/chat\.whatsapp\.com\/([A-Za-z0-9]+)/gi)].map(m => m[1]))]
     const mensaje = text.replace(/https?:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]+\S*/gi, '').replace(/chat\.whatsapp\.com\/[A-Za-z0-9]+\S*/gi, '').replace(/[ \t]+\n/g, '\n').trim()
     if (!codigos.length || !mensaje) {
