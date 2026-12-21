@@ -188,10 +188,9 @@ const resumenTexto = (canal: string, AVISOS: Aviso[]) =>
   `📣 *UPDATES - AVISOS*\n${AVISOS.slice(0, 3).map(a => `> ${ICONO_TIPO[a.tipo]} ${a.titulo} · ${a.fecha}`).join('\n') || '> Todavía no hay avisos.'}${canal ? `\n\n📢 Canal oficial: ${canal}` : ''}`
 
 export default {
-  name: 'avisosowner',
-  aliases: ['updatesowner', 'novedadesowner'],
+  name: 'avisos',
+  aliases: ['updates', 'novedades'],
   description: 'Ver los avisos y novedades del bot',
-  owner: true, 
   async run({ sock, from, msg, reply }) {
     const canal = config.channelLink
     await cargarEvento()
