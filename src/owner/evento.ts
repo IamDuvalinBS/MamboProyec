@@ -118,7 +118,7 @@ const delaviso: Plugin = {
 const aviso: Plugin = {
   name: 'aviso',
   aliases: ['avisogrupo', 'avisargrupo'],
-  description: 'Manda un mensaje a los grupos cuyos links pongas',
+  description: 'Manda un mensaje (con tag all) a los grupos cuyos links pongas',
   usage: '<mensaje> <link del grupo>',
   owner: true,
   async run({ sock, text, reply, usedPrefix }) {
@@ -132,13 +132,16 @@ const aviso: Plugin = {
     for (const code of codigos) {
       try {
         const info: any = await sock.groupGetInviteInfo(code)
+        let meta: any
         try {
-          await sock.groupMetadata(info.id)
+          meta = await sock.groupMetadata(info.id)
         } catch {
           res.push(`❌ ${info.subject || code}: el bot no está en ese grupo`)
           continue
         }
-        await sock.sendMessage(info.id, { text: mensaje })
+        // Tag all oculto: menciona a todos los miembros sin llenar el mensaje de @
+        const todos: string[] = (meta?.participants ?? []).map((x: any) => x.id).filter(Boolean)
+        await sock.sendMessage(info.id, { text: mensaje, mentions: todos })
         res.push(`✅ ${info.subject || code}`)
       } catch (err) {
         log.warn('aviso grupo:', errMsg(err))
