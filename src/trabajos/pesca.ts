@@ -14,7 +14,7 @@ import { crearTienda, estadoTrabajo, fila, gastar, medalla, menuTrabajo, plural,
 // Zonas: la línea principal (río → fosa, se abre con pescas y bote) y zonas especiales con peces propios
 // (estanque, manglar, tropical, hielo con abrigo, noche y madrugada por horario, tormenta por clima, laguna sagrada).
 // Con carnada de jefe intentas el pez gigante de la zona. Completar una colección (por rareza o por zona) paga un bono.
-// EVENTO (lo activa el owner con .eventopesca): .pesca pasa a 1:30 min de espera, 3 de cada 4 peces se escapan y TODOS salen mutados;
+// EVENTO (lo activa el owner con .eventopesca): .pesca pasa a 1:30 min de espera, 6 de cada 10 peces se escapan y TODOS salen mutados;
 // la mutación especial es la navideña 🎄 (más valor y bonos por cantidad).
 // .pesca sigilo = más suerte con peces raros a cambio de 10 min más de espera y sin roturas ni basura. .pescaexpress = 1 vez cada 24 h.
 
@@ -63,10 +63,10 @@ function clima(): Clima {
 const CLIMA_TEXTO: Record<Clima, string> = { despejado: '☀️ despejado', nublado: '☁️ nublado', tormenta: '⛈️ tormenta' }
 
 // ───────────── Evento de pesca (lo activa el owner con .eventopesca) ─────────────
-// Mientras está activo: espera de 1:30 min, 75% de que cada pez se escape (en todas las rarezas) y todo pez capturado sale mutado.
+// Mientras está activo: espera de 1:30 min, 60% de que cada pez se escape (en todas las rarezas) y todo pez capturado sale mutado.
 export const EVENTO_COOLDOWN_MS = 90_000
 export const CLAVE_PESCA = 'pesca'
-export const ESCAPE_EVENTO = 0.75
+export const ESCAPE_EVENTO = 0.6
 const COOLDOWN_NORMAL_MS = 30 * 60_000
 const DOC_EVENTO = 'evento_pesca'
 const evento = { hasta: 0 }
@@ -479,10 +479,10 @@ const pesca = crearTrabajo({
     }
 
     const pez = elegirPez(e, z, cana, { premium, magica, extra: sigilo ? 2.5 : 0 })
-    // En el evento 3 de cada 4 peces se sueltan del anzuelo, sea cual sea su rareza
+    // En el evento 6 de cada 10 peces se sueltan del anzuelo, sea cual sea su rareza
     if (eventoActivo() && Math.random() < ESCAPE_EVENTO) {
       saveAccount(sender)
-      return { exito: false, monto: 0, esperaExtra, pago: '💨 *Perdido* ›› se soltó del anzuelo (sin pérdida de dinero)', relato: `${pez.emoji} *${pez.nombre}* mordió, se sacudió y se soltó del anzuelo. Con el agua revuelta del evento, a 3 de cada 4 les pasa.`, lineas, titulo: 'SE ESCAPÓ', emoji: '💨', tip: 'En el evento pescas cada 2 minutos: insiste, 1 de cada 4 se queda.' }
+      return { exito: false, monto: 0, esperaExtra, pago: '💨 *Perdido* ›› se soltó del anzuelo (sin pérdida de dinero)', relato: `${pez.emoji} *${pez.nombre}* mordió, se sacudió y se soltó del anzuelo. Con el agua revuelta del evento, a 6 de cada 10 les pasa.`, lineas, titulo: 'SE ESCAPÓ', emoji: '💨', tip: 'En el evento pescas cada 1:30 min: insiste, 4 de cada 10 se quedan.' }
     }
     const { bono, valor: base } = valorDe(e, pez, z)
     const mut = mutacion()
@@ -775,7 +775,7 @@ const menu = {
       ['.comprarpesca <artículo> [cantidad]', 'Compra en la tienda'],
       ['.mochilapesca', 'Tu equipo, zona y mejor captura']
     ],
-    tips: ['🎄 En el evento de pesca: espera de 1:30 min, 3 de cada 4 peces se escapan y todos salen mutados (la mutación navideña da bonos).', 'Sin caña o sin carnada no puedes pescar.', 'El pez jefe casi siempre escapa: la carne se pierde, pero el premio es enorme.', 'La carnada mágica se usa sola y garantiza un pez raro o épico.']
+    tips: ['🎄 En el evento de pesca: espera de 1:30 min, 6 de cada 10 peces se escapan y todos salen mutados (la mutación navideña da bonos).', 'Sin caña o sin carnada no puedes pescar.', 'El pez jefe casi siempre escapa: la carne se pierde, pero el premio es enorme.', 'La carnada mágica se usa sola y garantiza un pez raro o épico.']
   }))
 } satisfies Plugin
 
