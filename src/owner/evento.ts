@@ -4,7 +4,7 @@ import { resetCooldowns } from '../../core/database.js'
 import { formatTime } from '../../core/utils.js'
 import type { Plugin } from '../../core/types.js'
 import { cargarEvento, eventoActivo, eventoRestante, eventoHasta, fijarEvento, CLAVE_PESCA } from '../trabajos/pesca.js'
-import { listarAvisos, agregarAviso, borrarAviso, type Aviso } from './avisos.js'
+import { listarAvisos, agregarAviso, borrarAviso, type Aviso } from './avisosevento.js'
 
 // Comandos de owner para el evento de pesca y los avisos.
 //   .eventopesca [on <1h|30m|2d>|off]   activa / apaga / consulta el evento
