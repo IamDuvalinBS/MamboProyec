@@ -4,12 +4,12 @@ import { resetCooldowns } from '../../core/database.js'
 import { formatTime } from '../../core/utils.js'
 import type { Plugin } from '../../core/types.js'
 import { cargarEvento, eventoActivo, eventoRestante, eventoHasta, fijarEvento, CLAVE_PESCA } from '../trabajos/pesca.js'
-import { listarAvisos, agregarAviso, borrarAviso, type Aviso } from './avisosevento.js'
+import { listarAvisos, agregarAviso, borrarAviso, borrarTodos, SECCION_DEFECTO, type Aviso } from './avisosevento.js'
 
 // Comandos de owner para el evento de pesca y los avisos.
 //   .eventopesca [on <1h|30m|2d>|off]   activa / apaga / consulta el evento
-//   .addaviso [update|aviso|evento] Título | Texto   publica en la página UPDATES - AVISOS
-//   .delaviso [n]                       lista o borra avisos de la página
+//   .addaviso [update|aviso|evento] [#Sección] Título | Texto   publica en la página UPDATES - AVISOS
+//   .delaviso [n|todo]                  lista, borra uno o borra todos los avisos de la página
 //   .aviso <mensaje> <link de grupo>    manda el mensaje a los grupos de los links
 
 const MAX_EVENTO_MS = 7 * 24 * 3_600_000
@@ -80,7 +80,7 @@ const addaviso: Plugin = {
   name: 'addaviso',
   aliases: ['nuevoaviso', 'publicaraviso'],
   description: 'Publica un aviso en la página UPDATES - AVISOS',
-  usage: '[update|aviso|evento] [dd/mm/aa] Título | Texto',
+  usage: '[update|aviso|evento] [dd/mm/aa] [#Sección] Título | Texto',
   owner: true,
   async run({ args, body, text, reply, usedPrefix }) {
     let cuerpo = textoCrudo(body, usedPrefix, text)
@@ -98,15 +98,19 @@ const addaviso: Plugin = {
       cuerpo = cuerpo.slice(f[0].length)
     }
     const i = cuerpo.indexOf('|')
-    const titulo = (i >= 0 ? cuerpo.slice(0, i) : '').trim()
+    let titulo = (i >= 0 ? cuerpo.slice(0, i) : '').trim()
+    // #Sección antes del | (usa _ para espacios: #Mini_juegos)
+    const etiqueta = titulo.match(/(?:^|\s)#(\S+)/)
+    const seccion = etiqueta ? etiqueta[1].replace(/_/g, ' ').slice(0, 24) : SECCION_DEFECTO
+    if (etiqueta) titulo = titulo.replace(etiqueta[0], '').trim()
     const texto = (i >= 0 ? cuerpo.slice(i + 1) : '').trim()
     if (!titulo || !texto) {
-      return reply(`Uso: *${usedPrefix}addaviso [update|aviso|evento] [17/12/26] Título | Texto*\n> Sin tipo se publica como evento. El texto acepta *negrita*, \`\`\`etiqueta\`\`\`, ==marcador==, etc.`)
+      return reply(`Uso: *${usedPrefix}addaviso [update|aviso|evento] [17/12/26] [#Sección] Título | Texto*\n> Sin tipo se publica como evento. El texto acepta *negrita*, \`\`\`etiqueta\`\`\`, ==marcador==, etc.`)
     }
     if (titulo.length > 80) return reply('El título es muy largo (máx. 80 caracteres).')
     if (texto.length > 1500) return reply('El texto es muy largo (máx. 1500 caracteres).')
-    const total = await agregarAviso({ fecha, tipo, titulo, texto })
-    return reply(`✅ Aviso publicado en *UPDATES - AVISOS* (${total} guardados).`)
+    const total = await agregarAviso({ fecha, tipo, titulo, texto, seccion })
+    return reply(`✅ Aviso publicado en *UPDATES - AVISOS*, sección *${seccion}* (${total} guardados).`)
   }
 }
 
@@ -114,15 +118,16 @@ const delaviso: Plugin = {
   name: 'delaviso',
   aliases: ['borraraviso', 'avisoslista'],
   description: 'Lista o borra avisos de la página',
-  usage: '[número]',
+  usage: '[número|todo]',
   owner: true,
   async run({ args, reply, usedPrefix }) {
     const lista = await listarAvisos()
     const n = parseInt(args[0] || '', 10)
     if (!args[0]) {
-      if (!lista.length) return reply('No hay avisos guardados (la página muestra el aviso de ejemplo).')
-      return reply(`📋 *Avisos guardados*\n${lista.map((a, k) => `${k + 1}. ${a.tipo} · ${a.titulo} (${a.fecha})`).join('\n')}\n\n> Borra con ${usedPrefix}delaviso <número>`)
+      if (!lista.length) return reply('No hay avisos guardados.')
+      return reply(`📋 *Avisos guardados*\n${lista.map((a, k) => `${k + 1}. ${a.tipo} · ${a.titulo} (${a.fecha})`).join('\n')}\n\n> Borra con ${usedPrefix}delaviso <número> o ${usedPrefix}delaviso todo`)
     }
+    if (args[0].toLowerCase() === 'todo') return reply(`🗑️ Se borraron todos los avisos (${await borrarTodos()}).`)
     const q = await borrarAviso(n)
     return reply(q ? `🗑️ Aviso borrado: *${q.titulo}*` : 'Ese número no existe. Mira la lista con el comando sin número.')
   }

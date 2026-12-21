@@ -9,11 +9,11 @@ import { formatTime } from '../../core/utils.js'
 
 // .avisos · UPDATES - AVISOS
 // Página dentro del chat (igual que el harem) con las novedades del bot y un botón al canal oficial.
-// Para publicar un aviso agrega un objeto arriba de AVISOS (el primero es el más nuevo). No hace falta tocar nada más.
+// Se publican con .addaviso; cada #Sección nueva crea su pestaña sola.
 //
 // Formato dentro de "texto" (el de WhatsApp + subrayados extra):
 //   *negrita*   _cursiva_   ~tachado~   `código`   > cita (al inicio de la línea)
-//   ```texto```  etiqueta de marcador rayado, un solo color (cambia --sub en el CSS)
+//   ```texto```  subrayado fino; si va al inicio del texto es el título grande centrado
 //   __texto__    subrayado ondulado
 //   ==texto==    marcador (resaltado suave)
 //   ++texto++    subrayado doble
@@ -23,26 +23,10 @@ export interface Aviso {
   tipo: 'UPDATE' | 'AVISO' | 'EVENTO'
   titulo: string
   texto: string
+  seccion?: string
 }
 
-const AVISOS: Aviso[] = [
-  {
-    fecha: '19 dic 2026',
-    tipo: 'AVISO',
-    titulo: 'Nuevo apartado de avisos',
-    texto: [
-      'Aquí vas a encontrar las *novedades* y los avisos importantes de Mambo.',
-      '',
-      'Los textos se pueden marcar de varias formas:',
-      '*Negrita* para lo importante, _cursiva_ para dar énfasis y ~tachado~ para lo que ya no va.',
-      'Marcador rayado: ```así se ve``` y ```así otro```.',
-      'También hay __ondulado__, ==marcador== y ++doble++.',
-      '> Las citas salen con una barrita al lado.',
-      '',
-      'Usa `.avisos` cuando quieras volver a abrir esta página.'
-    ].join('\n')
-  }
-]
+export const SECCION_DEFECTO = 'Economía'
 
 // ═════════ Formato del texto ═════════
 const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
@@ -97,12 +81,30 @@ const ETIQ_TIPO = { UPDATE: '🚀 UPDATE', AVISO: '📣 AVISO', EVENTO: '🎄 EV
 const ICONO_TIPO = { UPDATE: '🚀', AVISO: '📣', EVENTO: '🎄' } as const
 
 export function htmlAvisos(avisos: Aviso[], canal: string, banner = ''): string {
-  const tarjetas = avisos
-    .map((a, i) => `<article class="card" style="animation-delay:${(i * 0.08).toFixed(2)}s">
+  const tarjeta = (a: Aviso) => {
+    // Si el texto empieza con ```TÍTULO```, ese es el único título (grande y centrado)
+    const m = a.texto.match(/^\s*```([\s\S]+?)```[ \t]*(\p{Extended_Pictographic}\uFE0F?)?\s*/u)
+    const titulo = m ? `<h2 class="hero"><span>${esc(m[1].trim())}</span> ${m[2] || ''}</h2>` : `<h2>${esc(a.titulo)}</h2>`
+    return `<article class="card">
 <div class="top"><span class="tag ${CLASE_TIPO[a.tipo]}">${ETIQ_TIPO[a.tipo]}</span><time>${esc(a.fecha)}</time></div>
-<h2>${esc(a.titulo)}</h2>
-<div class="txt">${formato(a.texto)}</div></article>`)
-    .join('')
+${titulo}
+<div class="txt">${formato(m ? a.texto.slice(m[0].length) : a.texto)}</div></article>`
+  }
+
+  // Una pestaña por sección, en el orden del aviso más nuevo de cada una
+  const secciones = new Map<string, { nombre: string; avisos: Aviso[] }>()
+  for (const a of avisos) {
+    const nombre = a.seccion || SECCION_DEFECTO
+    const clave = nombre.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    if (!secciones.has(clave)) secciones.set(clave, { nombre, avisos: [] })
+    secciones.get(clave)!.avisos.push(a)
+  }
+  const lista = [...secciones.values()]
+  const radios = lista.map((_, i) => `<input type="radio" name="sec" id="s${i}"${i ? '' : ' checked'}>`).join('')
+  const pestanas = lista.map((x, i) => `<label for="s${i}">${esc(x.nombre)}</label>`).join('')
+  const paneles = lista.map((x, i) => `<section id="p${i}">${x.avisos.map(tarjeta).join('')}</section>`).join('')
+  const reglas = lista.map((_, i) => `#s${i}:checked~main #p${i}{display:grid}#s${i}:checked~nav label[for=s${i}]{background:#e9eef7;color:#0e1420}`).join('')
+  const tarjetas = paneles
   const cinta = banner ? `<div class="evt">🎄 ${esc(banner)}</div>` : ''
   const boton = canal ? `<a class="btn" href="${esc(canal)}" target="_blank" rel="noopener">📢 IR AL CANAL OFICIAL</a>` : ''
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
@@ -123,11 +125,15 @@ h2{font-size:15px;margin-bottom:6px;overflow-wrap:anywhere}
 b{font-weight:700;color:#fff}s{opacity:.6}
 code{font-family:monospace;font-size:12.5px;background:rgba(255,255,255,.08);padding:1px 5px;border-radius:5px}
 blockquote{border-left:3px solid #3b4a72;padding-left:8px;margin:4px 0;color:#c3cde0}
-.sub,.mar,.ond,.dob{color:inherit;-webkit-box-decoration-break:clone;box-decoration-break:clone}
-.sub{display:inline-block;position:relative;z-index:0;margin:3px 6px;padding:2px 16px;text-align:center;color:#14202e;font-family:'Segoe Script','Brush Script MT','Lucida Handwriting',cursive;font-style:italic;font-size:.95em;line-height:1.5}
-.sub::before,.sub::after{content:"";position:absolute}
-.sub::after{inset:0;z-index:-1;background:var(--sub);clip-path:polygon(0 30%,3% 8%,7% 28%,12% 4%,18% 24%,25% 2%,33% 22%,41% 4%,50% 26%,58% 3%,66% 24%,74% 5%,82% 26%,90% 6%,96% 22%,100% 10%,98% 52%,100% 90%,94% 72%,88% 96%,80% 76%,72% 98%,63% 78%,54% 96%,45% 76%,36% 98%,27% 78%,19% 96%,11% 76%,5% 94%,1% 72%)}
-.sub::before{inset:-2px -5px;z-index:-2;background:var(--sub);opacity:.4;transform:rotate(-1.4deg);clip-path:polygon(0 38%,4% 14%,10% 34%,17% 8%,26% 30%,35% 6%,45% 30%,55% 8%,64% 32%,73% 7%,83% 30%,92% 10%,100% 36%,97% 64%,100% 88%,91% 70%,84% 94%,74% 72%,64% 96%,54% 72%,44% 94%,34% 72%,24% 96%,14% 72%,6% 92%,2% 68%)}
+.mar,.ond,.dob{color:inherit;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.sub{text-decoration:underline;text-decoration-color:var(--sub);text-decoration-thickness:2px;text-underline-offset:4px}
+.hero{text-align:center;font-size:21px;font-weight:700;margin:10px 0 14px}
+.hero span{display:inline-block;padding-bottom:6px;border-bottom:2px solid var(--sub)}
+input[name=sec]{position:absolute;opacity:0}
+nav{display:flex;gap:8px;overflow-x:auto;padding:10px 10px 0}
+nav label{flex:none;padding:6px 14px;border-radius:99px;border:1px solid #26314d;font-size:13px;font-weight:bold;cursor:pointer}
+main section{display:none;gap:10px}
+${reglas}
 .mar{padding:0 2px;border-radius:3px;background:linear-gradient(transparent 45%,var(--b) 45%,var(--b) 92%,transparent 92%)}
 .ond{text-decoration:underline wavy var(--l);text-underline-offset:4px;text-decoration-thickness:1.5px}
 .dob{text-decoration:underline double var(--l);text-underline-offset:3px}
@@ -143,7 +149,7 @@ footer{text-align:center;font-size:10px;color:#6f7c96;padding:4px 0 8px}
 @keyframes entra{from{opacity:0;transform:translateY(12px)}}
 </style></head><body>
 <header><h1>📣 UPDATES · AVISOS</h1><p>Novedades de ${esc(config.botNameShort)}</p></header>
-${cinta}<main>${tarjetas || '<p style="text-align:center;color:#93a0bb;padding:30px 0">Todavía no hay avisos.</p>'}<footer>${esc(FIRMA)}</footer></main>
+${cinta}${radios}<nav>${pestanas}</nav><main>${tarjetas || '<p style="text-align:center;color:#93a0bb;padding:30px 0">Todavía no hay avisos.</p>'}<footer>${esc(FIRMA)}</footer></main>
 <div class="bar">${boton}</div></body></html>`
 }
 
@@ -175,6 +181,12 @@ export async function agregarAviso(a: Aviso): Promise<number> {
   return lista.length
 }
 
+export async function borrarTodos(): Promise<number> {
+  const total = (await listarAvisos()).length
+  await guardarAvisos([])
+  return total
+}
+
 export async function borrarAviso(n: number): Promise<Aviso | null> {
   const lista = [...(await listarAvisos())]
   if (!Number.isInteger(n) || n < 1 || n > lista.length) return null
@@ -195,8 +207,7 @@ export default {
   async run({ sock, from, msg, reply }) {
     const canal = config.channelLink
     await cargarEvento()
-    const guardados = await listarAvisos()
-    const lista = guardados.length ? guardados : AVISOS
+    const lista = await listarAvisos()
     const banner = eventoActivo() ? `EVENTO DE PESCA ACTIVO · termina en ${formatTime(eventoRestante())}` : ''
     const html = htmlAvisos(lista, canal, banner)
     const resumen = (banner ? `🎄 *${banner}*\n\n` : '') + resumenTexto(canal, lista)
