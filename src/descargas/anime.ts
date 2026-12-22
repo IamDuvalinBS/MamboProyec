@@ -1,13 +1,120 @@
-import { spawn } from 'node:child_process'
-import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { ANIME } from '@consumet/extensions'
+import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { Plugin } from '../../core/types.js'
 
-// Zoro murió (-> AniWatch -> HiAnime, cerrado en marzo 2026).
-// AnimeKai es el reemplazo vivo. Los dominios rotan: se puede sobreescribir por env.
+/* ── autodeps ─────────────────────────────────────────────────────────────
+   Zoro murió (-> AniWatch -> HiAnime, cerrado en marzo 2026).
+   AnimeKai es el reemplazo vivo. La librería se carga dinámicamente: si
+   node_modules se vació, se reinstala sola en vez de reventar al importar. */
+
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36'
+const PAQUETE = '@consumet/extensions'
+const ENTRADA = 'node_modules/@consumet/extensions/dist/index.js'
+
+let ANIME: any = null
+let FFMPEG = 'ffmpeg'
+let init: Promise<void> | null = null
+let listo = false
+
+function raiz(): string {
+  const inicios = [process.env.ANIME_ROOT, process.cwd(), dirname(process.argv[1] ?? process.cwd())]
+  for (const ini of inicios) {
+    if (!ini) continue
+    let dir = ini
+    for (let i = 0; i < 6; i++) {
+      if (existsSync(join(dir, 'package.json'))) return dir
+      const up = dirname(dir)
+      if (up === dir) break
+      dir = up
+    }
+  }
+  return process.cwd()
+}
+
+function npmBin(): string | null {
+  for (const c of [process.env.NPM_BIN, 'npm', 'pnpm', 'yarn'].filter(Boolean) as string[]) {
+    if (spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0) return c
+  }
+  return null
+}
+
+function instalar(dir: string, paquetes: string[]): Promise<void> {
+  return new Promise((res, rej) => {
+    const bin = npmBin()
+    if (!bin) return rej(new Error('no hay npm/pnpm/yarn en el PATH'))
+
+    const args = bin.endsWith('yarn')
+      ? ['add', ...paquetes]
+      : ['i', ...paquetes, '--no-save', '--no-package-lock', '--no-audit', '--no-fund', '--loglevel=error']
+
+    const p = spawn(bin, args, { cwd: dir, env: { ...process.env, NODE_ENV: '' } })
+    let salida = ''
+    const reloj = setTimeout(() => p.kill('SIGKILL'), 240_000)
+
+    p.stdout.on('data', d => (salida += d))
+    p.stderr.on('data', d => (salida += d))
+    p.on('close', c => {
+      clearTimeout(reloj)
+      c === 0 ? res() : rej(new Error(`(${bin}) ${salida.slice(-300)}`))
+    })
+  })
+}
+
+async function cargar(ruta: string): Promise<any> {
+  return import(process.platform === 'win32' ? pathToFileURL(ruta).href : ruta)
+}
+
+function hayFfmpegSistema(): boolean {
+  return spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0
+}
+
+async function resolverFfmpeg(dir: string): Promise<string> {
+  if (process.env.FFMPEG_PATH) return process.env.FFMPEG_PATH
+  if (hayFfmpegSistema()) return 'ffmpeg'
+
+  // ya está en dependencies: no hay que instalar nada
+  try {
+    const inst = await cargar(join(dir, 'node_modules/@ffmpeg-installer/ffmpeg/index.js'))
+    const ruta = (inst.default ?? inst).path
+    if (ruta && existsSync(ruta)) return ruta
+  } catch { /* cae al fallback */ }
+
+  const estatico = join(dir, 'node_modules/ffmpeg-static/index.js')
+  if (existsSync(estatico)) {
+    const f = await cargar(estatico)
+    if (typeof f.default === 'string') return f.default
+  }
+  return 'ffmpeg'
+}
+
+async function asegurar(): Promise<void> {
+  if (init) return init
+
+  init = (async () => {
+    const dir = raiz()
+    const entrada = join(dir, ENTRADA)
+
+    if (!existsSync(entrada)) {
+      if (!existsSync(join(dir, 'node_modules'))) mkdirSync(join(dir, 'node_modules'), { recursive: true })
+      await instalar(dir, [`${PAQUETE}@latest`])
+    }
+
+    const mod = await cargar(entrada)
+    ANIME = mod.ANIME ?? mod.default?.ANIME
+    if (!ANIME?.AnimeKai) throw new Error('el paquete no expone ANIME.AnimeKai')
+
+    FFMPEG = await resolverFfmpeg(dir)
+    listo = true
+  })()
+
+  init.catch(() => { init = null }) // si falla, el próximo comando reintenta
+  return init
+}
+
+/* ── provider ─────────────────────────────────────────────────────────── */
 
 type ProvKey = 'animekai' | 'animepahe' | 'hianime'
 const ORDEN: ProvKey[] = ['animekai', 'animepahe', 'hianime']
@@ -18,7 +125,7 @@ function nuevoProvider(key: ProvKey): any {
     key === 'animepahe' ? new ANIME.AnimePahe() :
     new ANIME.Hianime()
 
-  // ANIME_BASE_ANIMEKAI=https://anikai.to  |  ANIME_BASE_HIANIME=https://hianime.ms
+  // ANIME_BASE_ANIMEKAI=https://anikai.to | ANIME_BASE_HIANIME=https://hianime.ms
   const override = process.env[`ANIME_BASE_${key.toUpperCase()}`]
   if (override) p.baseUrl = override
   return p
@@ -41,7 +148,7 @@ function ffmpeg(input: string, output: string, headers: Record<string, string> =
     const h = Object.entries({ Referer: input, 'User-Agent': UA, ...headers })
       .map(([k, v]) => `${k}: ${v}`).join('\r\n') + '\r\n'
 
-    const p = spawn('ffmpeg', [
+    const p = spawn(FFMPEG, [
       '-y',
       '-headers', h,
       '-user_agent', UA,
@@ -80,9 +187,34 @@ export default {
     const [sub, ...resto] = texto.trim().split(/\s+/).slice(1)
     const arg = resto.join(' ')
 
+    // ── DEPS ──────────────────────────────────────────────────
+    if (sub === 'deps') {
+      const dir = raiz()
+      if (resto[0] === '--reparar') {
+        rmSync(join(dir, 'node_modules', PAQUETE), { recursive: true, force: true })
+        init = null
+        listo = false
+        try { await asegurar() } catch (e: any) {
+          return sock.sendMessage(from, { text: `✿ Reparación fallida:\n\`${e.message}\`` }, { quoted: msg })
+        }
+      }
+      return sock.sendMessage(from, {
+        text: `✿ *deps*\n> node: ${process.version}\n> raíz: \`${dir}\`\n> ${PAQUETE}: ${existsSync(join(dir, ENTRADA)) ? 'OK' : 'FALTA'}\n> ffmpeg: ${hayFfmpegSistema() ? 'sistema' : FFMPEG === 'ffmpeg' ? 'no' : 'empaquetado'}\n> npm: ${npmBin() ?? 'no'}`
+      }, { quoted: msg })
+    }
+
     // ── BUSCAR ────────────────────────────────────────────────
     if (!sub || sub === 'buscar') {
       if (!arg) return sock.sendMessage(from, { text: '✿ Uso: *.anime buscar* <título>' }, { quoted: msg })
+
+      let aviso: any = null
+      if (!listo) aviso = await sock.sendMessage(from, { text: '✿ Preparando dependencias…' }, { quoted: msg })
+      try {
+        await asegurar()
+      } catch (e: any) {
+        return sock.sendMessage(from, { text: `✿ No pude preparar las dependencias:\n\`${e.message}\`\n\n> Decláralas en el package.json y redeploya.` }, { quoted: msg })
+      }
+      if (aviso) { try { await sock.sendMessage(from, { delete: aviso.key }) } catch {} }
 
       let prov: ProvKey | null = null
       let top: any[] = []
@@ -114,7 +246,11 @@ export default {
       const idx = parseInt(resto[0], 10)
       const cache = busqueda.get(from)
       const slug = cache?.ids[idx - 1]
-      if (!slug || !cache) return sock.sendMessage(from, { text: '✿ Índice inválido. Vuelve a buscar.' }, { quoted: msg })
+      if (!cache || !slug) return sock.sendMessage(from, { text: '✿ Índice inválido. Vuelve a buscar.' }, { quoted: msg })
+
+      try { await asegurar() } catch (e: any) {
+        return sock.sendMessage(from, { text: `✿ Deps incompletas: \`${e.message}\`` }, { quoted: msg })
+      }
 
       const provider = nuevoProvider(cache.prov)
 
@@ -152,7 +288,6 @@ export default {
           } else {
             const r = await fetch(src.url, { headers: { 'User-Agent': UA, ...headers } })
             if (!r.ok) throw new Error(`HTTP ${r.status}`)
-            const { writeFileSync } = await import('node:fs')
             writeFileSync(archivo, Buffer.from(await r.arrayBuffer()))
           }
 
@@ -201,6 +336,6 @@ export default {
       return sock.sendMessage(from, { text: '✿ Deteniendo tras el episodio actual…' }, { quoted: msg })
     }
 
-    return sock.sendMessage(from, { text: '✿ Uso: *.anime buscar <título>* · *.anime dl <n> [--desde=1 --hasta=12]* · *.anime stop*' }, { quoted: msg })
+    return sock.sendMessage(from, { text: '✿ Uso: *.anime buscar <título>* · *.anime dl <n> [--desde=1 --hasta=12]* · *.anime stop* · *.anime deps*' }, { quoted: msg })
   }
 } satisfies Plugin
