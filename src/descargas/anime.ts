@@ -1,27 +1,57 @@
 import { spawn } from 'node:child_process'
-import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ANIME } from '@consumet/extensions'
 import type { Plugin } from '../../core/types.js'
 
-const provider = new ANIME.Zoro()
+// Zoro murió (-> AniWatch -> HiAnime, cerrado en marzo 2026).
+// AnimeKai es el reemplazo vivo. Los dominios rotan: se puede sobreescribir por env.
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36'
 
-// Ajustes
-const MAX_EPISODIOS = 60        // tope duro por comando (evita bans y RAM)
-const DELAY_MS = 4000           // pausa entre episodios
-const CALIDAD_PREF = ['1080p', '720p', '480p', '360p', 'default', 'backup']
+type ProvKey = 'animekai' | 'animepahe' | 'hianime'
+const ORDEN: ProvKey[] = ['animekai', 'animepahe', 'hianime']
+
+function nuevoProvider(key: ProvKey): any {
+  const p =
+    key === 'animekai' ? new ANIME.AnimeKai() :
+    key === 'animepahe' ? new ANIME.AnimePahe() :
+    new ANIME.Hianime()
+
+  // ANIME_BASE_ANIMEKAI=https://anikai.to  |  ANIME_BASE_HIANIME=https://hianime.ms
+  const override = process.env[`ANIME_BASE_${key.toUpperCase()}`]
+  if (override) p.baseUrl = override
+  return p
+}
+
+const MAX_EPISODIOS = 60
+const DELAY_MS = 4000
+const CALIDAD_PREF = ['720p', '1080p', '480p', '360p', 'default', 'backup']
+const LIMITE_VIDEO = 60 * 1024 * 1024 // arriba de esto se manda como documento
 
 type Job = { slug: string; stop: boolean }
 const jobs = new Map<string, Job>()
-const busqueda = new Map<string, string[]>() // from -> slugs cacheados
+const busqueda = new Map<string, { prov: ProvKey; ids: string[] }>()
 
 const esperar = (ms: number) => new Promise(r => setTimeout(r, ms))
 const tmp = (n: string) => join(tmpdir(), `anime-${Date.now()}-${n}`)
 
-function ffmpeg(input: string, output: string): Promise<void> {
-  return new Promise((res, rej) => {
-    const p = spawn('ffmpeg', ['-y', '-i', input, '-c', 'copy', '-bsf:a', 'aac_adtstoasc', output])
+function ffmpeg(input: string, output: string, headers: Record<string, string> = {}) {
+  return new Promise<void>((res, rej) => {
+    const h = Object.entries({ Referer: input, 'User-Agent': UA, ...headers })
+      .map(([k, v]) => `${k}: ${v}`).join('\r\n') + '\r\n'
+
+    const p = spawn('ffmpeg', [
+      '-y',
+      '-headers', h,
+      '-user_agent', UA,
+      '-protocol_whitelist', 'file,http,https,tcp,tls,crypto',
+      '-allowed_extensions', 'ALL',
+      '-i', input,
+      '-c', 'copy', '-bsf:a', 'aac_adtstoasc',
+      output
+    ])
+
     let err = ''
     p.stderr.on('data', d => (err += d))
     p.on('close', c => (c === 0 ? res() : rej(new Error(err.slice(-300)))))
@@ -34,6 +64,11 @@ function elegirFuente(sources: any[]) {
     if (f) return f
   }
   return sources[0]
+}
+
+async function buscarEn(key: ProvKey, titulo: string) {
+  const r = await nuevoProvider(key).search(titulo)
+  return (r?.results ?? []) as any[]
 }
 
 export default {
@@ -49,18 +84,26 @@ export default {
     if (!sub || sub === 'buscar') {
       if (!arg) return sock.sendMessage(from, { text: '✿ Uso: *.anime buscar* <título>' }, { quoted: msg })
 
-      const r = await provider.search(arg)
-      if (!r.results.length) return sock.sendMessage(from, { text: '✿ Sin resultados.' }, { quoted: msg })
+      let prov: ProvKey | null = null
+      let top: any[] = []
 
-      const top = r.results.slice(0, 10)
-      busqueda.set(from, top.map(x => x.id))
+      for (const key of ORDEN) {
+        try {
+          const r = await buscarEn(key, arg)
+          if (r.length) { prov = key; top = r.slice(0, 10); break }
+        } catch { /* provider caído, siguiente */ }
+      }
+
+      if (!prov) return sock.sendMessage(from, { text: '✿ Sin resultados (o todos los providers caídos).' }, { quoted: msg })
+
+      busqueda.set(from, { prov, ids: top.map(x => x.id) })
 
       const lista = top
         .map((x, i) => `*${i + 1}.* ${x.title}${x.releaseDate ? ` _(${x.releaseDate})_` : ''}`)
         .join('\n')
 
       return sock.sendMessage(from, {
-        text: `✿ \`\`\`##\`\`\` *Resultados*\n\n${lista}\n\n> Responde *.anime dl <número>* para descargar.`
+        text: `✿ \`\`\`##\`\`\` *Resultados* _(${prov})_\n\n${lista}\n\n> Responde *.anime dl <número>* para descargar.`
       }, { quoted: msg })
     }
 
@@ -69,8 +112,11 @@ export default {
       if (jobs.has(from)) return sock.sendMessage(from, { text: '✿ Ya hay una descarga activa. Usa *.anime stop*.' }, { quoted: msg })
 
       const idx = parseInt(resto[0], 10)
-      const slug = busqueda.get(from)?.[idx - 1]
-      if (!slug) return sock.sendMessage(from, { text: '✿ Índice inválido. Vuelve a buscar.' }, { quoted: msg })
+      const cache = busqueda.get(from)
+      const slug = cache?.ids[idx - 1]
+      if (!slug || !cache) return sock.sendMessage(from, { text: '✿ Índice inválido. Vuelve a buscar.' }, { quoted: msg })
+
+      const provider = nuevoProvider(cache.prov)
 
       const desde = parseInt(resto.find(a => a.startsWith('--desde='))?.split('=')[1] ?? '1', 10)
       const hastaRaw = parseInt(resto.find(a => a.startsWith('--hasta='))?.split('=')[1] ?? '0', 10)
@@ -92,31 +138,45 @@ export default {
         if (job.stop) break
 
         const base = tmp(`ep${ep.number}`)
+        const archivo = `${base}.mp4`
+
         try {
-          const src = elegirFuente((await provider.fetchEpisodeSources(ep.id)).sources)
-          let archivo = `${base}.mp4`
+          const res = await provider.fetchEpisodeSources(ep.id)
+          const src = elegirFuente(res.sources ?? [])
+          if (!src?.url) throw new Error('sin fuentes')
+
+          const headers = res.headers ?? {}
 
           if (src.isM3u8) {
-            await ffmpeg(src.url, archivo)
+            await ffmpeg(src.url, archivo, headers)
           } else {
-            const buf = Buffer.from(await (await fetch(src.url)).arrayBuffer())
-            archivo = `${base}.mp4`
+            const r = await fetch(src.url, { headers: { 'User-Agent': UA, ...headers } })
+            if (!r.ok) throw new Error(`HTTP ${r.status}`)
             const { writeFileSync } = await import('node:fs')
-            writeFileSync(archivo, buf)
+            writeFileSync(archivo, Buffer.from(await r.arrayBuffer()))
           }
 
-          await sock.sendMessage(from, {
-            video: readFileSync(archivo),
-            mimetype: 'video/mp4',
-            fileName: `${info.title} - EP ${ep.number}.mp4`,
-            caption: `✿ *${info.title}* — EP ${ep.number}`
-          }, { quoted: msg })
+          const peso = statSync(archivo).size
+          const nombre = `${info.title} - EP ${ep.number}.mp4`
+          const media = readFileSync(archivo)
+
+          if (peso > LIMITE_VIDEO) {
+            await sock.sendMessage(from, {
+              document: media, mimetype: 'video/mp4', fileName: nombre,
+              caption: `✿ *${info.title}* — EP ${ep.number} · ${(peso / 1048576).toFixed(0)} MB`
+            }, { quoted: msg })
+          } else {
+            await sock.sendMessage(from, {
+              video: media, mimetype: 'video/mp4', fileName: nombre,
+              caption: `✿ *${info.title}* — EP ${ep.number}`
+            }, { quoted: msg })
+          }
 
           ok++
         } catch {
           fail++
         } finally {
-          try { rmSync(`${base}.mp4`, { force: true }) } catch {}
+          try { rmSync(archivo, { force: true }) } catch {}
         }
 
         await sock.sendMessage(from, {
