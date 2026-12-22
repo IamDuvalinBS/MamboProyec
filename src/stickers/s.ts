@@ -387,7 +387,7 @@ function conExif(webp: Buffer, pack: string, autor: string) {
 // ───── Conversión ─────
 const NOMBRE_CANVAS = '@napi-rs/canvas'
 
-function correrFfmpeg(args: string[]): Promise<void> {
+export function correrFfmpeg(args: string[]): Promise<void> {
   return conLimite(
     () =>
       new Promise<void>((resolver, rechazar) => {
@@ -401,7 +401,7 @@ function correrFfmpeg(args: string[]): Promise<void> {
   )
 }
 
-async function conTemporal<T>(prefijo: string, fn: (dir: string) => Promise<T>): Promise<T> {
+export async function conTemporal<T>(prefijo: string, fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), prefijo))
   try {
     return await fn(dir)
