@@ -10,6 +10,7 @@ import {
   lib, makeWASocket, DisconnectReason, BufferJSON, initAuthCreds, proto, makeCacheableSignalKeyStore, versionWA
 } from '../../core/baileys.js'
 import { handleMessage } from '../../core/handler.js'
+import { groupCfg } from '../../core/database.js'
 import { cachedGroup, dropGroup } from '../../core/groups.js'
 import { flushHooks } from '../../core/GachaBase.js'
 import type { Ctx, Plugin, Sock, Msg } from '../../core/types.js'
@@ -344,6 +345,7 @@ function reclamar(id: string) {
 function debeEsperarAlPrincipal(msg: Msg): boolean {
   const chat: string = msg.key?.remoteJid || ''
   if (!G.principal.sock || !msg.key?.id) return false
+  if (chat.endsWith('@g.us') && groupCfg(chat).principal) return false
   if (chat.endsWith('@g.us')) return !G.principal.grupos || G.principal.grupos.has(chat)
   return !!msg.key.fromMe && G.principal.ids.has(idDe(chat)) // el dueño del subbot le escribió al principal
 }
