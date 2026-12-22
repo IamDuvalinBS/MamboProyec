@@ -16,7 +16,6 @@
   },
   "dependencies": {
     "@fer2809fl/baileys": "github:Fer2809fl/baileys#main",
-    "@consumet/extensions": "latest",
     "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "@napi-rs/canvas": "^0.1.53",
     "@vreden/youtube_scraper": "latest",
