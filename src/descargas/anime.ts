@@ -6,15 +6,17 @@ import { pathToFileURL } from 'node:url'
 import type { Plugin } from '../../core/types.js'
 
 /* ── autodeps ─────────────────────────────────────────────────────────────
-   Zoro murió (-> AniWatch -> HiAnime, cerrado en marzo 2026).
-   AnimeKai es el reemplazo vivo. La librería se carga dinámicamente: si
-   node_modules se vació, se reinstala sola en vez de reventar al importar. */
+   Zoro murió (-> AniWatch -> HiAnime, cerrado marzo 2026).
+   AnimeKai (anikai.*) está caído y rotando dominios. AnimePahe sigue vivo:
+   es el principal, con los otros dos como respaldo.
+   La librería se carga dinámicamente: si node_modules se vació, se reinstala. */
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36'
 const PAQUETE = '@consumet/extensions'
 const ENTRADA = 'node_modules/@consumet/extensions/dist/index.js'
 
 let ANIME: any = null
+let META: any = null
 let FFMPEG = 'ffmpeg'
 let init: Promise<void> | null = null
 let listo = false
@@ -75,7 +77,6 @@ async function resolverFfmpeg(dir: string): Promise<string> {
   if (process.env.FFMPEG_PATH) return process.env.FFMPEG_PATH
   if (hayFfmpegSistema()) return 'ffmpeg'
 
-  // ya está en dependencies: no hay que instalar nada
   try {
     const inst = await cargar(join(dir, 'node_modules/@ffmpeg-installer/ffmpeg/index.js'))
     const ruta = (inst.default ?? inst).path
@@ -104,7 +105,8 @@ async function asegurar(): Promise<void> {
 
     const mod = await cargar(entrada)
     ANIME = mod.ANIME ?? mod.default?.ANIME
-    if (!ANIME?.AnimeKai) throw new Error('el paquete no expone ANIME.AnimeKai')
+    META = mod.META ?? mod.default?.META
+    if (!ANIME?.AnimePahe) throw new Error('el paquete no expone ANIME.AnimePahe')
 
     FFMPEG = await resolverFfmpeg(dir)
     listo = true
@@ -114,20 +116,29 @@ async function asegurar(): Promise<void> {
   return init
 }
 
-/* ── provider ─────────────────────────────────────────────────────────── */
+/* ── providers ────────────────────────────────────────────────────────── */
 
-type ProvKey = 'animekai' | 'animepahe' | 'hianime'
-const ORDEN: ProvKey[] = ['animekai', 'animepahe', 'hianime']
+type ProvKey = 'animepahe' | 'animekai' | 'hianime'
+const ORDEN: ProvKey[] = ['animepahe', 'animekai', 'hianime']
+
+// dominios vivos por defecto; se sobreescriben con ANIME_BASE_<PROV>
+const BASE_POR_DEFECTO: Record<ProvKey, string> = {
+  animepahe: 'https://animepahe.com', // .pw y .org también sirven
+  animekai: 'https://anikai.to',      // caído, rotando
+  hianime: 'https://hianime.to'       // cerrado marzo 2026
+}
+
+function baseDe(key: ProvKey): string {
+  return process.env[`ANIME_BASE_${key.toUpperCase()}`] ?? BASE_POR_DEFECTO[key]
+}
 
 function nuevoProvider(key: ProvKey): any {
   const p =
-    key === 'animekai' ? new ANIME.AnimeKai() :
     key === 'animepahe' ? new ANIME.AnimePahe() :
+    key === 'animekai' ? new ANIME.AnimeKai() :
     new ANIME.Hianime()
 
-  // ANIME_BASE_ANIMEKAI=https://anikai.to | ANIME_BASE_HIANIME=https://hianime.ms
-  const override = process.env[`ANIME_BASE_${key.toUpperCase()}`]
-  if (override) p.baseUrl = override
+  p.baseUrl = baseDe(key)
   return p
 }
 
@@ -178,6 +189,19 @@ async function buscarEn(key: ProvKey, titulo: string) {
   return (r?.results ?? []) as any[]
 }
 
+// AniList resuelve erratas: "Ciberpunk Edruners" -> "Cyberpunk: Edgerunners"
+async function corregirTitulo(bruto: string): Promise<string | null> {
+  if (!META?.Anilist || bruto.length < 4) return null
+  try {
+    const r = await new META.Anilist().search(bruto)
+    const t = r?.results?.[0]?.title
+    const limpio = t?.english ?? t?.romaji
+    return limpio && limpio.toLowerCase() !== bruto.toLowerCase() ? limpio : null
+  } catch {
+    return null
+  }
+}
+
 export default {
   name: 'anime',
   aliases: ['an'],
@@ -207,8 +231,9 @@ export default {
           return sock.sendMessage(from, { text: `✿ Reparación fallida:\n\`${e.message}\`` }, { quoted: msg })
         }
       }
+      const bases = ORDEN.map(k => `${k}: ${baseDe(k)}`).join('\n> ')
       return sock.sendMessage(from, {
-        text: `✿ *deps*\n> node: ${process.version}\n> raíz: \`${dir}\`\n> ${PAQUETE}: ${existsSync(join(dir, ENTRADA)) ? 'OK' : 'FALTA'}\n> ffmpeg: ${hayFfmpegSistema() ? 'sistema' : FFMPEG === 'ffmpeg' ? 'no' : 'empaquetado'}\n> npm: ${npmBin() ?? 'no'}`
+        text: `✿ *deps*\n> node: ${process.version}\n> raíz: \`${dir}\`\n> ${PAQUETE}: ${existsSync(join(dir, ENTRADA)) ? 'OK' : 'FALTA'}\n> ffmpeg: ${hayFfmpegSistema() ? 'sistema' : FFMPEG === 'ffmpeg' ? 'no' : 'empaquetado'}\n> npm: ${npmBin() ?? 'no'}\n> orden: ${ORDEN.join(' > ')}\n> ${bases}`
       }, { quoted: msg })
     }
 
@@ -225,35 +250,52 @@ export default {
       }
       if (aviso) { try { await sock.sendMessage(from, { delete: aviso.key }) } catch {} }
 
-      // 1) tal cual  2) sin el número final
+      const fallos: string[] = []
+      let prov: ProvKey | null = null
+      let top: any[] = []
+      let usada = arg
+
+      const intentar = async (consultas: string[]) => {
+        for (const key of ORDEN) {
+          for (const q of consultas) {
+            try {
+              const r = await buscarEn(key, q)
+              if (r.length) { prov = key; top = r.slice(0, 10); usada = q; return true }
+            } catch (e: any) {
+              fallos.push(`${key}: ${String(e?.message ?? e).slice(0, 80)}`)
+            }
+          }
+        }
+        return false
+      }
+
+      // 1) tal cual  2) sin el número final  3) con el título corregido por AniList
       const consultas = [arg]
       const sinNumero = arg.replace(/\s+\d{1,4}$/, '').trim()
       if (sinNumero && sinNumero !== arg) consultas.push(sinNumero)
 
-      let prov: ProvKey | null = null
-      let top: any[] = []
-      let usada = ''
-
-      for (const key of ORDEN) {
-        for (const q of consultas) {
-          try {
-            const r = await buscarEn(key, q)
-            if (r.length) { prov = key; top = r.slice(0, 10); usada = q; break }
-          } catch { /* provider caído */ }
-        }
-        if (prov) break
+      let ok = await intentar(consultas)
+      if (!ok) {
+        const corregido = await corregirTitulo(sinNumero || arg)
+        if (corregido) ok = await intentar([corregido])
       }
 
-      if (!prov) return sock.sendMessage(from, { text: `✿ Sin resultados para *${arg}*.\n> Revisa la ortografía: el buscador no corrige erratas.` }, { quoted: msg })
+      if (!prov || !ok) {
+        const cola = fallos.length ? `\n\n> ${[...new Set(fallos)].slice(-3).join('\n> ')}` : ''
+        return sock.sendMessage(from, {
+          text: `✿ Sin resultados para *${arg}*.${cola}\n\n> Revisa la ortografía o prueba otro título.`
+        }, { quoted: msg })
+      }
 
       busqueda.set(from, { prov, ids: top.map(x => x.id) })
 
       const lista = top
         .map((x, i) => `*${i + 1}.* ${x.title}${x.releaseDate ? ` _(${x.releaseDate})_` : ''}`)
         .join('\n')
+      const nota = usada !== arg ? ` · busqué "${usada}"` : ''
 
       return sock.sendMessage(from, {
-        text: `✿ \`\`\`##\`\`\` *Resultados* _(${prov}${usada !== arg ? ` · busqué "${usada}"` : ''})_\n\n${lista}\n\n> Responde *.anime dl <número>* para descargar.`
+        text: `✿ \`\`\`##\`\`\` *Resultados* _(${prov}${nota})_\n\n${lista}\n\n> Responde *.anime dl <número>* para descargar.`
       }, { quoted: msg })
     }
 
@@ -286,7 +328,7 @@ export default {
 
       jobs.set(from, { slug, stop: false })
       const job = jobs.get(from)!
-      let ok = 0, fail = 0
+      let okEp = 0, fail = 0
 
       for (const [i, ep] of lote.entries()) {
         if (job.stop) break
@@ -325,7 +367,7 @@ export default {
             }, { quoted: msg })
           }
 
-          ok++
+          okEp++
         } catch {
           fail++
         } finally {
@@ -333,7 +375,7 @@ export default {
         }
 
         await sock.sendMessage(from, {
-          text: `✿ \`\`\`##\`\`\` Progreso *${i + 1}/${lote.length}*\n> OK: ${ok} · Fallos: ${fail}`,
+          text: `✿ \`\`\`##\`\`\` Progreso *${i + 1}/${lote.length}*\n> OK: ${okEp} · Fallos: ${fail}`,
           edit: sent.key
         })
 
@@ -342,7 +384,7 @@ export default {
 
       jobs.delete(from)
       return sock.sendMessage(from, {
-        text: `✿ \`\`\`##\`\`\` *${job.stop ? 'Detenido' : 'Completado'}*\n> ${ok} enviados · ${fail} fallidos`
+        text: `✿ \`\`\`##\`\`\` *${job.stop ? 'Detenido' : 'Completado'}*\n> ${okEp} enviados · ${fail} fallidos`
       }, { quoted: msg })
     }
 
