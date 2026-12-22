@@ -7,6 +7,7 @@ import { getGroup, findBot, findParticipant, dropGroup, numberOf } from '../../c
 import { card } from '../../core/style.js'
 import { getTarget, getContext, tag, number, normNumber } from '../../core/utils.js'
 import type { Ctx, Plugin, GroupMeta, Participant, Sock } from '../../core/types.js'
+import { socketPrincipal, socketsSubbots } from '../subbots/code.js'
 
 // ═════════ Ayudas (antes en core) ═════════
 export const notice = (emoji: string, title: string, text: string) => `⧼${emoji}⧽ *${title}*\n\n> ${text}`
@@ -506,7 +507,51 @@ const onlyadmin: Plugin = {
 }
 
 
+const setprimary: Plugin = {
+  name: 'setprimary', aliases: ['botprincipal'], description: 'Elegir qué bot responde en el grupo', usage: '[@bot | off | estado]', group: true, admin: true,
+  async run(ctx) {
+    const { sock, from, sender } = ctx
+    const p = ctx.usedPrefix
+    const option = (ctx.args[0] || '').toLowerCase()
+    const current: string | undefined = groupCfg(from).principal
+
+    if (option === 'estado' || option === 'status') {
+      return say(ctx, '🎖️', 'BOT PRINCIPAL', current ? `El bot principal de este grupo es *${current}*.` : 'Este grupo no tiene un bot principal: todos los bots pueden responder.')
+    }
+    if (['off', 'all', 'todos', 'reset', 'quitar'].includes(option)) {
+      if (!current) return say(ctx, '🎖️', 'BOT PRINCIPAL', 'Este grupo no tiene un bot principal.')
+      await setGroupCfg(from, 'principal', false)
+      return tarjeta(ctx, {
+        emoji: '🎖️', title: 'BOTS LIBRES', story: 'Se quitó el bot principal. Ahora todos los bots del grupo pueden responder.',
+        lines: ['⧼🫯⧽ *Responsable*::', `> ${tag(sender)} hizo esta acción.`], tip: `Para elegir uno usa *${p}setprimary @bot* (admins).`
+      })
+    }
+
+    const meta = await getGroup(sock, from, true)
+    const target = getTarget(ctx.msg, ctx.args)
+    let chosen = number(sock.user?.id)
+    if (target) {
+      const who = findParticipant(meta, target)
+      if (!who) return say(ctx, '🎖️', 'BOT PRINCIPAL', 'No encontré a ese bot en este grupo. Menciónalo o responde a uno de sus mensajes.')
+      const local = [sock, socketPrincipal(), ...socketsSubbots().map(x => x.sock)]
+        .find(s => s?.user && [s.user.id, s.user.lid].filter(Boolean).some((id: string) => who.ids.includes(jidNormalizedUser(id))))
+      const phone = who.ids.find(id => id.endsWith('@s.whatsapp.net'))
+      if (!local && !phone) return say(ctx, '🎖️', 'BOT PRINCIPAL', `No pude saber el número de ese bot. Escríbelo completo: *${p}setprimary 521XXXXXXXXXX*`)
+      chosen = number(local ? local.user.id : phone)
+    }
+    if (chosen === current) return say(ctx, '🎖️', 'BOT PRINCIPAL', `El bot *${chosen}* ya es el principal de este grupo.`)
+
+    await setGroupCfg(from, 'principal', chosen)
+    return tarjeta(ctx, {
+      emoji: '🎖️', title: 'BOT PRINCIPAL', story: 'Desde ahora solo este bot responderá en el grupo.',
+      lines: [`⧼🤖⧽ *Bot*:: ${chosen}`, '', '⧼🫯⧽ *Responsable*::', `> ${tag(sender)} hizo esta acción.`],
+      tip: `Para que vuelvan a responder todos usa *${p}setprimary off* (admins).`
+    })
+  }
+}
+
 export default [
+  setprimary,
   add,
   memberAction({
     name: 'kick', aliases: ['expulsar'], action: 'remove', emoji: '😿', title: 'USUARIO ELIMINADO', aviso: 'KICK', description: 'Eliminar a un usuario del grupo',
