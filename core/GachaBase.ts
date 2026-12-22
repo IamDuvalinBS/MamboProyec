@@ -524,7 +524,7 @@ function diasDesdeEpoca(ms = Date.now()) {
 
 const claveSemana = (ms = Date.now()) => Math.floor((diasDesdeEpoca(ms) + 3) / 7)
 
-/** Enganches para los sistemas que Mambo todavía no tiene (misiones e insignias de Maxi). Hoy no hacen nada. */
+/** Enganches: src/gacha/misiones.ts registra el avance; las estadísticas (insignias) aún no existen. */
 const ganchos = {
   actividad: async (_datos: { reply: (c: any, e?: any) => Promise<any>; sender: string; eventos: any[] }): Promise<void> => {},
   estadistica: (_sender: string, _clave: string, _cantidad: number): void => {}
@@ -2491,5 +2491,6 @@ export { gachaListo, mostrarColeccion, hacerRoll, ejecutarClaim, personajeAleato
 export {
   CAT, COL, encabezado, arroba, personajes, propiedad, duenos, cooldowns, NIVEL_INICIAL,
   filasPersonajes, personajePorClave, crearPersonajeNuevo, filasDe, propietarios, leTiene, contarColeccion, personajePorId, agregarPropiedad,
-  olvidarNivel, marcar, reclamar, ticketsDe, itemTicket, sumarItem, enviarPersonaje, prepararImagen
+  olvidarNivel, marcar, reclamar, ticketsDe, itemTicket, sumarItem, enviarPersonaje, prepararImagen,
+  ganchos, cantidadItem, darFragmentos, darSellos, NOMBRE_SELLOS
 }

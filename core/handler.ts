@@ -121,6 +121,17 @@ async function entrarDescargas(sender: string, avisar: () => Promise<unknown>): 
   }
 }
 
+// .setprimary: en ese grupo solo responde el bot elegido (cualquiera atiende .setprimary para poder cambiarlo)
+function silenciadoPorPrincipal(sock: Sock, msg: Msg, group: string): boolean {
+  const settings = groupCfg(group)
+  if (!settings.principal || number(sock.user?.id) === settings.principal) return false
+  const body = getText(msg).trim()
+  const prefixes: string[] = settings.prefijos?.length ? settings.prefijos : config.prefixes
+  const prefix = prefixesOf(prefixes).find(p => body.startsWith(p))
+  const command = prefix ? body.slice(prefix.length).trim().split(/\s+/)[0]?.toLowerCase() : ''
+  return command !== 'setprimary' && command !== 'botprincipal'
+}
+
 export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   if (!msg.message) { if (DEBUG) log.info(`[DEBUG] sin contenido (stub ${msg.messageStubType ?? '-'})`); return }
   msg.message = unwrapMessage(msg.message)
@@ -128,6 +139,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   const from = msg.key.remoteJid
   if (!from || from === 'status@broadcast') return
   const isChannel = from.endsWith('@newsletter')
+  if (from.endsWith('@g.us') && silenciadoPorPrincipal(sock, msg, from)) return
   if (msg.key.id && isRepeated(`${from}:${msg.key.id}`)) return
   // WhatsApp reenvía mensajes viejos al reconectar: no se ejecutan comandos de hace rato
   if (msgAgeSec(msg) > config.maxMessageAgeSec) { warnOld(msg); return }
