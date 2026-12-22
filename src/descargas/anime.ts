@@ -184,8 +184,17 @@ export default {
   description: 'Buscar y descargar anime completo',
   async run({ sock, from, msg }) {
     const texto = msg.message?.conversation || msg.message?.extendedTextMessage?.text || ''
-    const [sub, ...resto] = texto.trim().split(/\s+/).slice(1)
-    const arg = resto.join(' ')
+    const partes = texto.trim().split(/\s+/).slice(1)
+
+    const VERBOS = new Set(['buscar', 'dl', 'descargar', 'stop', 'deps'])
+    let sub = (partes[0] ?? '').toLowerCase()
+    let resto = partes.slice(1)
+
+    // sin verbo => todo es título
+    if (sub && !VERBOS.has(sub)) { resto = partes; sub = 'buscar' }
+
+    // las banderas no van en la búsqueda
+    const arg = resto.filter(a => !a.startsWith('--')).join(' ').trim()
 
     // ── DEPS ──────────────────────────────────────────────────
     if (sub === 'deps') {
@@ -216,17 +225,26 @@ export default {
       }
       if (aviso) { try { await sock.sendMessage(from, { delete: aviso.key }) } catch {} }
 
+      // 1) tal cual  2) sin el número final
+      const consultas = [arg]
+      const sinNumero = arg.replace(/\s+\d{1,4}$/, '').trim()
+      if (sinNumero && sinNumero !== arg) consultas.push(sinNumero)
+
       let prov: ProvKey | null = null
       let top: any[] = []
+      let usada = ''
 
       for (const key of ORDEN) {
-        try {
-          const r = await buscarEn(key, arg)
-          if (r.length) { prov = key; top = r.slice(0, 10); break }
-        } catch { /* provider caído, siguiente */ }
+        for (const q of consultas) {
+          try {
+            const r = await buscarEn(key, q)
+            if (r.length) { prov = key; top = r.slice(0, 10); usada = q; break }
+          } catch { /* provider caído */ }
+        }
+        if (prov) break
       }
 
-      if (!prov) return sock.sendMessage(from, { text: '✿ Sin resultados (o todos los providers caídos).' }, { quoted: msg })
+      if (!prov) return sock.sendMessage(from, { text: `✿ Sin resultados para *${arg}*.\n> Revisa la ortografía: el buscador no corrige erratas.` }, { quoted: msg })
 
       busqueda.set(from, { prov, ids: top.map(x => x.id) })
 
@@ -235,7 +253,7 @@ export default {
         .join('\n')
 
       return sock.sendMessage(from, {
-        text: `✿ \`\`\`##\`\`\` *Resultados* _(${prov})_\n\n${lista}\n\n> Responde *.anime dl <número>* para descargar.`
+        text: `✿ \`\`\`##\`\`\` *Resultados* _(${prov}${usada !== arg ? ` · busqué "${usada}"` : ''})_\n\n${lista}\n\n> Responde *.anime dl <número>* para descargar.`
       }, { quoted: msg })
     }
 
@@ -336,6 +354,6 @@ export default {
       return sock.sendMessage(from, { text: '✿ Deteniendo tras el episodio actual…' }, { quoted: msg })
     }
 
-    return sock.sendMessage(from, { text: '✿ Uso: *.anime buscar <título>* · *.anime dl <n> [--desde=1 --hasta=12]* · *.anime stop* · *.anime deps*' }, { quoted: msg })
+    return sock.sendMessage(from, { text: '✿ Uso: *.anime <título>* · *.anime buscar <título>* · *.anime dl <n> [--desde=1 --hasta=12]* · *.anime stop* · *.anime deps*' }, { quoted: msg })
   }
 } satisfies Plugin
