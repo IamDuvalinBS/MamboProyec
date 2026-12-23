@@ -23,11 +23,23 @@ async function enviar(sock: any, jid: string, mensaje: any, reply: (c: any) => P
   }
 }
 
+// Fuera de canales se imita con botones. Se guarda en memoria: se borra al reiniciar.
+type Item = { titulo: string; correcta?: number; opciones?: string[]; chat: string; votos: Map<string, string> }
+const items = new Map<string, Item>()
+const nuevoId = () => crypto.randomBytes(3).toString('hex')
+
 const pregunta = {
   name: 'pregunta', description: 'Prueba: mensaje de pregunta', usage: '[jid] <texto>', owner: true,
   async run({ sock, from, text, reply, usedPrefix: p }) {
     const { jid, resto } = destino(text, from)
     if (!resto) return reply(`Usa: *${p}pregunta Como andan?*`)
+    if (!jid.endsWith('@newsletter')) {
+      const id = nuevoId()
+      items.set(id, { titulo: resto, chat: jid, votos: new Map() })
+      return sock.sendMixedButtons(jid, `❓ *${resto}*`, [
+        { name: 'quick_reply', params: { display_text: 'Responder', id: `${p}responder ${id}` } }
+      ], { footer: `Pregunta ${id}` })
+    }
     await enviar(sock, jid, {
       messageContextInfo: { messageSecret: crypto.randomBytes(32) },
       questionMessage: { message: { extendedTextMessage: { text: resto, contextInfo: { isQuestion: true } } } }
@@ -45,6 +57,14 @@ const cuestionario = {
       return reply(`Usa: *${p}cuestionario Cuanto es 2+2? | 3 | *4 | 5*\nEl asterisco marca la correcta.`)
     }
     const limpia = (o: string) => o.replace(/^\*/, '').trim()
+    if (!jid.endsWith('@newsletter')) {
+      const id = nuevoId()
+      const opciones = crudas.map(limpia)
+      items.set(id, { titulo, opciones, correcta: crudas.indexOf(marcada), chat: jid, votos: new Map() })
+      return sock.sendMixedButtons(jid, `🏆 *${titulo}*`, opciones.map((o, i) => (
+        { name: 'quick_reply', params: { display_text: o, id: `${p}elegir ${id} ${i}` } }
+      )), { footer: 'Solo puedes responder una vez' })
+    }
     await enviar(sock, jid, {
       messageContextInfo: { messageSecret: crypto.randomBytes(32) },
       pollCreationMessageV5: {
@@ -58,4 +78,46 @@ const cuestionario = {
   }
 } satisfies Plugin
 
-export default [pregunta, cuestionario]
+const responder = {
+  name: 'responder', description: 'Botón Responder', usage: '<id>',
+  async run({ text, reply, usedPrefix: p }) {
+    const id = String(text || '').trim()
+    if (!items.has(id)) return reply('Esa pregunta ya no está activa.')
+    await reply(`✍️ Escribe: *${p}r ${id} tu respuesta*`)
+  }
+} satisfies Plugin
+
+const r = {
+  name: 'r', description: 'Contestar una pregunta', usage: '<id> <respuesta>',
+  async run({ from, sender, text, reply }) {
+    const [id, ...resto] = String(text || '').trim().split(/\s+/)
+    const item = items.get(id)
+    if (!item || item.opciones || item.chat !== from || !resto.length) return reply('No encontré esa pregunta o falta la respuesta.')
+    item.votos.set(sender, resto.join(' '))
+    await reply('✅ Respuesta guardada.')
+  }
+} satisfies Plugin
+
+const elegir = {
+  name: 'elegir', description: 'Botón del cuestionario', usage: '<id> <n>',
+  async run({ from, sender, text, reply }) {
+    const [id, n] = String(text || '').trim().split(/\s+/)
+    const item = items.get(id)
+    const opcion = item?.opciones?.[Number(n)]
+    if (!item || !opcion || item.chat !== from) return reply('Ese cuestionario ya no está activo.')
+    if (item.votos.has(sender)) return reply('Ya respondiste este cuestionario.')
+    item.votos.set(sender, opcion)
+    await reply(Number(n) === item.correcta ? '✅ ¡Correcto!' : `❌ Incorrecto. Era: ${item.opciones![item.correcta!]}`)
+  }
+} satisfies Plugin
+
+const respuestas = {
+  name: 'respuestas', description: 'Ver respuestas', owner: true,
+  async run({ reply }) {
+    const lineas = [...items.values()].map(i =>
+      `*${i.titulo}*\n` + ([...i.votos].map(([u, v]) => `• ${u.split('@')[0]}: ${v}`).join('\n') || 'Sin respuestas'))
+    await reply(lineas.join('\n\n') || 'No hay preguntas activas.')
+  }
+} satisfies Plugin
+
+export default [pregunta, cuestionario, responder, r, elegir, respuestas]
