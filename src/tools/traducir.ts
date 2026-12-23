@@ -1,4 +1,4 @@
-// .traducir: traduce texto a más de 30 idiomas. Responde con la burbuja de texto enriquecido (traducción + tabla de otros idiomas).
+// .traducir: traduce texto a más de 30 idiomas. Responde con la burbuja de texto enriquecido: solo el idioma y la traducción.
 import { card } from '../../core/style.js'
 import { log, errMsg } from '../../core/logger.js'
 import { getContext } from '../../core/utils.js'
@@ -6,7 +6,6 @@ import { enviarRespuestaRica } from '../owner/codigo.js'
 import type { Plugin } from '../../core/types.js'
 
 const MAX_CARACTERES = 1200
-const MAX_EXTRAS_CARACTERES = 300
 const ESPERA_MS = 4000
 const esperas = new Map<string, number>()
 
@@ -23,7 +22,6 @@ const IDIOMAS: Record<string, [string, string]> = {
   la: ['Latín', 'latin'], fa: ['Persa', 'persa farsi persian'], sw: ['Suajili', 'suajili swahili'], tl: ['Filipino', 'filipino tagalo tagalog']
 }
 const CODIGOS_SEGUROS = new Set(['en', 'es', 'pt', 'fr', 'it', 'ja', 'ko', 'ru', 'ar', 'hi', 'tr', 'nl', 'pl', 'sv', 'vi', 'th', 'uk', 'zh'])
-const EXTRAS = ['en', 'es', 'pt', 'fr', 'it', 'de', 'ja']
 
 const normalizar = (t: string) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
 const nombreDe = (c: string) => IDIOMAS[c]?.[0] || String(c || '').toUpperCase() || 'Detectado'
@@ -128,26 +126,8 @@ export default {
       log.warn('Error en .traducir:', errMsg(err))
       return reply('❌ No pude traducir ahora mismo. Intenta de nuevo en unos segundos.')
     }
-    const origen = r.origen || 'auto'
-
-    let extras: { c: string; texto: string }[] = []
-    if (texto.length <= MAX_EXTRAS_CARACTERES) {
-      const otros = EXTRAS.filter(c => c !== destino && c !== baseDe(origen)).slice(0, 4)
-      const listos = await Promise.allSettled(otros.map(c => traducirGoogle(texto, c).then(x => ({ c, texto: x.texto }))))
-      extras = listos.flatMap(x => (x.status === 'fulfilled' ? [x.value] : []))
-    }
-
-    const principal = [`*🌐 ${nombreDe(origen)} → ${nombreDe(destino)}*`, '', r.texto, ...(r.romDestino ? ['', `_${r.romDestino}_`] : [])].join('\n')
-    const subs: Record<string, any>[] = [{ messageType: 2, messageText: principal }]
-    if (extras.length) {
-      const filas = [['Idioma', 'Traducción'], ...extras.map(x => [nombreDe(x.c), x.texto])]
-      subs.push({ messageType: 4, tableMetadata: { rows: filas.map((items, i) => ({ items, isHeading: i === 0 })) } })
-    }
-    if (await enviarRespuestaRica(sock, from, subs)) return
-
-    await reply(card({
-      emoji: '🌐', title: 'TRADUCTOR',
-      lines: [`*${nombreDe(origen)} → ${nombreDe(destino)}*::`, `> ${r.texto}`, ...(r.romDestino ? ['', `_${r.romDestino}_`] : []), ...extras.flatMap(x => ['', `*${nombreDe(x.c)}*:: ${x.texto}`])]
-    }))
+    const principal = `*🌐 ${nombreDe(destino)}*\n\n${r.texto}`
+    if (await enviarRespuestaRica(sock, from, [{ messageType: 2, messageText: principal }])) return
+    await reply(card({ emoji: '🌐', title: nombreDe(destino).toUpperCase(), lines: [`> ${r.texto}`] }))
   }
 } satisfies Plugin
