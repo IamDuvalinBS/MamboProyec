@@ -3,7 +3,9 @@
 // El bot solo reacciona al mensaje del comando (🔎 → ⏳ → ✅ / ❌) y manda el archivo sin texto; si falla, manda el error.
 // Motores, en este orden (descargar()):
 //   1) API 9xbuddy de Siputzx (no pide clave)
-//   2) yt-dlp local, SOLO en Termux (Termux: pkg install yt-dlp ffmpeg). Opcional: YTDLP_BIN, YTDLP_COOKIES, PROXY_URL
+//   2) btch-downloader (librería, no pide clave)
+//   3) @vreden/youtube_scraper
+//   4) yt-dlp local, de último respaldo (usa las cookies). Opcional: YTDLP_BIN, YTDLP_COOKIES, PROXY_URL
 // ffmpeg es opcional: si está instalado se convierte el audio a mp3 y se arregla el video para WhatsApp.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -213,7 +215,7 @@ async function via9xbuddy(link: string, kind: Kind): Promise<string> {
   // En video se prefiere lo más alto hasta 480p (menos memoria y más fácil de subir a WhatsApp)
   const altura = (f: any) => parseInt(String(f?.quality), 10) || 0
   const nota = (f: any) => (kind === 'audio' ? Number(f.ext === 'mp3') : altura(f) <= 480 ? 1000 + altura(f) : -altura(f))
-  const formatos = todos.filter(f => f?.url && f.type === kind && (kind === 'audio' || f.ext === 'mp4')).sort((a, b) => nota(b) - nota(a))
+  const formatos = todos.filter(f => /^(https?:)?\/\//i.test(String(f?.url)) && f.type === kind && (kind === 'audio' || f.ext === 'mp4')).sort((a, b) => nota(b) - nota(a))
   if (!formatos.length) throw new Error(`no trajo formatos de ${kind} (${todos.length} en total)`)
   let ultimo: unknown
   for (const f of formatos.slice(0, 3)) {
@@ -228,13 +230,37 @@ async function via9xbuddy(link: string, kind: Kind): Promise<string> {
   throw ultimo
 }
 
+async function viaBtch(link: string, kind: Kind): Promise<string> {
+  const { youtube: btchYoutube }: any = await import('btch-downloader')
+  const data: any = await btchYoutube(link)
+  const url = String((kind === 'audio' ? data?.mp3 : data?.mp4) || '')
+  if (!/^https?:\/\//i.test(url)) throw new Error(data?.message || `no trajo enlace de ${kind}`)
+  // El audio se guarda como .m4a para que ffmpeg lo convierta siempre a un mp3 válido
+  return downloadToTemp(url, kind === 'audio' ? 'm4a' : 'mp4')
+}
+
+export async function enlaceVreden(link: string, kind: Kind): Promise<string> {
+  const mod: any = await import('@vreden/youtube_scraper')
+  const lib = mod.default ?? mod
+  const data: any = kind === 'audio' ? await lib.ytmp3(link, '128') : await lib.ytmp4(link, '360')
+  const url = String(data?.download?.url || '')
+  if (!/^https?:\/\//i.test(url)) throw new Error(data?.download?.message || data?.message || `no trajo enlace de ${kind}`)
+  return url
+}
+
+async function viaVreden(link: string, kind: Kind): Promise<string> {
+  return downloadToTemp(await enlaceVreden(link, kind), kind === 'audio' ? 'm4a' : 'mp4')
+}
+
 // Devuelve la ruta del archivo descargado (quien la reciba debe borrarla).
 export async function download(link: string, kind: Kind): Promise<string> {
-  const deadline = Date.now() + 150_000 // tope total entre los dos motores
+  const deadline = Date.now() + 150_000 // tope total entre los motores
   const errores: string[] = []
   const providers: [string, (link: string, kind: Kind, deadline: number) => Promise<string>][] = [
     ['9xbuddy', via9xbuddy],
-    ...(ES_TERMUX ? [['yt-dlp', viaYtDlp] as [string, typeof viaYtDlp]] : [])
+    ['btch', viaBtch],
+    ['vreden', viaVreden],
+    ['yt-dlp', viaYtDlp]
   ]
   for (const [name, fn] of providers) {
     if (Date.now() > deadline) { errores.push(`${name}: sin tiempo`); break }
