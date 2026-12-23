@@ -1,11 +1,10 @@
 // Descargas de YouTube: .mp4 / .video (video) · .mp4doc (video como documento) · .mp3 / .play (audio) · .mp3doc (audio como documento)
 //
 // El bot solo reacciona al mensaje del comando (🔎 → ⏳ → ✅ / ❌) y manda el archivo sin texto; si falla, manda el error.
-// Motores, en este orden (descargar()):
-//   1) API 9xbuddy de Siputzx (no pide clave)
-//   2) btch-downloader (librería, no pide clave)
-//   3) @vreden/youtube_scraper
-//   4) yt-dlp local, de último respaldo (usa las cookies). Opcional: YTDLP_BIN, YTDLP_COOKIES, PROXY_URL
+// Motores, en este orden (download()):
+//   1) scraper propio de ytmp3.mobi (no pide clave, casi no gasta memoria)
+//   2) API 9xbuddy de Siputzx
+//   3) yt-dlp local, SOLO en Termux (en Render gratis puede llenar la memoria)
 // ffmpeg es opcional: si está instalado se convierte el audio a mp3 y se arregla el video para WhatsApp.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -187,12 +186,12 @@ async function getInfo(link: string, kind: Kind): Promise<VideoInfo> {
 // ═════════ APIs de descarga ═════════
 
 // Baja una URL a un archivo temporal. Quien reciba la ruta debe borrarla.
-async function downloadToTemp(url: string, ext: string): Promise<string> {
+async function downloadToTemp(url: string, ext: string, extra: Record<string, string> = {}): Promise<string> {
   const file = tmpFile(ext)
   const controller = new AbortController()
   let timer = setTimeout(() => controller.abort(), 120_000) // 2 min para que empiece a responder
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, redirect: 'follow', signal: controller.signal })
+    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT, ...extra }, redirect: 'follow', signal: controller.signal })
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
     if (/text\/html|application\/json/i.test(res.headers.get('content-type') || '')) throw new Error('la respuesta no es un archivo')
     clearTimeout(timer)
@@ -230,15 +229,6 @@ async function via9xbuddy(link: string, kind: Kind): Promise<string> {
   throw ultimo
 }
 
-async function viaBtch(link: string, kind: Kind): Promise<string> {
-  const { youtube: btchYoutube }: any = await import('btch-downloader')
-  const data: any = await btchYoutube(link)
-  const url = String((kind === 'audio' ? data?.mp3 : data?.mp4) || '')
-  if (!/^https?:\/\//i.test(url)) throw new Error(data?.message || `no trajo enlace de ${kind}`)
-  // El audio se guarda como .m4a para que ffmpeg lo convierta siempre a un mp3 válido
-  return downloadToTemp(url, kind === 'audio' ? 'm4a' : 'mp4')
-}
-
 export async function enlaceVreden(link: string, kind: Kind): Promise<string> {
   const mod: any = await import('@vreden/youtube_scraper')
   const lib = mod.default ?? mod
@@ -248,8 +238,36 @@ export async function enlaceVreden(link: string, kind: Kind): Promise<string> {
   return url
 }
 
-async function viaVreden(link: string, kind: Kind): Promise<string> {
-  return downloadToTemp(await enlaceVreden(link, kind), kind === 'audio' ? 'm4a' : 'mp4')
+// Scraper de ytmp3.mobi: 1) init  2) pide la conversión  3) espera a que termine  4) baja el archivo
+const MOBI = { Referer: 'https://ytmp3.mobi/', Origin: 'https://ytmp3.mobi' }
+
+async function mobiJson(url: string): Promise<any> {
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT, ...MOBI }, signal: AbortSignal.timeout(20_000) })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const data: any = await res.json()
+  if (Number(data?.error) > 0) throw new Error(`el convertidor devolvió error ${data.error}`)
+  return data
+}
+
+async function viaMobi(link: string, kind: Kind, deadline: number): Promise<string> {
+  const id = videoId(link)
+  if (!id) throw new Error('enlace sin id de video')
+  const format = kind === 'audio' ? 'mp3' : 'mp4'
+  const init = await mobiJson(`https://d.ymcdn.org/api/v1/init?p=y&23=1llum1n471&_=${Math.random()}`)
+  if (!init.convertURL) throw new Error('init sin convertURL')
+  let job = await mobiJson(`${init.convertURL}&v=${id}&f=${format}&_=${Math.random()}`)
+  if (job.redirectURL && !job.downloadURL) job = await mobiJson(job.redirectURL)
+  if (!job.downloadURL) throw new Error('no entregó enlace de descarga')
+
+  // progress 3 = listo
+  const limite = Math.min(deadline, Date.now() + 90_000)
+  while (job.progressURL) {
+    const estado = await mobiJson(job.progressURL)
+    if (Number(estado.progress) >= 3) break
+    if (Date.now() > limite) throw new Error('la conversión tardó demasiado')
+    await new Promise(r => setTimeout(r, 3000))
+  }
+  return downloadToTemp(job.downloadURL, format, MOBI)
 }
 
 // Devuelve la ruta del archivo descargado (quien la reciba debe borrarla).
@@ -257,10 +275,9 @@ export async function download(link: string, kind: Kind): Promise<string> {
   const deadline = Date.now() + 150_000 // tope total entre los motores
   const errores: string[] = []
   const providers: [string, (link: string, kind: Kind, deadline: number) => Promise<string>][] = [
+    ['ytmp3.mobi', viaMobi],
     ['9xbuddy', via9xbuddy],
-    ['btch', viaBtch],
-    ['vreden', viaVreden],
-    ['yt-dlp', viaYtDlp]
+    ...(ES_TERMUX ? [['yt-dlp', viaYtDlp] as [string, typeof viaYtDlp]] : [])
   ]
   for (const [name, fn] of providers) {
     if (Date.now() > deadline) { errores.push(`${name}: sin tiempo`); break }
