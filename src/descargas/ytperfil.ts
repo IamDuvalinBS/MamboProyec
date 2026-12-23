@@ -1,4 +1,4 @@
-// .ytperfil: perfil de un canal de YouTube con botones para bajar su último video o short.
+// .ytperfil: perfil de un canal de YouTube con un botón para bajar su último video.
 // Cada búsqueda puede dar ¥enes (con espera entre premios y una vez al día por canal).
 import { Innertube } from 'youtubei.js'
 import { card } from '../../core/style.js'
@@ -93,6 +93,60 @@ function adivinarTipo(texto: string): string {
   return mejor
 }
 
+const limpiar = (t: string) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+
+function distancia(a: string, b: string): number {
+  const fila = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    let anterior = fila[0]
+    fila[0] = i
+    for (let j = 1; j <= b.length; j++) {
+      const guardado = fila[j]
+      fila[j] = Math.min(fila[j] + 1, fila[j - 1] + 1, anterior + (a[i - 1] === b[j - 1] ? 0 : 1))
+      anterior = guardado
+    }
+  }
+  return fila[b.length]
+}
+
+// 1 si el candidato contiene lo escrito; si no, qué tan parecidos son (tolera errores de escritura).
+function parecido(buscado: string, candidato: string): number {
+  if (!buscado || !candidato) return 0
+  if (candidato.includes(buscado)) return 1
+  return 1 - distancia(buscado, candidato) / Math.max(buscado.length, candidato.length)
+}
+
+// "27,4 M de suscriptores", "850 mil", "1.2K"...
+function numeroDeSubs(texto: string | null): number {
+  const m = texto?.match(/(\d[\d.,]*)\s*(mil millones|millones|mill[oó]n|mill\.?|mil|[KMB])?/i)
+  if (!m) return 0
+  const n = /^\d{1,3}([.,]\d{3})+$/.test(m[1]) ? m[1].replace(/[.,]/g, '') : m[1].replace(',', '.')
+  const base = parseFloat(n)
+  if (!Number.isFinite(base)) return 0
+  const suf = (m[2] || '').toLowerCase()
+  const mult = suf === 'mil millones' || suf === 'b' ? 1e9 : /^mill/.test(suf) || suf === 'm' ? 1e6 : suf === 'mil' || suf === 'k' ? 1e3 : 1
+  return base * mult
+}
+
+// Para un nombre suelto (sin @ ni enlace) no se usa el usuario que coincida exacto: se buscan canales y,
+// entre los que se llaman parecido, gana el que tiene más suscriptores (el youtuber real, no un homónimo).
+async function buscarCanal(yt: any, q: string): Promise<string | null> {
+  const res = await yt.search(q, { type: 'channel' })
+  const lista: any[] = res?.channels ?? (res?.results || []).filter((r: any) => /channel/i.test(r?.type || ''))
+  const buscado = limpiar(q)
+  const candidatos = (lista || []).map(c => {
+    const textos = juntarTextos(c, 80)
+    const nombre = [c?.author?.name, c?.title, c?.name].map(textoDe).find(Boolean) || primero(textos, /^(.{2,60})$/) || ''
+    const handle = primero(textos, /(@[\w.\-]{3,})/)
+    const id = [c?.id, c?.author?.id, c?.channel_id, c?.content_id].find(x => typeof x === 'string' && x.startsWith('UC')) as string | undefined
+    const subs = numeroDeSubs(primero(textos, /(\d[\d.,]*\s?(?:mil millones|millones|mill[oó]n|mill\.?|mil|[KMB])?)\s*(?:de\s+)?(?:suscriptor|subscriber)/i))
+    const sim = Math.max(parecido(buscado, limpiar(nombre)), handle ? parecido(buscado, limpiar(handle)) : 0)
+    return { id, subs, sim }
+  }).filter(c => c.id)
+  const parecidos = candidatos.filter(c => c.sim >= 0.7).sort((a, b) => b.subs - a.subs || b.sim - a.sim)
+  return (parecidos[0] || candidatos[0])?.id ?? null
+}
+
 async function resolverCanalId(yt: any, entrada: string): Promise<string> {
   const q = entrada.trim().replace(/^<|>$/g, '')
   const directo = q.match(/(UC[\w-]{22})/)
@@ -106,17 +160,31 @@ async function resolverCanalId(yt: any, entrada: string): Promise<string> {
     if (id) return id
   }
 
-  const url = /^https?:\/\//i.test(q) ? q : q.startsWith('@') ? `https://www.youtube.com/${q}` : `https://www.youtube.com/@${q.replace(/\s+/g, '')}`
-  try {
-    const id = (await yt.resolveURL(url))?.payload?.browseId
-    if (typeof id === 'string' && id.startsWith('UC')) return id
-  } catch {}
+  const resolver = async (url: string) => {
+    try {
+      const id = (await yt.resolveURL(url))?.payload?.browseId
+      return typeof id === 'string' && id.startsWith('UC') ? id : null
+    } catch { return null }
+  }
 
-  const res = await yt.search(q, { type: 'channel' })
-  const lista: any[] = res?.channels ?? (res?.results || []).filter((r: any) => /channel/i.test(r?.type || ''))
-  for (const c of lista || []) {
-    const id = c?.id || c?.author?.id || c?.channel_id || c?.content_id
-    if (typeof id === 'string' && id.startsWith('UC')) return id
+  // Enlace de canal o @usuario escrito a propósito: se respeta tal cual.
+  if (/^https?:\/\//i.test(q)) {
+    const id = await resolver(q)
+    if (id) return id
+  } else if (q.startsWith('@')) {
+    const id = await resolver(`https://www.youtube.com/${q}`)
+    if (id) return id
+  }
+
+  if (!/^https?:\/\//i.test(q) && !q.startsWith('@')) {
+    try {
+      const id = await buscarCanal(yt, q)
+      if (id) return id
+    } catch (err) {
+      log.warn(`[ytperfil] La búsqueda de canales falló: ${errMsg(err).split('\n')[0]}`)
+    }
+    const id = await resolver(`https://www.youtube.com/@${q.replace(/\s+/g, '')}`)
+    if (id) return id
   }
   throw new Error('No encontré ningún canal con ese nombre.')
 }
@@ -221,7 +289,7 @@ export default {
       linea('🔗', 'Canal', perfil.enlace),
       ...(premio ? ['', linea('🪙', 'Recompensa', `+${money(premio)}`), linea('⛁', 'Cartera', money(account.wallet))] : [])
     ]
-    const tip = [motivo && `🪙 ${motivo}`, (perfil.ultimoVideo || perfil.ultimoShort) && 'Toca un botón para descargar.'].filter(Boolean) as string[]
+    const tip = [motivo && `🪙 ${motivo}`, perfil.ultimoVideo && 'Toca el botón para descargar el último video.'].filter(Boolean) as string[]
     const texto = card({ emoji: '📺', title: 'PERFIL DE YOUTUBE', lines: lineas, tip: tip.length ? tip : undefined })
 
     let imagen: Buffer | null = null
@@ -234,13 +302,12 @@ export default {
 
     // El id del botón es el comando que se ejecuta al tocarlo.
     const botones = [
-      ...(perfil.ultimoShort ? [{ name: 'quick_reply', params: { display_text: '🩳 Último short', id: `${p}mp4 https://www.youtube.com/shorts/${perfil.ultimoShort.id}` } }] : []),
       ...(perfil.ultimoVideo ? [{ name: 'quick_reply', params: { display_text: '🎬 Último video', id: `${p}mp4 https://www.youtube.com/watch?v=${perfil.ultimoVideo.id}` } }] : [])
     ]
     if (botones.length && await enviarNativeFlow({ sock, from, msg, texto, footer: PIE, imagen, botones, mentions: [sender] })) return
 
     // Sin botones: foto con texto y los enlaces para usar con .mp4
-    const enlaces = [perfil.ultimoShort && `${p}mp4 https://www.youtube.com/shorts/${perfil.ultimoShort.id}`, perfil.ultimoVideo && `${p}mp4 https://www.youtube.com/watch?v=${perfil.ultimoVideo.id}`].filter(Boolean)
+    const enlaces = [perfil.ultimoVideo && `${p}mp4 https://www.youtube.com/watch?v=${perfil.ultimoVideo.id}`].filter(Boolean)
     const completo = enlaces.length ? `${texto}\n\n> Para descargar usa:\n${enlaces.map(e => `> ${e}`).join('\n')}` : texto
     if (imagen) {
       try { return await reply({ image: imagen, caption: completo, mentions: [sender] }) } catch (err) { log.warn('[ytperfil] No se pudo enviar la foto: ' + errMsg(err)) }
