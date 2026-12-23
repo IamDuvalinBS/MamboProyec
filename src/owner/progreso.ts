@@ -1,9 +1,9 @@
- // .progreso: indicador de progreso estilo Meta (borra-y-reenvía, nuevos primero). Solo owner.
+// .progreso: indicador de progreso editando en la misma burbuja (estilo Meta IA). Solo owner.
 import { log, errMsg } from '../../core/logger.js'
 import type { Plugin } from '../../core/types.js'
 
 const CUADROS = ['◐', '◓', '◑', '◒']
-const CADA_MS = 2000 // no bajar: en grupos el borrado desordenado hace saltar el contador
+const CADA_MS = 2000
 
 type Paso = [string, () => Promise<unknown>]
 
@@ -13,38 +13,32 @@ export async function conProgreso(sock: any, from: string, pasos: Paso[]) {
   let i = 0, cuadro = 0
   const texto = () => `${CUADROS[cuadro++ % 4]} _${pasos[i][0]}…_\nPaso ${i + 1}/${pasos.length} · ${seg()} s`
 
-  // key siempre reconocible como propia; participant solo en grupos
-  const keyDe = (m: any) => ({
+  const { key } = await sock.sendMessage(from, { text: texto() })
+
+  // key reconocible como propia: esto es lo que quita el "Reenviado" y el aviso de seguridad
+  const editKey = {
     remoteJid: from,
     fromMe: true,
-    id: m.key.id,
-    ...(m.key.participant ? { participant: m.key.participant } : {})
-  })
+    id: key.id,
+    ...(key.participant ? { participant: key.participant } : {})
+  }
 
-  let actual = await sock.sendMessage(from, { text: texto() })
-
-  // Cola secuencial: nunca pisa el resultado final con una operación atrasada.
+  // Cola secuencial: una edición atrasada nunca pisa el resultado final.
   let cola: Promise<unknown> = Promise.resolve()
-  const pintar = (t: string, final = false) =>
+  const editar = (t: string) =>
     (cola = cola
-      .then(async () => {
-        const viejo = keyDe(actual)
-        // 1) manda el nuevo, 2) solo si salió, borra el anterior -> sin hueco encima
-        const nuevo = await sock.sendMessage(from, { text: t })
-        actual = nuevo
-        await sock.sendMessage(from, { delete: viejo }).catch(e => log.warn('[progreso]', errMsg(e)))
-      })
+      .then(() => sock.sendMessage(from, { text: t, edit: editKey }))
       .catch(e => log.warn('[progreso]', errMsg(e))))
 
-  const reloj = setInterval(() => pintar(texto()), CADA_MS)
+  const reloj = setInterval(() => editar(texto()), CADA_MS)
 
   try {
     for (i = 0; i < pasos.length; i++) await pasos[i][1]()
     clearInterval(reloj)
-    await pintar(`✅ Listo en ${seg()} s`, true)
+    await editar(`✅ Listo en ${seg()} s`)
   } catch (e) {
     clearInterval(reloj)
-    await pintar(`❌ Falló a los ${seg()} s`, true)
+    await editar(`❌ Falló a los ${seg()} s`)
     throw e
   }
 }
