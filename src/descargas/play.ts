@@ -1,795 +1,407 @@
-// TikTok (tt / tiktok): videos y fotos sin marca, por enlace o búsqueda.
-// Este archivo también tiene el código que comparten ig y x (descarga a disco, envío con álbum y la fábrica de comandos):
-// instagram.ts y twitter.ts lo importan de aquí.
+// Descargas de YouTube: .mp4 / .video (video) · .mp4doc (video como documento) · .mp3 / .play (audio) · .mp3doc (audio como documento)
 //
-// Por enlace: tiktok.com directo → yt-dlp. Búsqueda: tikwm.
-import crypto from 'node:crypto'
+// El bot solo reacciona al mensaje del comando (🔎 → ⏳ → ✅ / ❌) y manda el archivo sin texto; si falla, manda el error.
+// Motores, en este orden (descargar()):
+//   1) APIs: Alya y Stellar. Variables: ALYACORE_KEY y STELLARWA_KEY (opcionales, ya traen valores por defecto)
+//   2) yt-dlp local, SOLO en Termux (Termux: pkg install yt-dlp ffmpeg). Opcional: YTDLP_BIN, YTDLP_COOKIES, PROXY_URL
+// ffmpeg es opcional: si está instalado se convierte el audio a mp3 y se arregla el video para WhatsApp.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import type { Plugin, Ctx } from '../../core/types.js'
-import { lib, jidNormalizedUser } from '../../core/baileys.js'
-import { card } from '../../core/style.js'
-import { tag, sleep } from '../../core/utils.js'
+import { Innertube } from 'youtubei.js'
+import { rutaYtDlp, cookiesYtDlp, conCupo, repararMp4, ES_TERMUX } from './tiktok.js'
 import { log, errMsg } from '../../core/logger.js'
+import type { Plugin, Sock, Msg } from '../../core/types.js'
 
-// ───────────────────────────── tipos y constantes ─────────────────────────────
+// Cookies de YouTube (cuenta secundaria) para yt-dlp. Si defines YTDLP_COOKIES o YTDLP_COOKIES_B64 en el entorno, esas mandan.
+// OJO: este archivo trae una sesión de Google; no lo subas a un repo público.
+if (!process.env.YTDLP_COOKIES && !process.env.YTDLP_COOKIES_B64) process.env.YTDLP_COOKIES_B64 = 'IyBOZXRzY2FwZSBIVFRQIENvb2tpZSBGaWxlCgojSHR0cE9ubHlfLnlvdXR1YmUuY29tCVRSVUUJLwlUUlVFCTE4MTMwMDY2NDMJVklTSVRPUl9QUklWQUNZX01FVEFEQVRBCUNnSk5XQklFR2dBZ2FnJTNEJTNECiNIdHRwT25seV8ueW91dHViZS5jb20JVFJVRQkvCVRSVUUJMTgzMjAxNDY0MwlfX1NlY3VyZS0zUFNJRAlnLmEwMDBGd2x0MjZhM3p0Y0FXVE5aVi1USFlXT2RLMzRud1NOOTJRd2hSeTBjdmtFVVIwRUlZUEVqUTktYWtSYUlYUE5TSHAzQmV3QUNnWUtBU1FTQVJBU0ZRSEdYMk1peVFBUFEzMHhDTWlGU3d5NzBuVnNDaG9WQVVGOHlLb0NEUUdmVk5mM0lRbkRPSzJTV0FONDAwNzYKI0h0dHBPbmx5Xy55b3V0dWJlLmNvbQlUUlVFCS8JVFJVRQkxNzk3NDU2MjQ2CUdQUwkxCi55b3V0dWJlLmNvbQlUUlVFCS8JRkFMU0UJMTgyODk5MDY0NQlTSURDQwlBUERfU0tHeVdTSnlhcEM0Q20yRHR4OHZ4X1NaNTYtS2EwMi0zN0VOa25HVDJtUlNqN3R6eVZUYVVSWl8yY1gtOXlkelNQMEx1ZwojSHR0cE9ubHlfLnlvdXR1YmUuY29tCVRSVUUJLwlUUlVFCTAJWVNDCVJ5Skh6b3VVT2xrCi55b3V0dWJlLmNvbQlUUlVFCS8JRkFMU0UJMTgzMjAxNDY0MwlTSUQJZy5hMDAwRndsdDI2YTN6dGNBV1ROWlYtVEhZV09kSzM0bndTTjkyUXdoUnkwY3ZrRVVSMEVJNVhlM0JVVmhlY2hkRUtrVUtSRGg0UUFDZ1lLQVUwU0FSQVNGUUhHWDJNaUc1NjZ2STNNV3prbTlFbEtWdlZsSHhvVkFVRjh5S3FqLXBqWE03aFBlX3BoV0owNnJCdXIwMDc2CiNIdHRwT25seV8ueW91dHViZS5jb20JVFJVRQkvCVRSVUUJMTgyODk5MDY0MwlfX1NlY3VyZS0xUFNJRFRTCXNpZHRzLUNqUUJIZTc4Z2RDSHo5TWhCTEQ2ZlFTbjNzZjJ2MUVOMlBFSktKcnN3bzREeHczTEF4V1d4aXRpZTNUWVB6dXB2cGVjOG9YbEVBQQoueW91dHViZS5jb20JVFJVRQkvCVRSVUUJMTgzMjAxNDY0MwlTQVBJU0lECW9jc1ZTbkdzMzRwNWNEREEvQW5aeXdFQ001VDcwWW5iTTEKI0h0dHBPbmx5Xy55b3V0dWJlLmNvbQlUUlVFCS8JVFJVRQkxODI4OTkwNjQ1CV9fU2VjdXJlLTFQU0lEQ0MJQVBEX1NLSFMtNEE2WXNLMzdodFF6RGxSRXZhcGlPYlVkcnJlV01JTlcxN19ETFpFUkpSN0Q5R1NWLTV1LXZ4ajRLOUxvMW1VCiNIdHRwT25seV8ueW91dHViZS5jb20JVFJVRQkvCVRSVUUJMTgzMjAxNDY0MwlTU0lECUEwVXdOM3llc2R1R1NZQU9XCi55b3V0dWJlLmNvbQlUUlVFCS8JVFJVRQkxODMyMDE0NjQzCV9fU2VjdXJlLTFQQVBJU0lECW9jc1ZTbkdzMzRwNWNEREEvQW5aeXdFQ001VDcwWW5iTTEKI0h0dHBPbmx5Xy55b3V0dWJlLmNvbQlUUlVFCS8JVFJVRQkxODMyMDE0NjQzCV9fU2VjdXJlLTFQU0lECWcuYTAwMEZ3bHQyNmEzenRjQVdUTlpWLVRIWVdPZEszNG53U045MlF3aFJ5MGN2a0VVUjBFSVdxdE5yMEJIMVc1SzdfTnRGN2l5ZkFBQ2dZS0FjVVNBUkFTRlFIR1gyTWluT0pxRmUybUNPOFljVl9FcjgxRE1ob1ZBVUY4eUtvSUhSWXB5YXplNFk3SU1Jby1EQVF4MDA3NgoueW91dHViZS5jb20JVFJVRQkvCVRSVUUJMTgzMjAxNDY0MwlfX1NlY3VyZS0zUEFQSVNJRAlvY3NWU25HczM0cDVjRERBL0FuWnl3RUNNNVQ3MFluYk0xCiNIdHRwT25seV8ueW91dHViZS5jb20JVFJVRQkvCVRSVUUJMTgyODk5MDY0NQlfX1NlY3VyZS0zUFNJRENDCUFQRF9TS0ZvSkZmZUhtZGxuSGowazlVRDZQaXFqVHh1UlFzNzBNWUE0X2dpSVp4V2pjWjVCQzFMQmpYVHlmR2dXdW01Sl9fXwojSHR0cE9ubHlfLnlvdXR1YmUuY29tCVRSVUUJLwlUUlVFCTE4Mjg5OTA2NDMJX19TZWN1cmUtM1BTSURUUwlzaWR0cy1DalFCSGU3OGdkQ0h6OU1oQkxENmZRU24zc2YydjFFTjJQRUpLSnJzd280RHh3M0xBeFdXeGl0aWUzVFlQenVwdnBlYzhvWGxFQUEKI0h0dHBPbmx5Xy55b3V0dWJlLmNvbQlUUlVFCS8JVFJVRQkxODEzMDA2NDQ2CV9fU2VjdXJlLVlOSUQJQ3RzQkNBVVNqUUVCcmRwT0NYM3lPRjVyN1VJVkdVNXFrS01RZGpERE02cEU4OXVUUXpKZEVnTjEteFh5MDItZ1NHOFh2RW1kSUJsTnlGTkN2MHJFRTFOOEFPZENxdUFweHZoUjJCOXlrMk52NVhlYkNvN2ZxNElqZ3Q1cUl4a25lYnhHcnpDWkFJZjNEYVIzN3VvSG1CTUhBTlpvWXlRbjlwOEgwTTVtWk11bFJzaXYyZElldWN0NFgzTTdzWlRjbEJ2dXE0a29CVEpGQWM4Zk1PcG5qZUJIUkJuSnVEZ2hXendKSTd3MWlQMUhQOFFDVWgySExBTTdneVdKOUtJdmpQdVdCUGFocTduVDhZNGpjdVJSUnJkOWgyaGxlQUZrREFBb0VXNEgKLnlvdXR1YmUuY29tCVRSVUUJLwlGQUxTRQkxODMyMDE0NjQzCUFQSVNJRAlkOUdDNDVCU1hnbUdFVW9XL0EtVE9pWVo4RTJvVTNzbTdkCiNIdHRwT25seV8ueW91dHViZS5jb20JVFJVRQkvCUZBTFNFCTE4MzIwMTQ2NDMJSFNJRAlBWnlHNF8wRkFJTkZPWFBPQgojSHR0cE9ubHlfLnlvdXR1YmUuY29tCVRSVUUJLwlUUlVFCTE4MzIwMTQ2NDMJTE9HSU5fSU5GTwlBT0JMOVZNd1JnSWhBTEtfVkQ2MHJZTzF5dHd3UXYtQVRaMHBRVXBzbFBqV1F2OXFwSWZQcEZyWUFpRUF4NjZDb2p0NkF0OTBhMGxkaWhqc3pWaXhxckZ3eFMwa0IyRFliY3hqbVVnOlFVTTRPR3hOWVZaWFpUVlBhVTlZVjNWUVdFcHFXRk4yTVRjMGNqVmlNM0Z0WnkxU2RHbHhSRXN0ZGxkWFpVdzRNemszZEV4NVgxQnlPRTF4TmxKM1YwRnZWMUIyWTJJMVZrRTVaVFZGVmpoM1puQjVTMUZDVEZWcVdURk9aVlJxZDBWZldrMXdjbkZOZVdKM1NtVkpUM0ZUWkZvelduWlJSbEEwYzNWZmNXTldVa2w0YTFCU1FWTXlTVFZMT0d0Zk5VcGxUM0k0V1RSeVIySktNVlU1ZHpWbgoueW91dHViZS5jb20JVFJVRQkvCVRSVUUJMTgzMjAxNDY0NAlQUkVGCWY2PTQwMDAwMDAwJnR6PUFtZXJpY2EuTWV4aWNvX0NpdHkKI0h0dHBPbmx5Xy55b3V0dWJlLmNvbQlUUlVFCS8JVFJVRQkxODEzMDA2NjQzCVZJU0lUT1JfSU5GTzFfTElWRQlDNDRLb0M2aTY4bwo='
 
-export type Campo = [emoji: string, etiqueta: string, valor: string]
-
-export interface Media {
-  type: 'video' | 'image'
-  url?: string
-  urls?: string[] // variantes del mismo archivo (si una falla se prueba la siguiente)
-  ruta?: string // archivo ya descargado
-  titulo?: string
-  campos?: Campo[]
-  referer?: string
-  cookie?: string // cookies que TikTok pide para entregar el archivo (viene de la página del video)
-}
-
-export const MB = 1024 * 1024
-// Termux (Android): ahí yt-dlp sí sirve para YouTube porque sale con la IP del teléfono.
-export const ES_TERMUX = !!process.env.TERMUX_VERSION || (process.env.PREFIX || '').includes('com.termux')
-const LIMITE_VIDEO_MB = Number(process.env.LIMITE_VIDEO_MB) || 100
-const LIMITE_DOCUMENTO_MB = Number(process.env.LIMITE_DOCUMENTO_MB) || 200
-const SUBIDA_MAX_MS = 10 * 60 * 1000
+const MB = 1024 * 1024
+const UPLOAD_MAX_MS = 10 * 60 * 1000
+const VIDEO_LIMIT_MB = Number(process.env.VIDEO_LIMIT_MB) || 64 // hasta aquí se manda como video; más pesado, como documento
+const DOC_LIMIT_MB = Number(process.env.DOC_LIMIT_MB) || 100 // más pesado que esto ya no se envía
+// Poca memoria (Render gratis = 512 MB): video en un solo archivo de hasta 480p, sin juntar con ffmpeg. YT_LOW_MEM=1 lo fuerza, =0 lo apaga.
+const LOW_MEM = process.env.YT_LOW_MEM === '1' || (!!process.env.RENDER && process.env.YT_LOW_MEM !== '0')
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
-export const HEADERS = { 'User-Agent': USER_AGENT }
 
-const CANTIDAD_POR_DEFECTO = 5
-const CANTIDAD_MAXIMA = 10
-const MAX_BUSQUEDAS = Math.max(1, Number(process.env.BUSQUEDAS_SIMULTANEAS) || 2)
-let busquedasEnCurso = 0
+const APIS: { nombre: string; key: string; rutas: Record<'audio' | 'video', string> }[] = [
+  { nombre: 'Alya', key: process.env.ALYACORE_KEY || 'api-ZhXJ7', rutas: { audio: 'https://api.alyacore.xyz/dl/ytmp3', video: 'https://api.alyacore.xyz/dl/ytmp4v2' } },
+  { nombre: 'Stellar', key: process.env.STELLARWA_KEY || 'api-7dSKm', rutas: { audio: 'https://api.stellarwa.xyz/dl/ytmp3', video: 'https://api.stellarwa.xyz/dl/ytmp4' } }
+]
 
-// ───────────────────────────── utilidades ─────────────────────────────
+type Kind = 'audio' | 'video'
+interface VideoInfo { title: string; channel: string; seconds: number }
 
-// Cola para lo pesado (yt-dlp, ffmpeg): por defecto una a la vez, para que varias descargas juntas no gasten toda la memoria del hosting
-// y lo apaguen. Se cambia con DESCARGAS_SIMULTANEAS. Si ya hay demasiadas esperando, se avisa en vez de seguir acumulando.
-const MAX_PESADAS = Math.max(1, Number(process.env.DESCARGAS_SIMULTANEAS) || 1)
-const MAX_EN_COLA = 4
-let pesadasActivas = 0
-const colaPesadas: Array<() => void> = []
-export async function conCupo<T>(trabajo: () => Promise<T>): Promise<T> {
-  if (pesadasActivas >= MAX_PESADAS) {
-    if (colaPesadas.length >= MAX_EN_COLA) throw new Error('El bot está ocupado con otras descargas, intenta de nuevo en un momento.')
-    await new Promise<void>(seguir => colaPesadas.push(seguir))
-  } else {
-    pesadasActivas++
-  }
-  try {
-    return await trabajo()
-  } finally {
-    const siguiente = colaPesadas.shift()
-    if (siguiente) siguiente() // el cupo pasa directo al que sigue
-    else pesadasActivas--
-  }
+// ═════════ Utilidades ═════════
+
+const remove = (file?: string | null) => { try { if (file && fs.existsSync(file)) fs.unlinkSync(file) } catch {} }
+const firstLine = (e: unknown) => errMsg(e).split('\n')[0]
+const videoId = (link: string) => link.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([a-zA-Z0-9_-]{11})/)?.[1] || null
+const watchUrl = (id: string) => `https://www.youtube.com/watch?v=${id}`
+const tmpFile = (ext: string) => path.join(os.tmpdir(), `play_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`)
+export const safeName = (text: string, fallback: string) => (String(text || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || fallback)
+
+export async function react(sock: Sock, from: string, msg: Msg, emoji: string) {
+  try { await sock.sendMessage(from, { react: { text: emoji, key: msg.key } }) } catch {}
 }
 
-export const borrar = (ruta?: string | null) => { try { if (ruta && fs.existsSync(ruta)) fs.unlinkSync(ruta) } catch {} }
-export const primeraLinea = (e: unknown) => errMsg(e).split('\n')[0]
-const recortar = (t: unknown, max: number) => {
-  const s = String(t ?? '').replace(/\s+/g, ' ').trim()
-  return s.length > max ? `${s.slice(0, max - 1)}…` : s
-}
-const compacto = (n: number) => new Intl.NumberFormat('es', { notation: 'compact', maximumFractionDigits: 1 }).format(Number(n) || 0)
-const segundosAReloj = (n: unknown) => {
-  const t = Math.round(Number(n) || 0)
-  return t > 0 ? `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` : ''
-}
-
-class ErrorHttp extends Error {
-  constructor(public status: number) { super(`HTTP ${status}`) }
-}
-const esTransitorio = (e: any) =>
-  (e instanceof ErrorHttp && [408, 425, 429, 500, 502, 503, 504].includes(e.status)) ||
-  /timeout|timed out|aborted|fetch failed|terminated|econn|socket|network/i.test(errMsg(e))
-
-export async function jsonDe(url: string, init: RequestInit & { ms?: number } = {}): Promise<any> {
-  const { ms = 25000, ...resto } = init
-  const res = await fetch(url, { headers: HEADERS, ...resto, signal: AbortSignal.timeout(ms) })
-  if (!res.ok) throw new ErrorHttp(res.status)
+async function fetchJson(url: string, ms: number): Promise<any> {
+  const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(ms) })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
   return res.json()
 }
 
-/** Descarga a un archivo temporal (nunca a memoria). Prueba cada URL hasta que una sirva. */
-export async function bajarATemporal(urls: string[], ext: string, headers: Record<string, string> = {}): Promise<string> {
-  let ultimo: unknown = new Error('No hay enlace para descargar.')
-  for (const url of [...new Set(urls.filter(Boolean))]) {
-    for (let intento = 1; intento <= 2; intento++) {
-      const ruta = path.join(os.tmpdir(), `redes_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`)
+function ffmpeg(args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('ffmpeg', ['-y', '-loglevel', 'error', ...args], { stdio: 'ignore' })
+    child.on('error', reject)
+    child.on('exit', code => (code === 0 ? resolve() : reject(new Error(`ffmpeg salió con código ${code}`))))
+  })
+}
+
+let ffmpegOk: boolean | null = null
+const hasFfmpeg = () => (ffmpegOk ??= spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0)
+
+// ═════════ yt-dlp local ═════════
+
+// Solo corre un yt-dlp a la vez (es lo que más memoria gasta).
+const runYtDlp = (args: string[], timeoutMs: number): Promise<string> => conCupo(() => runYtDlpDirecto(args, timeoutMs))
+
+const ytDlpExtras = () => [
+  ...(cookiesYtDlp() ? ['--cookies', cookiesYtDlp()] : []),
+  ...(process.env.PROXY_URL ? ['--proxy', process.env.PROXY_URL] : [])
+]
+
+async function runYtDlpDirecto(args: string[], timeoutMs: number): Promise<string> {
+  const bin = await rutaYtDlp() // si no está instalado, se descarga solo
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    let err = ''
+    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`yt-dlp no terminó en ${Math.round(timeoutMs / 1000)}s`)) }, timeoutMs)
+    child.stdout.on('data', d => { out += d })
+    child.stderr.on('data', d => { err = (err + d).slice(-4000) })
+    child.on('error', e => {
+      clearTimeout(timer)
+      reject((e as NodeJS.ErrnoException).code === 'ENOENT' ? new Error('yt-dlp no está instalado (Termux: pkg install yt-dlp)') : e)
+    })
+    child.on('close', code => {
+      clearTimeout(timer)
+      if (code === 0) return resolve(out)
+      const lines = err.split('\n').map(l => l.trim()).filter(Boolean)
+      const line = [...lines].reverse().find(l => /error/i.test(l)) || lines.pop() || `código ${code}`
+      reject(new Error(/sign in|not a bot|cookies/i.test(line)
+        ? 'YouTube pide iniciar sesión porque bloquea la IP del servidor (hacen falta cookies o un proxy)'
+        : `yt-dlp: ${line.replace(/^ERROR:\s*/i, '').slice(0, 300)}`))
+    })
+  })
+}
+
+let ytBloqueadoHasta = 0 // si YouTube pidió login, se salta yt-dlp unos minutos (a menos que haya cookies)
+async function viaYtDlp(link: string, kind: Kind, deadline: number): Promise<string> {
+  if (!cookiesYtDlp() && Date.now() < ytBloqueadoHasta) throw new Error('YouTube bloquea la IP del servidor (se omite yt-dlp unos minutos)')
+  const base = tmpFile('x').replace(/\.x$/, '')
+  const ffmpegReady = hasFfmpeg()
+  const format = kind === 'audio'
+    ? 'ba[ext=m4a]/ba[acodec^=mp4a]/ba/b'
+    : LOW_MEM
+      ? 'b[height<=480][ext=mp4]/b[height<=360][ext=mp4]/b[ext=mp4]/b' // un solo archivo ya completo: no junta video y audio (gasta mucha menos memoria)
+      : ffmpegReady
+        ? 'bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/b[height<=720]/b'
+        : 'b[height<=720][ext=mp4]/b[height<=720]/b[ext=mp4]/b'
+  const common = [
+    '--no-playlist', '--no-warnings', '--no-progress', '--socket-timeout', '20', '--max-filesize', `${DOC_LIMIT_MB}M`,
+    '-f', format,
+    ...(kind === 'video' && ffmpegReady && !LOW_MEM ? ['--merge-output-format', 'mp4'] : []),
+    ...ytDlpExtras(),
+    '-o', `${base}.%(ext)s`, '--print', 'after_move:filepath', '--no-simulate', link
+  ]
+  const timeout = Math.max(90_000, deadline - Date.now())
+  try {
+    let out: string
+    try {
       try {
-        const res = await fetch(url, { headers: { ...HEADERS, ...headers }, redirect: 'follow', signal: AbortSignal.timeout(5 * 60 * 1000) })
-        if (!res.ok || !res.body) throw new ErrorHttp(res.status)
-        await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(ruta))
-        if (fs.statSync(ruta).size < 1024) throw new Error('el archivo descargado está vacío')
-        return ruta
-      } catch (e) {
-        borrar(ruta)
-        ultimo = e
-        if (!esTransitorio(e)) break
-        await sleep(1200 * intento)
+        out = await runYtDlp(['--js-runtimes', 'node', ...common], timeout) // yt-dlp reciente pide un motor JS (node) para YouTube
+      } catch (err) {
+        if (!/player response|iniciar sesión/i.test(errMsg(err))) throw err
+        // Sin reproductor con los clientes normales: se prueba con otros (algunos no piden login ni PO token)
+        out = await runYtDlp(['--js-runtimes', 'node', '--extractor-args', 'youtube:player_client=android_vr,tv_simply,web_embedded', ...common], timeout)
       }
+    } catch (err) {
+      if (!/no such option|unrecognized arguments/i.test(errMsg(err))) throw err
+      out = await runYtDlp(common, timeout) // yt-dlp viejo: no conoce --js-runtimes
     }
-    log.warn(`[redes] No se pudo bajar ${url.slice(0, 80)}… (${primeraLinea(ultimo)})`)
+    const file = out.trim().split('\n').pop()?.trim() || ''
+    if (!file || !fs.existsSync(file)) throw new Error('yt-dlp no entregó archivo')
+    if (fs.statSync(file).size < 10 * 1024) throw new Error('el archivo descargado está vacío o es inválido')
+    return file
+  } catch (err) {
+    if (/iniciar sesión/i.test(errMsg(err))) ytBloqueadoHasta = Date.now() + 10 * 60_000
+    try {
+      const dir = path.dirname(base)
+      for (const f of fs.readdirSync(dir)) if (f.startsWith(path.basename(base))) remove(path.join(dir, f))
+    } catch {}
+    throw err
+  }
+}
+
+// ═════════ Buscar y obtener información ═════════
+
+// Enlace de YouTube a partir de un enlace o de una búsqueda por nombre (youtubei.js; en Termux, yt-dlp de respaldo)
+let youtube: Innertube | null = null
+export async function resolveLink(query: string): Promise<string> {
+  const id = videoId(query)
+  if (id) return watchUrl(id)
+
+  try {
+    youtube ??= await Innertube.create({ retrieve_player: false })
+    const busqueda: any = await youtube.search(query, { type: 'video' })
+    const found = [...(busqueda.videos || [])].map((v: any) => v.video_id || v.id || v.content_id).find((x: any) => /^[\w-]{11}$/.test(String(x)))
+    if (found) return watchUrl(found)
+    throw new Error('sin resultados')
+  } catch (err) {
+    if (!ES_TERMUX) throw new Error(`No pude buscar en YouTube (${firstLine(err)}). Prueba con el enlace.`)
+    log.warn(`[play] La búsqueda falló (${firstLine(err)}); pruebo con yt-dlp`)
+  }
+
+  const out = await runYtDlp(['--no-warnings', '--flat-playlist', '--print', 'id', '--socket-timeout', '15', ...ytDlpExtras(), `ytsearch1:${query}`], 45_000)
+  const found = out.trim().split('\n')[0]?.trim() || ''
+  if (!/^[\w-]{11}$/.test(found)) throw new Error('sin resultados')
+  return watchUrl(found)
+}
+
+// Título y canal por oEmbed (no falla: si no responde se usan valores genéricos)
+async function getInfo(link: string, kind: Kind): Promise<VideoInfo> {
+  try {
+    const data = await fetchJson(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(link)}`, 15_000)
+    return { title: data.title || 'Sin título', channel: data.author_name || '', seconds: 0 }
+  } catch (err) {
+    log.warn('[play] oEmbed falló:', firstLine(err))
+    return { title: kind === 'audio' ? 'audio' : 'video', channel: '', seconds: 0 }
+  }
+}
+
+// ═════════ APIs de descarga ═════════
+
+// Baja una URL a un archivo temporal. Quien reciba la ruta debe borrarla.
+async function downloadToTemp(url: string, ext: string): Promise<string> {
+  const file = tmpFile(ext)
+  const controller = new AbortController()
+  let timer = setTimeout(() => controller.abort(), 120_000) // 2 min para que empiece a responder
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, redirect: 'follow', signal: controller.signal })
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
+    if (/text\/html|application\/json/i.test(res.headers.get('content-type') || '')) throw new Error('la respuesta no es un archivo')
+    clearTimeout(timer)
+    timer = setTimeout(() => controller.abort(), UPLOAD_MAX_MS) // y 10 min máximo para bajar todo
+    await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(file))
+    if (fs.statSync(file).size < 10 * 1024) throw new Error('el archivo descargado está vacío o es inválido')
+    return file
+  } catch (err) {
+    remove(file)
+    throw err
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+// Saca los enlaces de descarga de la respuesta JSON (no se sabe el nombre exacto del campo, así que se recorre todo).
+const PRIORITY_KEYS = ['download', 'downloadUrl', 'download_url', 'dl', 'url', 'link', 'mp3', 'mp4', 'audio', 'video', 'media']
+function linksFromResponse(node: unknown, out: string[] = [], depth = 0): string[] {
+  if (node == null || depth > 6) return out
+  if (typeof node === 'string') {
+    if (/^https?:\/\//i.test(node) && !/\.(jpe?g|png|webp|gif)(\?|$)/i.test(node)) out.push(node)
+  } else if (Array.isArray(node)) {
+    node.forEach(x => linksFromResponse(x, out, depth + 1))
+  } else if (typeof node === 'object') {
+    const order = (k: string) => { const i = PRIORITY_KEYS.indexOf(k); return i === -1 ? PRIORITY_KEYS.length : i }
+    const obj = node as Record<string, unknown>
+    for (const k of Object.keys(obj).sort((a, b) => order(a) - order(b))) {
+      if (!/thumb|cover|image|poster|avatar/i.test(k)) linksFromResponse(obj[k], out, depth + 1)
+    }
+  }
+  return out
+}
+
+async function viaApi(api: (typeof APIS)[number], link: string, kind: Kind): Promise<string> {
+  const data = await fetchJson(`${api.rutas[kind]}?url=${encodeURIComponent(link)}&key=${api.key}`, 30_000)
+  if (data?.status === false || data?.success === false) throw new Error(data?.message || data?.msg || 'la API respondió con error')
+  const links = [...new Set(linksFromResponse(data))].filter(u => !/^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(u)).slice(0, 3)
+  if (!links.length) throw new Error('no devolvió enlace de descarga')
+  let ultimo: unknown
+  for (const url of links) {
+    try { return await downloadToTemp(url, kind === 'audio' ? 'mp3' : 'mp4') } catch (err) { ultimo = err }
   }
   throw ultimo
 }
 
-/** Mira los primeros bytes para saber qué es de verdad el archivo (las APIs a veces dan audio o una imagen en vez del video). */
-function tipoDeArchivo(ruta: string): 'video' | 'imagen' | 'audio' | 'desconocido' {
-  try {
-    const fd = fs.openSync(ruta, 'r')
-    const b = Buffer.alloc(16)
-    fs.readSync(fd, b, 0, 16, 0)
-    fs.closeSync(fd)
-    if (b.toString('latin1', 4, 8) === 'ftyp') {
-      const marca = b.toString('latin1', 8, 12)
-      return marca === 'heic' || marca === 'mif1' ? 'imagen' : 'video'
+// Devuelve la ruta del archivo descargado (quien la reciba debe borrarla).
+export async function download(link: string, kind: Kind): Promise<string> {
+  const deadline = Date.now() + 150_000 // tope total entre los dos motores
+  const errores: string[] = []
+  const providers: [string, (link: string, kind: Kind, deadline: number) => Promise<string>][] = [
+    ...APIS.map((api): [string, (l: string, k: Kind) => Promise<string>] => [api.nombre, (l, k) => viaApi(api, l, k)]),
+    ...(ES_TERMUX ? [['yt-dlp', viaYtDlp] as [string, typeof viaYtDlp]] : [])
+  ]
+  for (const [name, fn] of providers) {
+    if (Date.now() > deadline) { errores.push(`${name}: sin tiempo`); break }
+    log.info(`[play] intentando ${kind} con ${name}...`)
+    try {
+      const file = await fn(link, kind, deadline)
+      log.ok(`[play] ${kind} descargado con ${name}`)
+      return file
+    } catch (err) {
+      log.warn(`[play] ${name} falló: ${firstLine(err)}`)
+      errores.push(`${name}: ${firstLine(err).slice(0, 130)}`)
     }
-    if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'video' // webm/mkv
-    if (b[0] === 0xff && b[1] === 0xd8) return 'imagen'
-    if (b.toString('latin1', 1, 4) === 'PNG') return 'imagen'
-    if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'imagen'
-    if (b.toString('latin1', 0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return 'audio'
-  } catch {}
-  return 'desconocido'
+  }
+  throw new Error(`Ningún servicio de descarga respondió (${errores.join(' | ')})`)
 }
 
-/** Revisa que el mp4 esté completo: sus "cajas" deben llegar hasta el final y tener moov. Si no, WhatsApp dice "problema con el archivo de video". */
-function mp4Completo(ruta: string): boolean {
+// ═════════ Envío ═════════
+
+interface SendArgs { sock: Sock; from: string; msg: Msg; link: string; info: VideoInfo; asDocument: boolean }
+
+const sender = ({ sock, from, msg }: SendArgs) => (content: Record<string, any>) => sock.sendMessage(from, content, { quoted: msg, mediaUploadTimeoutMs: UPLOAD_MAX_MS })
+
+async function sendVideo(args: SendArgs) {
+  const { link, info, asDocument } = args
+  const send = sender(args)
+  const fileName = `${safeName(info.title, 'video')}.mp4`
+
+  let file = await download(link, 'video')
+  log.info('[play] enviando video a WhatsApp...')
+
+  file = await repararMp4(file) // solo usa ffmpeg si el mp4 viene fragmentado
+
   try {
-    const total = fs.statSync(ruta).size
-    const fd = fs.openSync(ruta, 'r')
-    try {
-      const cab = Buffer.alloc(16)
-      let pos = 0
-      let moov = false
-      while (pos < total) {
-        if (fs.readSync(fd, cab, 0, 16, pos) < 8) break
-        if (pos === 0 && cab.toString('latin1', 4, 8) !== 'ftyp') return true // no es mp4 (webm/mkv): no se revisa
-        let tam = cab.readUInt32BE(0)
-        if (tam === 1) tam = Number(cab.readBigUInt64BE(8))
-        else if (tam === 0) tam = total - pos
-        if (tam < 8) break
-        if (cab.toString('latin1', 4, 8) === 'moov') moov = true
-        pos += tam
+    const sizeMB = fs.statSync(file).size / MB
+    if (sizeMB > DOC_LIMIT_MB) throw new Error(`El video pesa ${sizeMB.toFixed(0)} MB y el límite es ${DOC_LIMIT_MB} MB.`)
+    if (!asDocument && sizeMB <= VIDEO_LIMIT_MB) {
+      try {
+        return await send({ video: { url: file }, mimetype: 'video/mp4' })
+      } catch (err) {
+        log.warn(`[play] No subió como video (${firstLine(err)}); se prueba como documento`)
       }
-      return moov && pos <= total
-    } finally {
-      fs.closeSync(fd)
     }
+    return await send({ document: { url: file }, mimetype: 'video/mp4', fileName })
+  } finally {
+    remove(file)
+  }
+}
+
+// Convierte el archivo a mp3 (si hay ffmpeg) para que WhatsApp lo reproduzca en cualquier teléfono.
+// Borra el archivo de entrada al terminar.
+export async function toWhatsAppAudio(file: string, meta: { title?: string; channel?: string } = {}): Promise<{ audio: Buffer; mimetype: string; ext: string }> {
+  let audio: Buffer
+  let mimetype = 'audio/mpeg'
+  let ext = 'mp3'
+  try {
+    if (path.extname(file) === '.mp3') {
+      audio = await fs.promises.readFile(file)
+    } else {
+      const converted = tmpFile('mp3')
+      try {
+        await ffmpeg(['-i', file, '-vn', '-c:a', 'libmp3lame', '-b:a', '128k', '-metadata', `title=${meta.title || ''}`, '-metadata', `artist=${meta.channel || ''}`, converted])
+        audio = await fs.promises.readFile(converted)
+      } catch (err) {
+        log.warn(`[play] No se pudo convertir el audio (${firstLine(err)}); se envía tal cual`)
+        audio = await fs.promises.readFile(file)
+        mimetype = 'audio/mp4'
+        ext = 'm4a'
+      } finally {
+        remove(converted)
+      }
+    }
+  } finally {
+    remove(file)
+  }
+  return { audio, mimetype, ext }
+}
+
+async function sendAudio(args: SendArgs) {
+  const { link, info, asDocument } = args
+  const file = await download(link, 'audio')
+  log.info('[play] enviando audio a WhatsApp...')
+
+  const { audio, mimetype, ext } = await toWhatsAppAudio(file, { title: info.title, channel: info.channel })
+  const fileName = `${safeName(info.title, 'audio')}.${ext}`
+
+  // Solo el audio, sin texto ni tarjeta (si es muy pesado, como documento)
+  if (asDocument || audio.length / MB > VIDEO_LIMIT_MB) return sender(args)({ document: audio, mimetype, fileName })
+  return sender(args)({ audio, mimetype, ptt: false, fileName, seconds: Math.round(info.seconds) || undefined })
+}
+
+// ═════════ Caché en memoria: si alguien pide lo mismo otra vez, se reenvía sin volver a descargar ═════════
+
+const sentCache = new Map<string, any>()
+const CACHE_MAX = 50
+
+async function resendCached(sock: Sock, from: string, key: string, msg: Msg): Promise<boolean> {
+  const cached = sentCache.get(key)
+  if (!cached) return false
+  try {
+    await sock.sendMessage(from, { forward: cached }, { quoted: msg })
+    return true
   } catch {
+    sentCache.delete(key)
     return false
   }
 }
 
-/** ¿Es un mp4 "fragmentado" (cajas moof)? WhatsApp en Android suele rechazarlos: "problema con el archivo de video". */
-function mp4Fragmentado(ruta: string): boolean {
-  try {
-    const total = fs.statSync(ruta).size
-    const fd = fs.openSync(ruta, 'r')
-    try {
-      const cab = Buffer.alloc(16)
-      let pos = 0
-      while (pos < total) {
-        if (fs.readSync(fd, cab, 0, 16, pos) < 8) break
-        let tam = cab.readUInt32BE(0)
-        if (tam === 1) tam = Number(cab.readBigUInt64BE(8))
-        else if (tam === 0) tam = total - pos
-        if (tam < 8) break
-        if (cab.toString('latin1', 4, 8) === 'moof') return true
-        pos += tam
-      }
-    } finally {
-      fs.closeSync(fd)
-    }
-  } catch {}
-  return false
+function remember(key: string, sent: any) {
+  if (!sent?.message) return
+  sentCache.set(key, sent)
+  if (sentCache.size > CACHE_MAX) sentCache.delete(sentCache.keys().next().value!)
 }
 
-// ffmpeg: el del sistema o, si no hay, el que trae el paquete @ffmpeg-installer/ffmpeg (se instala con npm install).
-let ffmpegListo: Promise<string | null> | null = null
-export function rutaFfmpeg(): Promise<string | null> {
-  return (ffmpegListo ??= (async () => {
-    if (spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0) return 'ffmpeg'
-    try {
-      const m: any = await import('@ffmpeg-installer/ffmpeg')
-      const bin: string | undefined = m.default?.path || m.path
-      if (bin && spawnSync(bin, ['-version'], { stdio: 'ignore' }).status === 0) return bin
-    } catch {}
-    return null
-  })())
-}
+// ═════════ Comandos ═════════
 
-/** Resumen de un video para el diagnóstico: peso, formato, si está completo/fragmentado y sus códecs. */
-export async function inspeccionarVideo(ruta: string): Promise<string> {
-  let marca = '?'
-  try {
-    const fd = fs.openSync(ruta, 'r')
-    const b = Buffer.alloc(12)
-    fs.readSync(fd, b, 0, 12, 0)
-    fs.closeSync(fd)
-    marca = b.toString('latin1', 8, 12)
-  } catch {}
-  const partes = [`${Math.round(fs.statSync(ruta).size / 1024)} kB`, `tipo ${tipoDeArchivo(ruta)}`, `marca ${marca}`, mp4Fragmentado(ruta) ? 'FRAGMENTADO' : 'normal', mp4Completo(ruta) ? 'completo' : 'INCOMPLETO']
-  const bin = await rutaFfmpeg()
-  if (bin) {
-    const salida = String(spawnSync(bin, ['-hide_banner', '-i', ruta], { encoding: 'utf8', timeout: 20000 }).stderr || '')
-    partes.push(`video ${salida.match(/Video: (.*?\d{2,5}x\d{2,5})/)?.[1]?.replace(/\s*\([^)]*0x[0-9a-f]+\)/i, '') || 'ninguno'}`, `audio ${salida.match(/Audio: ([^,\n]+)/)?.[1] || 'ninguno'}`)
-  } else {
-    partes.push('sin ffmpeg (no se ven los códecs)')
-  }
-  return partes.join(' · ')
-}
+interface CommandOptions { name: string; aliases?: string[]; description: string; kind: Kind; asDocument: boolean }
 
-/** Códec y formato de color del video. null = no se puede saber (sin ffmpeg). codec '' = el archivo no trae imagen (solo audio). */
-export async function datosVideo(ruta: string): Promise<{ codec: string; pix: string } | null> {
-  const bin = await rutaFfmpeg()
-  if (!bin) return null
-  const salida = String(spawnSync(bin, ['-hide_banner', '-i', ruta], { encoding: 'utf8', timeout: 20000 }).stderr || '')
-  if (!/Input #0/.test(salida)) return null
-  const linea = salida.split('\n').find(l => /Stream #.*Video:/.test(l) && !/attached pic/.test(l)) || ''
-  return { codec: linea.match(/Video: (\w+)/)?.[1] || '', pix: linea.match(/Video: [^,]+, (\w+)/)?.[1] || '' }
-}
-
-/** Deja el mp4 como WhatsApp lo reproduce (H.264 8 bits, sin fragmentar). Los HEVC de TikTok se convierten. Si algo falla, devuelve el original. */
-export async function repararMp4(ruta: string): Promise<string> {
-  const datos = await datosVideo(ruta)
-  const convertir = !!datos?.codec && (datos.codec !== 'h264' || !/^(yuvj?420p)?$/.test(datos.pix))
-  if (!convertir && !mp4Fragmentado(ruta)) return ruta
-  const bin = await rutaFfmpeg()
-  if (!bin) { log.warn('[redes] El video viene fragmentado y no hay ffmpeg para repararlo'); return ruta }
-  const salida = `${ruta}.ok.mp4`
-  const codecs = convertir
-    ? ['-c:v', 'libx264', '-preset', 'veryfast', '-threads', '2', '-crf', '26', '-pix_fmt', 'yuv420p', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-c:a', 'aac', '-b:a', '128k']
-    : ['-c', 'copy']
-  try {
-    await conCupo(() => new Promise<void>((resolve, reject) => {
-      const p = spawn(bin, ['-y', '-loglevel', 'error', '-i', ruta, ...codecs, '-movflags', '+faststart', salida], { stdio: 'ignore' })
-      const reloj = setTimeout(() => { p.kill('SIGKILL'); reject(new Error('ffmpeg tardó demasiado')) }, convertir ? 5 * 60_000 : 90_000)
-      p.on('error', e => { clearTimeout(reloj); reject(e) })
-      p.on('exit', c => { clearTimeout(reloj); c === 0 ? resolve() : reject(new Error(`ffmpeg salió con código ${c}`)) })
-    }))
-    if (fs.statSync(salida).size < 1024) throw new Error('ffmpeg dejó el archivo vacío')
-    borrar(ruta)
-    return salida
-  } catch (e) {
-    borrar(salida)
-    log.warn(`[redes] No se pudo reparar el video (${primeraLinea(e)}); se envía tal cual`)
-    return ruta
-  }
-}
-
-export function enlacesDe(valor: any, salida: string[] = []): string[] {
-  if (!valor) return salida
-  if (typeof valor === 'string') { if (/^https?:\/\//i.test(valor)) salida.push(valor) }
-  else if (Array.isArray(valor)) valor.forEach(x => enlacesDe(x, salida))
-  else if (typeof valor === 'object') Object.values(valor).forEach(x => enlacesDe(x, salida))
-  return salida
-}
-
-const campo = (emoji: string, etiqueta: string, valor: string) => `${emoji} *${etiqueta}::*\n> ${valor}`
-
-// ───────────────────────────── TikTok ─────────────────────────────
-
-const TIKWM = 'https://www.tikwm.com' // solo para la búsqueda
-const absoluta = (u: any) => (!u ? '' : String(u).startsWith('/') ? `${TIKWM}${u}` : String(u))
-
-function camposTikTok(v: any, enlace: string): Campo[] {
-  const autor = String(v.author?.unique_id || v.author?.nickname || '').replace(/\s+/g, ' ').trim().slice(0, 30)
-  const fecha = v.create_time
-    ? new Date(Number(v.create_time) * 1000).toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' })
-    : ''
-  return [
-    ['💭', 'Título', recortar(v.title, 120)],
-    ['👤', 'Autor', autor ? `@${autor}` : ''],
-    ['⏳', 'Duración', segundosAReloj(v.duration)],
-    ['👁️', 'Vistas', v.play_count ? compacto(v.play_count) : ''],
-    ['❤️', 'Likes', v.digg_count ? compacto(v.digg_count) : ''],
-    ['📆', 'Fecha - publicación', fecha],
-    ['🔗', 'Link del video', enlace]
-  ]
-}
-
-const tituloTikTok = (v: any, id?: string) =>
-  recortar(v.title, 50) || (v.author?.unique_id ? `tiktok-${v.author.unique_id}` : `tiktok-${id || Date.now()}`)
-/** Baja el video ya (si el enlace está muerto falla AQUÍ y la cadena sigue con el siguiente método). */
-export async function bajarVideoTikTok(m: Media): Promise<Media> {
-  const urls = (m.urls?.length ? m.urls : [m.url]).filter(Boolean) as string[]
-  let ultimo: unknown = null
-  for (const u of urls) {
-    let temporal: string | null = null
-    try {
-      temporal = await bajarATemporal([u], 'mp4', { Referer: m.referer || 'https://www.tiktok.com/', ...(m.cookie ? { Cookie: m.cookie } : {}) })
-      const tipo = tipoDeArchivo(temporal)
-      if (tipo === 'video') {
-        if (!mp4Completo(temporal)) throw new Error('el video bajó incompleto')
-        if ((await datosVideo(temporal))?.codec === '') throw new Error('el archivo solo trae audio, sin imagen')
-        const { url: _u, urls: _us, ...resto } = m
-        return { ...resto, ruta: temporal }
-      }
-      throw new Error(`lo descargado no es un video (es ${tipo})`)
-    } catch (e) {
-      ultimo = e
-      borrar(temporal)
-    }
-  }
-  throw ultimo || new Error('no se pudo bajar el video')
-}
-
-// Enlaces cortos (vm./vt.tiktok.com, tiktok.com/t/...) → enlace largo con el id.
-async function resolverEnlaceTikTok(link: string): Promise<string> {
-  if (/\/(?:video|photo)\/\d+/.test(link)) return link
-  try {
-    const r = await fetch(link, { headers: { ...HEADERS, Accept: 'text/html,*/*;q=0.8' }, redirect: 'follow', signal: AbortSignal.timeout(15000) })
-    const largo = r.url.match(/https?:\/\/[^?#]*\/(?:video|photo)\/\d+/)?.[0]
-    if (largo) return largo
-    const corto = r.url.match(/\/v\/(\d+)/)?.[1]
-    if (corto) return `https://www.tiktok.com/@_/video/${corto}`
-    const html = await r.text()
-    const enHtml = html.match(/https?:\/\/www\.tiktok\.com\/@[\w.\-]+\/(?:video|photo)\/\d+/)?.[0]
-    if (enHtml) return enHtml
-  } catch {}
-  return link
-}
-
-// ───────────── yt-dlp: lo usan YouTube, TikTok, X e Instagram ─────────────
-// Se instala solo: si no está en el sistema (ni en YTDLP_BIN), se baja el binario oficial a ./bin (o a /tmp) y se renueva cada 3 días.
-const probarBin = (bin: string) => spawnSync(bin, ['--version'], { stdio: 'ignore', timeout: 20000 }).status === 0
-let ytdlpListo: Promise<string> | null = null
-
-export function rutaYtDlp(): Promise<string> {
-  return (ytdlpListo ??= resolverYtDlp().catch(e => { ytdlpListo = null; throw e }))
-}
-
-async function resolverYtDlp(): Promise<string> {
-  const pedido = process.env.YTDLP_BIN
-  if (pedido && probarBin(pedido)) return pedido
-  if (probarBin('yt-dlp')) return 'yt-dlp'
-  if (process.platform !== 'linux') throw new Error('yt-dlp no está instalado')
-
-  const url = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${process.arch === 'arm64' ? 'yt-dlp_linux_aarch64' : 'yt-dlp_linux'}`
-  let ultimo: unknown = new Error('sin carpeta donde guardarlo')
-  for (const dir of [path.join(process.cwd(), 'bin'), path.join(os.tmpdir(), 'yt-dlp')]) {
-    const destino = path.join(dir, 'yt-dlp')
-    try {
-      const existe = fs.existsSync(destino)
-      if (!existe || Date.now() - fs.statSync(destino).mtimeMs > 3 * 24 * 3600 * 1000) {
-        try {
-          fs.mkdirSync(dir, { recursive: true })
-          const parcial = `${destino}.descarga`
-          const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(2 * 60 * 1000) })
-          if (!res.ok || !res.body) throw new ErrorHttp(res.status)
-          await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(parcial))
-          fs.chmodSync(parcial, 0o755)
-          fs.renameSync(parcial, destino)
-          log.ok(`[redes] yt-dlp descargado en ${dir}`)
-        } catch (e) {
-          if (!existe) throw e // si ya había uno viejo, se usa ese
-        }
-      }
-      if (probarBin(destino)) return destino
-      throw new Error('el yt-dlp descargado no se pudo ejecutar aquí')
-    } catch (e) {
-      ultimo = e
-      log.warn(`[redes] No se pudo preparar yt-dlp en ${dir}: ${primeraLinea(e)}`)
-    }
-  }
-  throw new Error(`No se pudo instalar yt-dlp (${primeraLinea(ultimo)})`)
-}
-
-// Cookies para YouTube: YTDLP_COOKIES (ruta a un cookies.txt) o YTDLP_COOKIES_B64 (el contenido del cookies.txt en base64, para hostings sin archivos).
-let cookiesTmp = ''
-export function cookiesYtDlp(): string {
-  if (process.env.YTDLP_COOKIES) return process.env.YTDLP_COOKIES
-  const b64 = process.env.YTDLP_COOKIES_B64
-  if (!b64) return ''
-  if (!cookiesTmp || !fs.existsSync(cookiesTmp)) {
-    cookiesTmp = path.join(os.tmpdir(), 'yt_cookies.txt')
-    fs.writeFileSync(cookiesTmp, Buffer.from(b64, 'base64'), { mode: 0o600 })
-  }
-  return cookiesTmp
-}
-
-export const bajarConYtDlp = (link: string): Promise<string> => conCupo(() => bajarConYtDlpDirecto(link))
-
-async function bajarConYtDlpDirecto(link: string): Promise<string> {
-  const base = path.join(os.tmpdir(), `ytdlp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
-  const args = [
-    '--no-playlist', '--no-warnings', '--no-progress', '--socket-timeout', '20', '--max-filesize', `${LIMITE_DOCUMENTO_MB}M`,
-    '-f', 'b[ext=mp4][format_id!^=download]/b[format_id!^=download]',
-    ...(/tiktok\.com|tt\.site/i.test(link) ? ['-S', 'vcodec:h264'] : []),
-    ...(cookiesYtDlp() ? ['--cookies', cookiesYtDlp()] : []),
-    ...(process.env.PROXY_URL ? ['--proxy', process.env.PROXY_URL] : []),
-    '-o', `${base}.%(ext)s`, '--print', 'after_move:filepath', '--no-simulate', link
-  ]
-  const bin = await rutaYtDlp()
-  return new Promise<string>((resolve, reject) => {
-    const hijo = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] })
-    let salida = ''
-    let errores = ''
-    const reloj = setTimeout(() => { hijo.kill('SIGKILL'); reject(new Error('yt-dlp no terminó en 3 minutos')) }, 3 * 60 * 1000)
-    hijo.stdout.on('data', d => { salida += d })
-    hijo.stderr.on('data', d => { errores = (errores + d).slice(-3000) })
-    hijo.on('error', e => {
-      clearTimeout(reloj)
-      reject((e as NodeJS.ErrnoException).code === 'ENOENT' ? new Error('yt-dlp no está instalado') : e)
-    })
-    hijo.on('close', codigo => {
-      clearTimeout(reloj)
-      const ruta = salida.trim().split('\n').pop()?.trim() || ''
-      if (codigo === 0 && ruta && fs.existsSync(ruta)) return resolve(ruta)
-      const lineas = errores.split('\n').map(l => l.trim()).filter(Boolean)
-      const linea = [...lineas].reverse().find(l => /error/i.test(l)) || lineas.pop() || `código ${codigo}`
-      reject(new Error(`yt-dlp: ${linea.replace(/^ERROR:\s*/i, '').slice(0, 200)}`))
-    })
-  })
-}
-
-export async function mediaConYtDlp(link: string): Promise<Media[]> {
-  const ruta = await bajarConYtDlp(link)
-  const tipo = tipoDeArchivo(ruta)
-  if (tipo !== 'video') { borrar(ruta); throw new Error(`yt-dlp no entregó un video (es ${tipo})`) }
-  return [{ type: 'video', ruta, titulo: 'video', campos: [['🔗', 'Link del video', link]] }]
-}
-
-// Página pública del video en tiktok.com: de ahí salen el video y las fotos sin pasar por servicios de terceros.
-async function tiktokDirecto(link: string): Promise<Media[]> {
-  const res = await fetch(link, {
-    headers: { ...HEADERS, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
-    redirect: 'follow',
-    signal: AbortSignal.timeout(20000)
-  })
-  if (!res.ok) throw new ErrorHttp(res.status)
-  const cookie = (res.headers.getSetCookie?.() || []).map(c => c.split(';')[0]).join('; ')
-  const html = await res.text()
-  const json = html.match(/<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/)?.[1]
-  if (!json) throw new Error('TikTok no entregó la página del video (captcha o bloqueo)')
-  const item = JSON.parse(json)?.__DEFAULT_SCOPE__?.['webapp.video-detail']?.itemInfo?.itemStruct
-  if (!item) throw new Error('TikTok no entregó los datos del video')
-
-  const v = {
-    id: item.id,
-    title: item.desc,
-    author: { unique_id: item.author?.uniqueId },
-    duration: item.video?.duration,
-    play_count: item.stats?.playCount,
-    digg_count: item.stats?.diggCount,
-    create_time: item.createTime
-  }
-  const campos = camposTikTok(v, link)
-  const referer = 'https://www.tiktok.com/'
-
-  const fotos: string[] = (item.imagePost?.images || []).map((i: any) => i?.imageURL?.urlList?.[0]).filter(Boolean)
-  if (fotos.length) return fotos.map((u, i): Media => ({ type: 'image', url: u, cookie, referer, ...(i === 0 ? { campos } : {}) }))
-
-  // downloadAddr NO se usa: es la copia con marca de agua. Primero las variantes H.264.
-  const variantesVideo: any[] = item.video?.bitrateInfo || []
-  const esH264 = (b: any) => /h264|avc/i.test(`${b?.CodecType} ${b?.GearName}`)
-  const enlacesDeVariantes = (lista: any[]): string[] => lista.flatMap((b: any) => b?.PlayAddr?.UrlList?.slice(0, 2) || [])
-  const urls = [
-    ...enlacesDeVariantes(variantesVideo.filter(esH264)),
-    item.video?.playAddr,
-    ...enlacesDeVariantes(variantesVideo.filter(b => !esH264(b)))
-  ].filter(Boolean)
-  if (!urls.length) throw new Error('TikTok no dio enlace de video')
-  return [await bajarVideoTikTok({ type: 'video', url: urls[0], urls: [...new Set<string>(urls)].slice(0, 4), titulo: tituloTikTok(v, item.id), campos, referer, cookie })]
-}
-
-export async function obtenerMediaTikTok(linkOriginal: string): Promise<Media[]> {
-  const link = await resolverEnlaceTikTok(linkOriginal)
-  try {
-    return await tiktokDirecto(link) // página de tiktok.com: video y fotos sin marca
-  } catch (e) {
-    log.warn(`[redes] tiktok.com directo falló para ${link}: ${primeraLinea(e)}`)
-    return mediaConYtDlp(link) // respaldo (solo videos)
-  }
-}
-
-// La búsqueda es lo único que usa tikwm: tiktok.com no deja buscar sin sesión.
-async function buscarTikTok(consulta: string, cantidad: number): Promise<Media[]> {
-  const params = new URLSearchParams({ keywords: consulta, count: String(Math.min(30, cantidad + 5)), cursor: '0', web: '1', hd: '1' })
-  const data = await jsonDe(`${TIKWM}/api/feed/search`, { method: 'POST', body: params }).catch(() => null)
-  const lista = ((data?.data?.videos || []) as any[]).filter(v => v.play || v.hdplay).slice(0, cantidad + 3)
-  if (!lista.length) throw new Error('La búsqueda no está disponible ahora. Envía el enlace del video con el comando.')
-  return lista.map((v): Media => {
-    const urls = [...new Set([v.play, v.hdplay].filter(Boolean).map(absoluta))]
-    const usuario = v.author?.unique_id || v.author?.id
-    const id = v.video_id || v.aweme_id || v.id
-    const enlace = usuario && id ? `https://www.tiktok.com/@${usuario}/video/${id}` : ''
-    return { type: 'video', url: urls[0], urls, titulo: tituloTikTok(v, id), campos: camposTikTok(v, enlace), referer: 'https://www.tiktok.com/' }
-  })
-}
-
-// ───────────────────────────── envío ─────────────────────────────
-
-interface Listo { type: 'video' | 'image'; ruta: string; caption?: string; titulo?: string }
-
-function tarjetaMedia(emoji: string, titulo: string, sender: string, campos: Campo[]) {
-  return card({
-    emoji,
-    title: titulo,
-    story: `Petición solicitada por ${tag(sender)}.`,
-    lines: campos.filter(x => x[2]).map(x => campo(...x))
-  })
-}
-
-/** Deja un archivo en disco (si todavía es un enlace) y confirma qué es de verdad. */
-async function dejarEnDisco(m: Media): Promise<Listo> {
-  let ruta = m.ruta
-  if (!ruta) {
-    const urls = (m.urls?.length ? m.urls : [m.url]).filter(Boolean) as string[]
-    const headers = { ...(m.referer ? { Referer: m.referer } : {}), ...(m.cookie ? { Cookie: m.cookie } : {}) }
-    ruta = await bajarATemporal(urls, m.type === 'video' ? 'mp4' : 'jpg', headers)
-  }
-  const real = tipoDeArchivo(ruta)
-  if (m.type === 'video' && real !== 'video' && real !== 'imagen') { borrar(ruta); throw new Error(`lo descargado no es un video (es ${real})`) }
-  if (real === 'video' && !mp4Completo(ruta)) { borrar(ruta); throw new Error('el video bajó incompleto') }
-  if (real === 'video') ruta = await repararMp4(ruta)
-  const type: 'video' | 'image' = real === 'imagen' ? 'image' : real === 'video' ? 'video' : m.type
-  return { type, ruta, titulo: m.titulo }
-}
-
-const contenidoAlbum = (p: Listo, mentions: string[]) =>
-  p.type === 'image'
-    ? { image: { url: p.ruta }, caption: p.caption, mentions }
-    : { video: { url: p.ruta }, mimetype: 'video/mp4', caption: p.caption, mentions }
-
-// Álbum de WhatsApp: un mensaje "álbum" y cada archivo asociado a él (llegan agrupados, como al mandarlos a mano).
-async function mandarAlbum(sock: any, from: string, contenidos: any[], msg: any) {
-  if (typeof sock?.sendAlbumMessage === 'function') return sock.sendAlbumMessage(from, contenidos, { quoted: msg })
-
-  const userJid = jidNormalizedUser(sock.user?.id || sock.authState?.creds?.me?.id || '')
-  const album = await lib.generateWAMessageFromContent(from, {
-    messageContextInfo: { messageSecret: crypto.randomBytes(32) },
-    albumMessage: {
-      expectedImageCount: contenidos.filter(a => 'image' in a).length,
-      expectedVideoCount: contenidos.filter(a => 'video' in a).length
-    }
-  }, { quoted: msg, userJid })
-  await sock.relayMessage(from, album.message, { messageId: album.key.id })
-
-  for (const item of contenidos) {
-    const hijo = await lib.generateWAMessage(from, item, { upload: sock.waUploadToServer, userJid })
-    hijo.message.messageContextInfo = {
-      messageSecret: crypto.randomBytes(32),
-      messageAssociation: { associationType: 1, parentMessageKey: album.key }
-    }
-    await sock.relayMessage(from, hijo.message, { messageId: hijo.key.id })
-  }
-  return album
-}
-
-async function enviarUno(ctx: Ctx, p: Listo) {
-  const enviar = (c: any) => ctx.sock.sendMessage(ctx.from, c, { quoted: ctx.msg, mediaUploadTimeoutMs: SUBIDA_MAX_MS })
-  const mentions = [ctx.sender]
-  const pesoMB = fs.statSync(p.ruta).size / MB
-  const comoDocumento = () =>
-    enviar({
-      document: { url: p.ruta },
-      mimetype: p.type === 'video' ? 'video/mp4' : 'image/jpeg',
-      fileName: `${(p.titulo || 'archivo').replace(/[\\/:*?"<>|\n\r]+/g, ' ').trim().slice(0, 60) || 'archivo'}.${p.type === 'video' ? 'mp4' : 'jpg'}`,
-      caption: p.caption,
-      mentions
-    })
-
-  if (p.type === 'video' && pesoMB > LIMITE_VIDEO_MB) return comoDocumento()
-  try {
-    return await enviar(contenidoAlbum(p, mentions))
-  } catch (e) {
-    if (p.type !== 'video') throw e
-    log.warn(`[redes] El video no subió (${primeraLinea(e)}); se prueba como documento`)
-    return comoDocumento()
-  }
-}
-
-/**
- * Descarga y envía. Con 2 o más archivos va como álbum (si falla, uno por uno con pausas cortas).
- * `objetivo`: cuántos archivos se quieren; los que fallen al bajarse se saltan y se usan los extra.
- */
-async function enviarMedias(ctx: Ctx, medias: Media[], opts: { emoji: string; titulo: string; enlace?: string; objetivo?: number }) {
-  const { emoji, titulo, enlace, objetivo = Infinity } = opts
-  const res = { enviados: 0, omitidos: 0, fallidos: 0, ultimoError: '' }
-  const listos: Listo[] = []
-
-  try {
-    for (const [i, m] of medias.entries()) {
-      if (listos.length >= objetivo) break
-      try {
-        if (listos.length > 0 && m.campos) await sleep(1200) // tikwm gratis: 1 petición por segundo
-        const p = await dejarEnDisco(m)
-        if (fs.statSync(p.ruta).size / MB > LIMITE_DOCUMENTO_MB) { borrar(p.ruta); res.omitidos++; continue }
-        const campos = m.campos || (i === 0 && enlace ? ([['🔗', 'Link', enlace]] as Campo[]) : null)
-        if (campos) p.caption = tarjetaMedia(emoji, titulo, ctx.sender, campos)
-        listos.push(p)
-      } catch (e) {
-        res.fallidos++
-        res.ultimoError = primeraLinea(e)
-        log.warn(`[${titulo}] No se pudo bajar un archivo: ${primeraLinea(e)}`)
-      }
-    }
-
-    const visuales = listos
-    let hechoAlbum = false
-    if (visuales.length >= 2) {
-      try {
-        await mandarAlbum(ctx.sock, ctx.from, visuales.map(p => contenidoAlbum(p, [ctx.sender])), ctx.msg)
-        res.enviados += visuales.length
-        hechoAlbum = true
-      } catch (e) {
-        log.warn(`[${titulo}] El álbum falló (${primeraLinea(e)}); se envían uno por uno`)
-      }
-    }
-    if (!hechoAlbum) {
-      for (const [i, p] of visuales.entries()) {
-        if (i > 0) await sleep(500 + Math.random() * 900)
-        try {
-          await enviarUno(ctx, p)
-          res.enviados++
-        } catch (e) {
-          res.fallidos++
-          res.ultimoError = primeraLinea(e)
-          log.warn(`[${titulo}] No se pudo enviar un archivo: ${primeraLinea(e)}`)
-        }
-      }
-    }
-  } finally {
-    for (const p of listos) borrar(p.ruta)
-    for (const m of medias) if (m.ruta) borrar(m.ruta)
-  }
-  return res
-}
-
-// ───────────────────────────── comandos ─────────────────────────────
-
-interface OpcionesRed {
-  name: string
-  aliases: string[]
-  description: string
-  emoji: string
-  titulo: string
-  regexLink: { test: (s: string) => boolean }
-  ejemploLink: string
-  ejemploBusqueda?: string
-  obtenerPorLink: (link: string) => Promise<Media[]>
-  buscar?: (consulta: string, cantidad: number) => Promise<Media[]>
-  notaSinArgumentos?: string
-}
-
-export function crearComandoRed(o: OpcionesRed): Plugin {
-  const etiquetaUso = `${o.name} ${o.buscar ? '<enlace o búsqueda>' : '<enlace>'}`
-  const URL_GENERICA = /^https?:\/\//i
-
+function makeCommand({ name, aliases, description, kind, asDocument }: CommandOptions): Plugin {
   return {
-    name: o.name,
-    aliases: o.aliases,
-    description: o.description,
-    usage: o.buscar ? '<enlace o búsqueda>' : '<enlace>',
-    category: 'descargas',
-
-    async run(ctx) {
-      const { reply, sender, args } = ctx
-      const mostrarUso = (nota?: string) =>
-        reply({
-          text: card({
-            emoji: '📌',
-            title: 'MODO DE USO',
-            lines: [
-              campo('⌨️', 'Comando', `${ctx.usedPrefix}${etiquetaUso}`),
-              campo('💡', 'Ejemplo', o.buscar && o.ejemploBusqueda ? `${o.ejemploLink}\n${o.ejemploBusqueda}` : o.ejemploLink),
-              ...(nota ? ['', `> ${nota}`] : [])
-            ]
-          }),
-          mentions: [sender]
-        })
-      const tarjetaError = (motivo: string, detalle?: string) =>
-        card({ emoji: '❌', title: 'ERROR DE DESCARGA', story: motivo, lines: detalle ? [campo('💭', 'Motivo', detalle)] : [] })
-      const aviso = (campos: Campo[], nota: string) =>
-        reply({
-          text: card({ emoji: o.emoji, title: o.titulo, story: `Petición solicitada por ${tag(sender)}.`, lines: campos.map(x => campo(...x)), tip: nota }),
-          mentions: [sender]
-        }).catch(() => {})
-
-      if (!args.length) {
-        return mostrarUso(o.notaSinArgumentos || (o.buscar ? 'Envía un enlace o escribe lo que quieres buscar.' : 'Envía un enlace válido.'))
+    name,
+    aliases,
+    description,
+    usage: '<nombre o enlace>',
+    async run({ sock, from, msg, text }) {
+      const query = text.trim()
+      if (!query) {
+        await sock.sendMessage(from, { text: `Uso: .${name} <nombre o enlace>` }, { quoted: msg }).catch(() => {})
+        return react(sock, from, msg, '❌')
       }
 
-      const primero = args[0]
-      const esDeEstaRed = o.regexLink.test(primero)
-      if (!esDeEstaRed && URL_GENERICA.test(primero)) return mostrarUso('Ese enlace no es de esta plataforma.')
-      if (!esDeEstaRed && !o.buscar) return mostrarUso('Envía un enlace válido.')
-
-      // ───────────── Por enlace ─────────────
-      if (esDeEstaRed) {
-        const link = URL_GENERICA.test(primero) ? primero : `https://${primero}`
-        const esperando = aviso([['🔗', 'Enlace', link]], 'Descargando el contenido. Esto puede tardar unos segundos.')
-
-        let medias: Media[]
-        try {
-          medias = await o.obtenerPorLink(link)
-        } catch (e) {
-          await esperando
-          return reply({ text: tarjetaError('No se pudo obtener el contenido de ese enlace.', errMsg(e)) })
-        }
-        await esperando
-
-        const r = await enviarMedias(ctx, medias, { emoji: o.emoji, titulo: o.titulo, enlace: link })
-        if (r.enviados === 0) {
-          return reply({
-            text: r.omitidos > 0
-              ? card({ emoji: '⚠️', title: 'ARCHIVO MUY PESADO', story: `El contenido pesa más de lo que WhatsApp admite como archivo (${LIMITE_DOCUMENTO_MB} MB). Se omitió.` })
-              : tarjetaError('No se pudo enviar el contenido.', r.ultimoError)
-          })
-        }
-        return
-      }
-
-      // ───────────── Por búsqueda ─────────────
-      const palabras = [...args]
-      let cantidad = CANTIDAD_POR_DEFECTO
-      if (palabras.length > 1 && /^\d{1,2}$/.test(palabras[0])) {
-        cantidad = Math.min(CANTIDAD_MAXIMA, Math.max(1, Number(palabras.shift())))
-      }
-      const consulta = palabras.join(' ')
-
-      if (busquedasEnCurso >= MAX_BUSQUEDAS) {
-        return reply({
-          text: card({ emoji: '⚠️', title: 'BÚSQUEDA EN CURSO', story: 'Ya hay una búsqueda enviándose. Espera a que termine e inténtalo de nuevo.' }),
-          mentions: [sender]
-        })
-      }
-
-      busquedasEnCurso++
+      await react(sock, from, msg, '🔎')
+      log.info(`[play] .${name}: "${query.slice(0, 60)}"`)
       try {
-        const esperando = aviso(
-          [['💭', 'Búsqueda', consulta], ['🎞️', 'Resultados a enviar', String(cantidad)]],
-          'Buscando y descargando. Esto puede tardar un poco.'
-        )
-        let medias: Media[]
-        try {
-          medias = await o.buscar!(consulta, cantidad)
-        } catch (e) {
-          await esperando
-          return reply({ text: tarjetaError('No se pudo completar la búsqueda.', errMsg(e)) })
-        }
-        await esperando
+        const link = await resolveLink(query)
+        const info = await getInfo(link, kind)
+        log.info(`[play] ${link} · ${info.title}`)
 
-        if (!medias.length) return reply({ text: tarjetaError('No encontré resultados descargables para esa búsqueda. Prueba con otras palabras.') })
+        const cacheKey = `${kind}${asDocument ? 'doc' : ''}:${link}`
+        if (await resendCached(sock, from, cacheKey, msg)) return react(sock, from, msg, '✅')
 
-        const r = await enviarMedias(ctx, medias, { emoji: o.emoji, titulo: o.titulo, objetivo: cantidad })
-        log.info(`[${o.titulo}] búsqueda "${consulta}": ${r.enviados} enviados, ${r.fallidos} fallidos, ${r.omitidos} omitidos`)
-
-        if (r.enviados === 0) {
-          return reply({ text: tarjetaError('Encontré resultados, pero no se pudo descargar ninguno. Intenta de nuevo en unos minutos.', r.ultimoError) })
-        }
-        if (r.enviados < cantidad) {
-          await reply({
-            text: card({ emoji: '⚠️', title: 'RESULTADOS', story: `Solo se pudieron enviar ${r.enviados} de ${cantidad} (algunos no estaban disponibles o fallaron al descargarse).` })
-          }).catch(() => {})
-        }
-      } finally {
-        busquedasEnCurso--
+        await react(sock, from, msg, '⏳')
+        const args = { sock, from, msg, link, info, asDocument }
+        remember(cacheKey, kind === 'audio' ? await sendAudio(args) : await sendVideo(args))
+        await react(sock, from, msg, '✅')
+      } catch (err) {
+        log.error(`[play] ${name} falló:`, err instanceof Error ? err.stack || err.message : String(err))
+        await react(sock, from, msg, '❌')
+        await sock.sendMessage(from, { text: `❌ No pude descargar: ${firstLine(err).slice(0, 900)}` }, { quoted: msg }).catch(() => {})
       }
     }
   }
 }
 
-const REGEX_TIKTOK_ANTIGUO = /tiktok\.com/i
-const REGEX_TIKTOK_NUEVO = /(^|\/\/|\.)tt\.site\//i
-
-export default crearComandoRed({
-  name: 'tiktok',
-  aliases: ['tt'],
-  description: 'Descarga videos y fotos de TikTok sin marca',
-  emoji: '🎵',
-  titulo: 'TIKTOK DOWNLOAD',
-  regexLink: { test: (s: string) => REGEX_TIKTOK_ANTIGUO.test(s) || REGEX_TIKTOK_NUEVO.test(s) },
-  ejemploLink: '.tt https://www.tiktok.com/@usuario/video/123456789',
-  ejemploBusqueda: '.tt corte clásico   |   .tt 8 corte clásico',
-  obtenerPorLink: obtenerMediaTikTok,
-  buscar: buscarTikTok
-}) satisfies Plugin
+export default [
+  makeCommand({ name: 'mp4', aliases: ['video'], description: 'Manda el video de YouTube de un enlace o búsqueda', kind: 'video', asDocument: false }),
+  makeCommand({ name: 'mp4doc', description: 'Manda el video de YouTube como documento', kind: 'video', asDocument: true }),
+  makeCommand({ name: 'mp3', aliases: ['play'], description: 'Manda el audio de YouTube de un enlace o búsqueda', kind: 'audio', asDocument: false }),
+  makeCommand({ name: 'mp3doc', description: 'Manda el audio de YouTube como documento', kind: 'audio', asDocument: true })
+] satisfies Plugin[]
