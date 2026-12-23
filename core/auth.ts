@@ -112,6 +112,13 @@ export async function useAuth() {
   // Vinculación a medias (se pidió código y nunca se escribió): esa sesión no sirve, se empieza de cero
   if (creds.me && !estaVinculado(creds)) creds = initAuthCreds()
   // Vinculación nueva (se va a pedir código): se activa el guardado en Mongo para que la sesión nueva no se pierda
+    // Cambiaron NUMERO_BOT: la sesión guardada es de otro número, se borra para vincular el nuevo
+  const guardado = String(creds.me?.id || '').split(/[:@]/)[0]
+  if (guardado && config.pairingNumber && guardado.slice(-10) !== config.pairingNumber.slice(-10)) {
+    log.warn(`La sesión es de otro número (termina en ${guardado.slice(-4)}): se borra y se pide código nuevo`)
+    await wipeSession()
+    creds = initAuthCreds()
+  }
   if (!MIRROR && !MIRROR_VETO && !estaVinculado(creds)) {
     MIRROR = true
     mirrorEnabled = true
