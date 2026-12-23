@@ -1,4 +1,4 @@
- import { card } from '../../core/style.js'
+import { card } from '../../core/style.js'
 import { HEADERS, rutaYtDlp, rutaFfmpeg, primeraLinea, obtenerMediaTikTok, inspeccionarVideo, repararMp4, borrar } from '../descargas/tiktok.js'
 import { obtenerMediaTwitter } from '../descargas/twitter.js'
 import { spawnSync } from 'node:child_process'
@@ -23,28 +23,25 @@ const PRUEBAS: Prueba[] = [
   { nombre: 'API · api-faa', url: 'https://api-faa.my.id/' },
   { nombre: 'API · stellarwa', url: 'https://api.stellarwa.xyz/' },
   { nombre: 'X · vxtwitter', url: 'https://api.vxtwitter.com/' },
-  { nombre: 'Alya · tiktok', endpoint: true, url: `https://api.alyacore.xyz/dl/tiktok?url=https://www.tiktok.com/@tiktok/video/7106594312292453675&key=${process.env.ALYACORE_KEY || 'api-ZhXJ7'}` },
-  { nombre: 'Stellar · tiktok', endpoint: true, url: `https://api.stellarwa.xyz/dl/tiktok?url=https://www.tiktok.com/@tiktok/video/7106594312292453675&key=${process.env.STELLARWA_KEY || 'api-7dSKm'}` },
-  { nombre: 'Siputzx · ytmp3', endpoint: true, url: `https://api.siputzx.my.id/api/d/ytmp3?url=https://youtu.be/dQw4w9WgXcQ${process.env.SIPUTZX_KEY ? `&apikey=${encodeURIComponent(process.env.SIPUTZX_KEY)}` : ''}` },
-  { nombre: 'Siputzx · ytmp4', endpoint: true, url: `https://api.siputzx.my.id/api/d/ytmp4?url=https://youtu.be/dQw4w9WgXcQ${process.env.SIPUTZX_KEY ? `&apikey=${encodeURIComponent(process.env.SIPUTZX_KEY)}` : ''}` },
-  { nombre: 'Siputzx · yta', endpoint: true, url: `https://api.siputzx.my.id/api/d/yta?url=https://youtu.be/dQw4w9WgXcQ${process.env.SIPUTZX_KEY ? `&apikey=${encodeURIComponent(process.env.SIPUTZX_KEY)}` : ''}` },
-  { nombre: 'Siputzx · ytv', endpoint: true, url: `https://api.siputzx.my.id/api/d/ytv?url=https://youtu.be/dQw4w9WgXcQ${process.env.SIPUTZX_KEY ? `&apikey=${encodeURIComponent(process.env.SIPUTZX_KEY)}` : ''}` },
-  { nombre: 'Delirius · ytmp3', endpoint: true, url: `https://api.delirius.store/download/ytmp3?url=https://youtu.be/dQw4w9WgXcQ` },
-  { nombre: 'Delirius · ytmp4', endpoint: true, url: `https://api.delirius.store/download/ytmp4?url=https://youtu.be/dQw4w9WgXcQ` },
-  { nombre: 'Stellar · twitter', endpoint: true, url: `https://api.stellarwa.xyz/dl/twitter?url=https://x.com/Twitter/status/20&key=${process.env.STELLARWA_KEY || 'api-7dSKm'}` }
+  { nombre: 'Siputzx · 9xbuddy', endpoint: true, url: 'https://api.siputzx.my.id/api/d/9xbuddy?url=https://youtu.be/dQw4w9WgXcQ' },
+  { nombre: 'Delirius · ytmp3', endpoint: true, url: `https://api.delirius.online/download/ytmp3?url=https://youtu.be/dQw4w9WgXcQ` },
+  { nombre: 'Delirius · ytmp4', endpoint: true, url: `https://api.delirius.online/download/ytmp4?url=https://youtu.be/dQw4w9WgXcQ` },
 ]
 
 async function probar({ url, endpoint }: Prueba): Promise<{ estado: string; ms: number; bloqueo: boolean; ok: boolean }> {
   const t0 = Date.now()
   try {
     const res = await fetch(url, { headers: HEADERS, redirect: 'follow', signal: AbortSignal.timeout(endpoint ? 25_000 : 10_000) })
-    void res.body?.cancel().catch(() => {})
+    // En las APIs se muestra el principio de la respuesta: así se ve si trae un enlace o un error
+    let muestra = ''
+    if (endpoint) muestra = ` ›› ${(await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300)}`
+    else void res.body?.cancel().catch(() => {})
     const ms = Date.now() - t0
     // 403/429 = el servicio rechaza la IP del servidor; 5xx = el servicio está caído; 404 en la raíz de una API es normal (responde)
     if (res.status === 403 || res.status === 429) return { estado: `HTTP ${res.status}`, ms, bloqueo: true, ok: false }
-    if (endpoint && res.status >= 400) return { estado: `HTTP ${res.status}${res.status === 404 ? ' (esa ruta no existe)' : ''}`, ms, bloqueo: false, ok: false }
+    if (endpoint && res.status >= 400) return { estado: `HTTP ${res.status}${res.status === 404 ? ' (esa ruta no existe)' : ''}${muestra}`, ms, bloqueo: false, ok: false }
     if (res.status >= 500) return { estado: `HTTP ${res.status}`, ms, bloqueo: false, ok: false }
-    return { estado: `HTTP ${res.status}`, ms, bloqueo: false, ok: true }
+    return { estado: `HTTP ${res.status}${muestra}`, ms, bloqueo: false, ok: true }
   } catch (err: any) {
     const causa = String(err?.cause?.code || err?.name || err?.message || 'error')
     return { estado: causa === 'TimeoutError' ? 'sin respuesta (10 s)' : causa, ms: Date.now() - t0, bloqueo: false, ok: false }
