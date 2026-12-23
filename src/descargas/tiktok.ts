@@ -2,7 +2,7 @@
 // Este archivo también tiene el código que comparten ig y x (descarga a disco, envío con álbum y la fábrica de comandos):
 // instagram.ts y twitter.ts lo importan de aquí.
 //
-// Motores: tikwm (4 variantes) → APIs (alyacore, stellarwa...) → tiktok.com directo → yt-dlp → btch-downloader
+// Por enlace: tiktok.com directo → yt-dlp. Búsqueda: tikwm.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -243,7 +243,7 @@ export async function repararMp4(ruta: string): Promise<string> {
   if (!bin) { log.warn('[redes] El video viene fragmentado y no hay ffmpeg para repararlo'); return ruta }
   const salida = `${ruta}.ok.mp4`
   const codecs = convertir
-    ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '26', '-pix_fmt', 'yuv420p', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-c:a', 'aac', '-b:a', '128k']
+    ? ['-c:v', 'libx264', '-preset', 'veryfast', '-threads', '2', '-crf', '26', '-pix_fmt', 'yuv420p', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-c:a', 'aac', '-b:a', '128k']
     : ['-c', 'copy']
   try {
     await conCupo(() => new Promise<void>((resolve, reject) => {
@@ -270,29 +270,12 @@ export function enlacesDe(valor: any, salida: string[] = []): string[] {
   return salida
 }
 
-function buscarClaveJson(nodo: any, clave: string, profundidad = 0): any {
-  if (!nodo || typeof nodo !== 'object' || profundidad > 6) return undefined
-  if (clave in nodo) return nodo[clave]
-  for (const v of Object.values(nodo)) {
-    const r = buscarClaveJson(v, clave, profundidad + 1)
-    if (r !== undefined) return r
-  }
-  return undefined
-}
-
 const campo = (emoji: string, etiqueta: string, valor: string) => `${emoji} *${etiqueta}::*\n> ${valor}`
 
 // ───────────────────────────── TikTok ─────────────────────────────
 
-const TIKWM = 'https://www.tikwm.com'
+const TIKWM = 'https://www.tikwm.com' // solo para la búsqueda
 const absoluta = (u: any) => (!u ? '' : String(u).startsWith('/') ? `${TIKWM}${u}` : String(u))
-const cabecerasTikwm = (base: string) => ({
-  ...HEADERS,
-  Accept: 'application/json, text/javascript, */*; q=0.01',
-  Origin: base,
-  Referer: `${base}/`,
-  'X-Requested-With': 'XMLHttpRequest'
-})
 
 function camposTikTok(v: any, enlace: string): Campo[] {
   const autor = String(v.author?.unique_id || v.author?.nickname || '').replace(/\s+/g, ' ').trim().slice(0, 30)
@@ -310,50 +293,8 @@ function camposTikTok(v: any, enlace: string): Campo[] {
   ]
 }
 
-// Pide algo a tikwm. Reintenta si responde 408/429/5xx, se corta la conexión o dice que va muy rápido (1 petición por segundo).
-async function pedirTikwm(ruta: string, params: Record<string, string>, metodo: 'GET' | 'POST', base = TIKWM): Promise<any> {
-  let ultimo: unknown = null
-  for (let intento = 0; intento < 3; intento++) {
-    try {
-      const data = metodo === 'POST'
-        ? await jsonDe(`${base}${ruta}`, {
-            method: 'POST',
-            headers: { ...cabecerasTikwm(base), 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-            body: new URLSearchParams(params).toString()
-          })
-        : await jsonDe(`${base}${ruta}?${new URLSearchParams(params)}`, { headers: cabecerasTikwm(base) })
-
-      if (data?.code === 0 && data.data) return data.data
-      if (/limit/i.test(String(data?.msg))) {
-        ultimo = new Error('TikTok limitó las peticiones, intenta de nuevo en unos segundos.')
-        await sleep(1400)
-        continue
-      }
-      throw new Error(data?.msg || 'TikTok no devolvió datos.') // privado, borrado...: no tiene caso reintentar
-    } catch (e) {
-      ultimo = e
-      if (!esTransitorio(e)) throw e
-      log.warn(`[redes] tikwm ${ruta} (${base.replace('https://', '')}) falló: ${primeraLinea(e)}; reintento ${intento + 1}/2`)
-      await sleep(1200 * (intento + 1))
-    }
-  }
-  throw ultimo || new Error('TikTok no respondió.')
-}
-
-const enlacesVideoTikTok = (v: any) => [...new Set([v.play, v.hdplay].filter(Boolean).map(absoluta))]
 const tituloTikTok = (v: any, id?: string) =>
   recortar(v.title, 50) || (v.author?.unique_id ? `tiktok-${v.author.unique_id}` : `tiktok-${id || Date.now()}`)
-const videoTikTok = (v: any, enlace: string): Media => {
-  const urls = enlacesVideoTikTok(v)
-  return { type: 'video', url: urls[0], urls, titulo: tituloTikTok(v, v.id || v.video_id), campos: camposTikTok(v, enlace), referer: 'https://www.tiktok.com/' }
-}
-const fotosTikTok = (info: any, enlace: string): Media[] =>
-  (info.images as any[]).map((u, i): Media => ({
-    type: 'image',
-    url: absoluta(u),
-    ...(i === 0 ? { campos: camposTikTok(info, enlace) } : {})
-  }))
-
 /** Baja el video ya (si el enlace está muerto falla AQUÍ y la cadena sigue con el siguiente método). */
 export async function bajarVideoTikTok(m: Media): Promise<Media> {
   const urls = (m.urls?.length ? m.urls : [m.url]).filter(Boolean) as string[]
@@ -392,74 +333,6 @@ async function resolverEnlaceTikTok(link: string): Promise<string> {
     if (enHtml) return enHtml
   } catch {}
   return link
-}
-
-// btch-downloader (dependencia opcional)
-async function tiktokConBtch(link: string): Promise<Media[]> {
-  const modulo: any = await import('btch-downloader')
-  const ttdl = modulo.ttdl || modulo.default?.ttdl
-  if (typeof ttdl !== 'function') throw new Error('btch-downloader no incluye ttdl')
-  const r = await Promise.race([ttdl(link), sleep(30000).then(() => { throw new Error('btch-downloader no respondió en 30s') })])
-  const urls = enlacesDe(r?.video ?? r?.result?.video ?? r?.data?.video).filter(u => !/\.(jpe?g|png|webp)(\?|$)/i.test(u))
-  if (!urls.length) throw new Error('btch-downloader no devolvió video')
-  return [{
-    type: 'video',
-    url: urls[0],
-    urls: [...new Set(urls)].slice(0, 3),
-    titulo: recortar(r?.title, 50) || 'tiktok',
-    campos: [['💭', 'Título', recortar(r?.title, 120)], ['🔗', 'Link del video', link]]
-  }]
-}
-
-// APIs de terceros (fotos y videos). Se pueden cambiar con TIKTOK_APIS (plantillas con {url} separadas por coma).
-const APIS_TIKTOK = (process.env.TIKTOK_APIS || `https://api.alyacore.xyz/dl/tiktok?url={url}&key=${process.env.ALYACORE_KEY || 'api-ZhXJ7'},https://api.stellarwa.xyz/dl/tiktok?url={url}&key=${process.env.STELLARWA_KEY || 'api-7dSKm'},https://api-faa.my.id/faa/tiktok?url={url},https://api.siputzx.my.id/api/d/tiktok?url={url}`)
-  .split(',').map(x => x.trim()).filter(Boolean)
-const EXT_FOTO = /\.(jpe?g|png|webp|heic)(\?|$)/i
-
-// Enlaces que las APIs marcan como "con marca de agua" (wm, wmplay, watermark, download_addr).
-const CLAVE_CON_MARCA = /^(wm|wmplay|wm_?video(_url)?(_hq)?|watermark(ed)?(_url)?|video_?watermark|download_?addr)$/i
-function enlacesConMarca(nodo: any, salida: string[] = [], profundidad = 0): string[] {
-  if (!nodo || typeof nodo !== 'object' || profundidad > 6) return salida
-  for (const [clave, v] of Object.entries(nodo)) {
-    if (CLAVE_CON_MARCA.test(clave)) enlacesDe(v, salida)
-    else enlacesConMarca(v, salida, profundidad + 1)
-  }
-  return salida
-}
-
-async function tiktokConApis(link: string): Promise<Media[]> {
-  const errores: string[] = []
-  for (const plantilla of APIS_TIKTOK) {
-    const host = plantilla.replace(/^https?:\/\//, '').split('/')[0]
-    try {
-      const data = await jsonDe(plantilla.replace('{url}', encodeURIComponent(link)))
-      const info = data?.data || data?.result || data
-      const titulo = recortar(info?.title || info?.desc || info?.description, 120)
-      const campos: Campo[] = [['💭', 'Título', titulo], ['🔗', 'Link del video', link]]
-
-      let fotos: string[] = []
-      for (const k of ['images', 'photos', 'slides', 'image']) {
-        const lista = buscarClaveJson(info, k)
-        if (Array.isArray(lista) && lista.length) {
-          fotos = lista.map((x: any) => (typeof x === 'string' ? x : enlacesDe(x)[0])).filter((u: string) => /^https?:\/\//.test(u || ''))
-          if (fotos.length) break
-        }
-      }
-      if (fotos.length) return fotos.map((u, i): Media => ({ type: 'image', url: u, ...(i === 0 ? { campos } : {}) }))
-
-      const conMarca = new Set(enlacesConMarca(info))
-      let urls: string[] = []
-      const dl = enlacesDe(buscarClaveJson(info, 'dl')) // alyacore: el enlace del video viene en data.dl
-      for (const k of ['dl', 'nowm', 'no_watermark', 'play', 'hdplay', 'video', 'url', 'download']) urls.push(...enlacesDe(buscarClaveJson(info, k)))
-      if (!urls.length) urls = enlacesDe(info)
-      urls = [...new Set(urls)].filter(u => !conMarca.has(u)).filter(u => dl.includes(u) || (!EXT_FOTO.test(u) && !/\.(mp3|m4a)(\?|$)/i.test(u) && /mp4|video|play|download/i.test(u))).slice(0, 3)
-      if (!urls.length) throw new Error('sin video ni fotos en la respuesta')
-      return [await bajarVideoTikTok({ type: 'video', url: urls[0], urls, titulo: titulo || 'tiktok', campos })]
-    } catch (e) {
-      errores.push(`${host}: ${primeraLinea(e).slice(0, 70)}`)
-    }
-  }
-  throw new Error(errores.join(' · ') || 'sin APIs configuradas')
 }
 
 // ───────────── yt-dlp: lo usan YouTube, TikTok, X e Instagram ─────────────
@@ -607,74 +480,27 @@ async function tiktokDirecto(link: string): Promise<Media[]> {
 
 export async function obtenerMediaTikTok(linkOriginal: string): Promise<Media[]> {
   const link = await resolverEnlaceTikTok(linkOriginal)
-  const fallos: string[] = []
-  const anotarFallo = (nombre: string, e: unknown) => {
-    fallos.push(`${nombre}: ${primeraLinea(e).slice(0, 90)}`)
-    log.warn(`[redes] ${nombre} falló para ${link}: ${primeraLinea(e).slice(0, 90)}`)
+  try {
+    return await tiktokDirecto(link) // página de tiktok.com: video y fotos sin marca
+  } catch (e) {
+    log.warn(`[redes] tiktok.com directo falló para ${link}: ${primeraLinea(e)}`)
+    return mediaConYtDlp(link) // respaldo (solo videos)
   }
-
-  // 1) tikwm (dos dominios, GET y POST): devuelve video y fotos
-  const variantes: Array<['GET' | 'POST', string]> = [['GET', TIKWM], ['POST', TIKWM], ['GET', 'https://tikwm.com'], ['POST', 'https://tikwm.com']]
-  for (const [metodo, base] of variantes) {
-    const nombre = `tikwm ${metodo}${base === TIKWM ? '' : ' (alterno)'}`
-    try {
-      const info = await pedirTikwm('/api/', { url: link, hd: '1' }, metodo, base)
-      if (info.images?.length) return fotosTikTok(info, link)
-      if (!enlacesVideoTikTok(info).length) throw new Error('No se encontró el video de ese TikTok.')
-      return [await bajarVideoTikTok(videoTikTok(info, link))]
-    } catch (e) {
-      anotarFallo(nombre, e)
-      if (/private|privado|not exist|removed|deleted|unavailable/i.test(errMsg(e))) break // no es culpa del servicio
-    }
-  }
-
-  // 2) APIs (alyacore, stellarwa...): rápidas, por eso van antes que lo local
-  try { return await tiktokConApis(link) } catch (e) { anotarFallo('APIs', e) }
-
-  // 3) la página pública de TikTok (no depende de terceros)
-  try { return await tiktokDirecto(link) } catch (e) { anotarFallo('tiktok.com directo', e) }
-
-  // 4) yt-dlp
-  try { return await mediaConYtDlp(link) } catch (e) { anotarFallo('yt-dlp', e) }
-
-  // 5) btch-downloader
-  try { return await Promise.all((await tiktokConBtch(link)).map(bajarVideoTikTok)) } catch (e) { anotarFallo('btch-downloader', e) }
-
-
-  throw new Error(`No se pudo obtener ese TikTok (${link}).\n${fallos.map(f => `• ${f}`).join('\n')}`)
 }
 
-// La búsqueda de tikwm a veces responde 403 según el método o el dominio: se prueban las 4 variantes y se recuerda la que sirve.
-let varianteTikwm: ['GET' | 'POST', string] | null = null
-const enlaceDeVideoTikTok = (v: any) => {
-  const usuario = v.author?.unique_id || v.author?.id
-  const id = v.video_id || v.aweme_id || v.id
-  return usuario && id ? `https://www.tiktok.com/@${usuario}/video/${id}` : ''
-}
-
+// La búsqueda es lo único que usa tikwm: tiktok.com no deja buscar sin sesión.
 async function buscarTikTok(consulta: string, cantidad: number): Promise<Media[]> {
-  const params = { keywords: consulta, count: String(Math.min(30, cantidad + 5)), cursor: '0', web: '1', hd: '1' }
-  const variantes: Array<['POST' | 'GET', string]> = varianteTikwm
-    ? [varianteTikwm]
-    : [['POST', TIKWM], ['GET', TIKWM], ['POST', 'https://tikwm.com'], ['GET', 'https://tikwm.com']]
-  const fallos: string[] = []
-
-  for (const [metodo, base] of variantes) {
-    try {
-      const data = await pedirTikwm('/api/feed/search', params, metodo, base)
-      varianteTikwm = [metodo, base]
-      const lista = ((data.videos || []) as any[])
-        .filter(v => v.play || v.hdplay)
-        .slice(0, cantidad + 3) // unos extra por si alguno falla o pesa demasiado
-        .map(v => videoTikTok(v, enlaceDeVideoTikTok(v)))
-      if (lista.length) return lista
-      throw new Error('sin resultados')
-    } catch (e) {
-      varianteTikwm = null
-      fallos.push(`${metodo} ${base.replace('https://', '')}: ${primeraLinea(e)}`)
-    }
-  }
-  throw new Error(`TikTok bloqueó la búsqueda desde esta conexión. Envía el enlace del video con el comando. (${fallos.join('; ').slice(0, 300)})`)
+  const params = new URLSearchParams({ keywords: consulta, count: String(Math.min(30, cantidad + 5)), cursor: '0', web: '1', hd: '1' })
+  const data = await jsonDe(`${TIKWM}/api/feed/search`, { method: 'POST', body: params }).catch(() => null)
+  const lista = ((data?.data?.videos || []) as any[]).filter(v => v.play || v.hdplay).slice(0, cantidad + 3)
+  if (!lista.length) throw new Error('La búsqueda no está disponible ahora. Envía el enlace del video con el comando.')
+  return lista.map((v): Media => {
+    const urls = [...new Set([v.play, v.hdplay].filter(Boolean).map(absoluta))]
+    const usuario = v.author?.unique_id || v.author?.id
+    const id = v.video_id || v.aweme_id || v.id
+    const enlace = usuario && id ? `https://www.tiktok.com/@${usuario}/video/${id}` : ''
+    return { type: 'video', url: urls[0], urls, titulo: tituloTikTok(v, id), campos: camposTikTok(v, enlace), referer: 'https://www.tiktok.com/' }
+  })
 }
 
 // ───────────────────────────── envío ─────────────────────────────
