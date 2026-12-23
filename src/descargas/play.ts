@@ -2,7 +2,7 @@
 //
 // El bot solo reacciona al mensaje del comando (🔎 → ⏳ → ✅ / ❌) y manda el archivo sin texto; si falla, manda el error.
 // Motores, en este orden (descargar()):
-//   1) APIs: Alya y Stellar. Variables: ALYACORE_KEY y STELLARWA_KEY (opcionales, ya traen valores por defecto)
+//   1) APIs de Siputzx y Delirius. Variable: SIPUTZX_KEY (clave gratis; se pide en docs.siputzx.my.id)
 //   2) yt-dlp local, SOLO en Termux (Termux: pkg install yt-dlp ffmpeg). Opcional: YTDLP_BIN, YTDLP_COOKIES, PROXY_URL
 // ffmpeg es opcional: si está instalado se convierte el audio a mp3 y se arregla el video para WhatsApp.
 import fs from 'node:fs'
@@ -28,9 +28,13 @@ const DOC_LIMIT_MB = Number(process.env.DOC_LIMIT_MB) || 100 // más pesado que 
 const LOW_MEM = process.env.YT_LOW_MEM === '1' || (!!process.env.RENDER && process.env.YT_LOW_MEM !== '0')
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 
+// Cada ruta se prueba por separado: si una falla (cambió, está caída o pide clave), sigue la otra.
+const SIPUTZX = 'https://api.siputzx.my.id/api/d'
+const DELIRIUS = 'https://api.delirius.store/download'
 const APIS: { nombre: string; key: string; rutas: Record<'audio' | 'video', string> }[] = [
-  { nombre: 'Alya', key: process.env.ALYACORE_KEY || 'api-ZhXJ7', rutas: { audio: 'https://api.alyacore.xyz/dl/ytmp3', video: 'https://api.alyacore.xyz/dl/ytmp4v2' } },
-  { nombre: 'Stellar', key: process.env.STELLARWA_KEY || 'api-7dSKm', rutas: { audio: 'https://api.stellarwa.xyz/dl/ytmp3', video: 'https://api.stellarwa.xyz/dl/ytmp4' } }
+  { nombre: 'Siputzx', key: process.env.SIPUTZX_KEY || '', rutas: { audio: `${SIPUTZX}/ytmp3`, video: `${SIPUTZX}/ytmp4` } },
+  { nombre: 'Siputzx 2', key: process.env.SIPUTZX_KEY || '', rutas: { audio: `${SIPUTZX}/yta`, video: `${SIPUTZX}/ytv` } },
+  { nombre: 'Delirius', key: '', rutas: { audio: `${DELIRIUS}/ytmp3`, video: `${DELIRIUS}/ytmp4` } }
 ]
 
 type Kind = 'audio' | 'video'
@@ -228,7 +232,7 @@ function linksFromResponse(node: unknown, out: string[] = [], depth = 0): string
 }
 
 async function viaApi(api: (typeof APIS)[number], link: string, kind: Kind): Promise<string> {
-  const data = await fetchJson(`${api.rutas[kind]}?url=${encodeURIComponent(link)}&key=${api.key}`, 30_000)
+  const data = await fetchJson(`${api.rutas[kind]}?url=${encodeURIComponent(link)}${api.key ? `&apikey=${encodeURIComponent(api.key)}` : ''}`, 60_000)
   if (data?.status === false || data?.success === false) throw new Error(data?.message || data?.msg || 'la API respondió con error')
   const links = [...new Set(linksFromResponse(data))].filter(u => !/^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(u)).slice(0, 3)
   if (!links.length) throw new Error('no devolvió enlace de descarga')
