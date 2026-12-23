@@ -328,7 +328,7 @@ async function miniaturaPaquete(stickers: Buffer[]): Promise<Buffer> {
   return Buffer.from(await lienzo.encode('jpeg', 85))
 }
 
-async function enviarPaqueteStickers({ sock, from, msg, nombre, publisher, descripcion = '', stickers }: {
+export async function enviarPaqueteStickers({ sock, from, msg, nombre, publisher, descripcion = '', stickers }: {
   sock: any; from: string; msg: any; nombre: string; publisher: string; descripcion?: string; stickers: Buffer[]
 }) {
   const lib = await cargarBaileys()
