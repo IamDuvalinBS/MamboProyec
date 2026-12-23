@@ -11,7 +11,11 @@ function destino(text: string, from: string) {
 
 async function enviar(sock: any, jid: string, mensaje: any, reply: (c: any) => Promise<unknown>) {
   try {
-    await sock.relayMessage(jid, mensaje, {})
+    // Baileys marca el cuestionario (V5) como texto: hay que indicar que es encuesta, también en canales.
+    const opciones = mensaje.pollCreationMessageV5
+      ? { additionalAttributes: { type: 'poll' }, additionalNodes: [{ tag: 'meta', attrs: { polltype: 'creation' } }] }
+      : {}
+    await sock.relayMessage(jid, mensaje, opciones)
     await reply(`📤 Enviado a ${jid}. Revisa si se ve bien.`)
   } catch (err) {
     log.warn('[pruebacanal]', errMsg(err))
@@ -24,7 +28,10 @@ const pregunta = {
   async run({ sock, from, text, reply, usedPrefix: p }) {
     const { jid, resto } = destino(text, from)
     if (!resto) return reply(`Usa: *${p}pregunta Como andan?*`)
-    await enviar(sock, jid, { questionMessage: { message: { extendedTextMessage: { text: resto } } } }, reply)
+    await enviar(sock, jid, {
+      messageContextInfo: { messageSecret: crypto.randomBytes(32) },
+      questionMessage: { message: { extendedTextMessage: { text: resto, contextInfo: { isQuestion: true } } } }
+    }, reply)
   }
 } satisfies Plugin
 
