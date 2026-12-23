@@ -2,8 +2,8 @@
 //
 // El bot solo reacciona al mensaje del comando (🔎 → ⏳ → ✅ / ❌) y manda el archivo sin texto; si falla, manda el error.
 // Motores, en este orden (descargar()):
-//   1) Star API (no necesita cookies). Variables: STAR_APIKEY y STAR_API_URL (opcionales, ya trae valores por defecto)
-//   2) yt-dlp local (Termux: pkg install yt-dlp ffmpeg). Opcional: YTDLP_BIN, YTDLP_COOKIES, PROXY_URL
+//   1) APIs: Alya y Stellar. Variables: ALYACORE_KEY y STELLARWA_KEY (opcionales, ya traen valores por defecto)
+//   2) yt-dlp local, SOLO en Termux (Termux: pkg install yt-dlp ffmpeg). Opcional: YTDLP_BIN, YTDLP_COOKIES, PROXY_URL
 // ffmpeg es opcional: si está instalado se convierte el audio a mp3 y se arregla el video para WhatsApp.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -11,7 +11,8 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { rutaYtDlp, cookiesYtDlp, conCupo } from './tiktok.js'
+import { Innertube } from 'youtubei.js'
+import { rutaYtDlp, cookiesYtDlp, conCupo, repararMp4, ES_TERMUX } from './tiktok.js'
 import { log, errMsg } from '../../core/logger.js'
 import type { Plugin, Sock, Msg } from '../../core/types.js'
 
@@ -27,9 +28,10 @@ const DOC_LIMIT_MB = Number(process.env.DOC_LIMIT_MB) || 100 // más pesado que 
 const LOW_MEM = process.env.YT_LOW_MEM === '1' || (!!process.env.RENDER && process.env.YT_LOW_MEM !== '0')
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 
-const STAR_URL = (process.env.STAR_API_URL || 'https://starapi-mocha.vercel.app').replace(/\/+$/, '')
-const STAR_KEY = process.env.STAR_APIKEY || 'star-40957a3aff539128808cd5b4daf8d3ba'
-const STAR_TYPES = { audio: ['audio'], video: ['video'] } // la API solo acepta ?type=video o ?type=audio
+const APIS: { nombre: string; key: string; rutas: Record<'audio' | 'video', string> }[] = [
+  { nombre: 'Alya', key: process.env.ALYACORE_KEY || 'api-ZhXJ7', rutas: { audio: 'https://api.alyacore.xyz/dl/ytmp3', video: 'https://api.alyacore.xyz/dl/ytmp4v2' } },
+  { nombre: 'Stellar', key: process.env.STELLARWA_KEY || 'api-7dSKm', rutas: { audio: 'https://api.stellarwa.xyz/dl/ytmp3', video: 'https://api.stellarwa.xyz/dl/ytmp4' } }
+]
 
 type Kind = 'audio' | 'video'
 interface VideoInfo { title: string; channel: string; seconds: number }
@@ -149,21 +151,21 @@ async function viaYtDlp(link: string, kind: Kind, deadline: number): Promise<str
 
 // ═════════ Buscar y obtener información ═════════
 
-// Enlace de YouTube a partir de un enlace o de una búsqueda por nombre (Star API → yt-dlp)
+// Enlace de YouTube a partir de un enlace o de una búsqueda por nombre (youtubei.js; en Termux, yt-dlp de respaldo)
+let youtube: Innertube | null = null
 export async function resolveLink(query: string): Promise<string> {
   const id = videoId(query)
   if (id) return watchUrl(id)
 
-  if (STAR_KEY) {
-    try {
-      const data = await fetchJson(`${STAR_URL}/search/youtube?q=${encodeURIComponent(query)}&apikey=${STAR_KEY}`, 20_000)
-      // Cada API nombra distinto los campos: se toma el primer enlace o id de video que aparezca
-      const found = JSON.stringify(data).match(/(?:youtu\.be\/|[?&]v=|"(?:videoId|video_id|id)":")([\w-]{11})(?![\w-])/)?.[1]
-      if (found) return watchUrl(found)
-      throw new Error('sin resultados')
-    } catch (err) {
-      log.warn(`[play] La búsqueda con Star API falló (${firstLine(err)}); pruebo con yt-dlp`)
-    }
+  try {
+    youtube ??= await Innertube.create({ retrieve_player: false })
+    const busqueda: any = await youtube.search(query, { type: 'video' })
+    const found = [...(busqueda.videos || [])].map((v: any) => v.video_id || v.id || v.content_id).find((x: any) => /^[\w-]{11}$/.test(String(x)))
+    if (found) return watchUrl(found)
+    throw new Error('sin resultados')
+  } catch (err) {
+    if (!ES_TERMUX) throw new Error(`No pude buscar en YouTube (${firstLine(err)}). Prueba con el enlace.`)
+    log.warn(`[play] La búsqueda falló (${firstLine(err)}); pruebo con yt-dlp`)
   }
 
   const out = await runYtDlp(['--no-warnings', '--flat-playlist', '--print', 'id', '--socket-timeout', '15', ...ytDlpExtras(), `ytsearch1:${query}`], 45_000)
@@ -183,7 +185,7 @@ async function getInfo(link: string, kind: Kind): Promise<VideoInfo> {
   }
 }
 
-// ═════════ Star API ═════════
+// ═════════ APIs de descarga ═════════
 
 // Baja una URL a un archivo temporal. Quien reciba la ruta debe borrarla.
 async function downloadToTemp(url: string, ext: string): Promise<string> {
@@ -225,24 +227,16 @@ function linksFromResponse(node: unknown, out: string[] = [], depth = 0): string
   return out
 }
 
-async function viaStarApi(link: string, kind: Kind, deadline: number): Promise<string> {
-  if (!STAR_KEY) throw new Error('falta STAR_APIKEY')
-  const fallos: string[] = []
-  for (const type of STAR_TYPES[kind]) {
-    if (Date.now() > deadline) break
-    try {
-      const data = await fetchJson(`${STAR_URL}/download/youtube?url=${encodeURIComponent(link)}&type=${type}&apikey=${STAR_KEY}`, 45_000)
-      if (data?.status === false || data?.success === false) throw new Error(data?.message || data?.msg || 'la API respondió con error')
-      const links = [...new Set(linksFromResponse(data))].filter(u => !/^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(u)).slice(0, 3)
-      if (!links.length) throw new Error('no devolvió enlace de descarga')
-      for (const url of links) {
-        try { return await downloadToTemp(url, kind === 'audio' ? 'mp3' : 'mp4') } catch (err) { fallos.push(`type=${type}: ${firstLine(err).slice(0, 60)}`) }
-      }
-    } catch (err) {
-      fallos.push(`type=${type}: ${firstLine(err).slice(0, 80)}`)
-    }
+async function viaApi(api: (typeof APIS)[number], link: string, kind: Kind): Promise<string> {
+  const data = await fetchJson(`${api.rutas[kind]}?url=${encodeURIComponent(link)}&key=${api.key}`, 30_000)
+  if (data?.status === false || data?.success === false) throw new Error(data?.message || data?.msg || 'la API respondió con error')
+  const links = [...new Set(linksFromResponse(data))].filter(u => !/^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(u)).slice(0, 3)
+  if (!links.length) throw new Error('no devolvió enlace de descarga')
+  let ultimo: unknown
+  for (const url of links) {
+    try { return await downloadToTemp(url, kind === 'audio' ? 'mp3' : 'mp4') } catch (err) { ultimo = err }
   }
-  throw new Error(fallos.join(', ') || 'sin respuesta')
+  throw ultimo
 }
 
 // Devuelve la ruta del archivo descargado (quien la reciba debe borrarla).
@@ -250,8 +244,8 @@ export async function download(link: string, kind: Kind): Promise<string> {
   const deadline = Date.now() + 150_000 // tope total entre los dos motores
   const errores: string[] = []
   const providers: [string, (link: string, kind: Kind, deadline: number) => Promise<string>][] = [
-    ['Star API', viaStarApi],
-    ['yt-dlp', viaYtDlp]
+    ...APIS.map((api): [string, (l: string, k: Kind) => Promise<string>] => [api.nombre, (l, k) => viaApi(api, l, k)]),
+    ...(ES_TERMUX ? [['yt-dlp', viaYtDlp] as [string, typeof viaYtDlp]] : [])
   ]
   for (const [name, fn] of providers) {
     if (Date.now() > deadline) { errores.push(`${name}: sin tiempo`); break }
@@ -282,16 +276,7 @@ async function sendVideo(args: SendArgs) {
   let file = await download(link, 'video')
   log.info('[play] enviando video a WhatsApp...')
 
-  // Se arregla el mp4 para que WhatsApp lo reproduzca al instante (si no hay ffmpeg, se manda tal cual).
-  const fixed = tmpFile('mp4')
-  try {
-    await ffmpeg(['-i', file, '-c', 'copy', '-movflags', '+faststart', fixed])
-    remove(file)
-    file = fixed
-  } catch (err) {
-    remove(fixed)
-    log.warn(`[play] No se pudo preparar el video (${firstLine(err)}); se envía tal cual`)
-  }
+  file = await repararMp4(file) // solo usa ffmpeg si el mp4 viene fragmentado
 
   try {
     const sizeMB = fs.statSync(file).size / MB
