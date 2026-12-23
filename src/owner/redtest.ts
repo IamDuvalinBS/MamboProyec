@@ -1,5 +1,6 @@
 import { card } from '../../core/style.js'
 import { HEADERS, rutaYtDlp, rutaFfmpeg, primeraLinea, obtenerMediaTikTok, inspeccionarVideo, repararMp4, borrar } from '../descargas/tiktok.js'
+import { enlaceVreden } from '../descargas/play.js'
 import { obtenerMediaTwitter } from '../descargas/twitter.js'
 import { spawnSync } from 'node:child_process'
 import type { Plugin } from '../../core/types.js'
@@ -60,6 +61,46 @@ async function datosDeRed(): Promise<string> {
   }
 }
 
+// .redtest yt — APIs de terceros para YouTube. Solo marca ✅ si la respuesta trae un enlace.
+// Son candidatas: la que salga ✅ varias veces se puede agregar como motor en play.ts
+const VIDEO = 'https://youtu.be/dQw4w9WgXcQ'
+const APIS_YT: [string, string][] = [
+  ['siputzx mp3', 'https://api.siputzx.my.id/api/d/ytmp3?url='],
+  ['siputzx mp4', 'https://api.siputzx.my.id/api/d/ytmp4?url='],
+  ['vreden api', 'https://api.vreden.my.id/api/ytmp3?url='],
+  ['delirius', 'https://delirius-apiofc.vercel.app/download/ytmp3?url='],
+  ['ryzendesu', 'https://api.ryzendesu.vip/api/downloader/ytmp3?url='],
+  ['agatz', 'https://api.agatz.xyz/api/ytmp3?url='],
+  ['davidcyril', 'https://api.davidcyriltech.my.id/download/ytmp3?url='],
+  ['keith', 'https://apis-keith.vercel.app/download/ytmp3?url='],
+  ['yupra', 'https://api.yupra.my.id/api/downloader/ytmp3?url='],
+  ['okatsu', 'https://okatsu-rolezapiiz.vercel.app/downloader/ytmp3?url='],
+  ['izumi', 'https://izumiiiiiiii.dpdns.org/downloader/youtube?format=mp3&url=']
+]
+
+async function probarApiYt([nombre, base]: [string, string]): Promise<string> {
+  const t0 = Date.now()
+  try {
+    const res = await fetch(base + encodeURIComponent(VIDEO), { headers: HEADERS, signal: AbortSignal.timeout(25_000) })
+    const texto = (await res.text()).replace(/\\\//g, '/')
+    const enlaces = (texto.match(/https?:\/\/[^"\s<>]+/g) || []).filter(u => !/youtu\.?be|ytimg|ggpht|github|wa\.me|whatsapp/i.test(u))
+    const sirve = res.ok && /^\s*[{[]/.test(texto) && !/"(status|success)"\s*:\s*false/i.test(texto) && enlaces.length > 0
+    const s = Math.round((Date.now() - t0) / 1000)
+    return sirve ? `✅ *${nombre}* ›› trae enlace (${s} s)` : `❌ *${nombre}* ›› HTTP ${res.status} sin enlace útil`
+  } catch (err: any) {
+    return `❌ *${nombre}* ›› ${String(err?.cause?.code || err?.name || 'error')}`
+  }
+}
+
+async function probarLibreria(kind: 'audio' | 'video'): Promise<string> {
+  try {
+    await enlaceVreden(VIDEO, kind)
+    return `✅ *@vreden ${kind}* ›› trae enlace`
+  } catch (e) {
+    return `❌ *@vreden ${kind}* ›› ${primeraLinea(e).slice(0, 100)}`
+  }
+}
+
 // .redtest <enlace de X o TikTok>: baja ese enlace con el mismo código del comando y cuenta qué pasó con el archivo (sin enviarlo).
 async function probarEnlace(link: string): Promise<string[]> {
   const motor = /(?:twitter|x)\.com\//i.test(link) ? obtenerMediaTwitter : /tiktok\.com|tt\.site/i.test(link) ? obtenerMediaTikTok : null
@@ -90,6 +131,11 @@ export default {
   description: 'Prueba si el servidor del bot llega a los servicios de las descargas (diagnóstico)',
   owner: true,
   async run({ reply, args }) {
+    if (/^yt$/i.test(args[0] || '')) {
+      await reply('🔎 Probando las APIs de YouTube, puede tardar medio minuto...')
+      const lineas = await Promise.all([probarLibreria('audio'), probarLibreria('video'), ...APIS_YT.map(probarApiYt)])
+      return reply(['📡 *APIs DE YOUTUBE*', '', ...lineas].join('\n'))
+    }
     if (/^https?:\/\//i.test(args[0] || '')) {
       await reply('🔎 Probando ese enlace, dame unos segundos...')
       return reply((await probarEnlace(args[0])).join('\n'))
@@ -122,7 +168,7 @@ export default {
     await reply(card({
       emoji: '📡',
       title: 'DIAGNÓSTICO DE RED',
-      lines: [`🌐 *IP DEL SERVIDOR::* ${red}`, `🧰 *yt-dlp::* ${ytdlp}`, `🎞️ *ffmpeg::* ${ff ? (ff === 'ffmpeg' ? 'del sistema' : 'del paquete npm') : 'no disponible'}`, '🧩 *Versión de descargas::* 8', '', ...lineas],
+      lines: [`🌐 *IP DEL SERVIDOR::* ${red}`, `🧰 *yt-dlp::* ${ytdlp}`, `🎞️ *ffmpeg::* ${ff ? (ff === 'ffmpeg' ? 'del sistema' : 'del paquete npm') : 'no disponible'}`, '🧩 *Versión de descargas::* 10', '', ...lineas],
       tip: veredicto
     }))
   }
