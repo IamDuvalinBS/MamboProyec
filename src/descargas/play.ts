@@ -2,7 +2,7 @@
 //
 // El bot solo reacciona al mensaje del comando (🔎 → ⏳ → ✅ / ❌) y manda el archivo sin texto; si falla, manda el error.
 // Motores, en este orden (descargar()):
-//   1) APIs de Siputzx y Delirius. Variable: SIPUTZX_KEY (clave gratis; se pide en docs.siputzx.my.id)
+//   1) API 9xbuddy de Siputzx (no pide clave)
 //   2) yt-dlp local, SOLO en Termux (Termux: pkg install yt-dlp ffmpeg). Opcional: YTDLP_BIN, YTDLP_COOKIES, PROXY_URL
 // ffmpeg es opcional: si está instalado se convierte el audio a mp3 y se arregla el video para WhatsApp.
 import fs from 'node:fs'
@@ -28,14 +28,7 @@ const DOC_LIMIT_MB = Number(process.env.DOC_LIMIT_MB) || 100 // más pesado que 
 const LOW_MEM = process.env.YT_LOW_MEM === '1' || (!!process.env.RENDER && process.env.YT_LOW_MEM !== '0')
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
 
-// Cada ruta se prueba por separado: si una falla (cambió, está caída o pide clave), sigue la otra.
-const SIPUTZX = 'https://api.siputzx.my.id/api/d'
-const DELIRIUS = 'https://api.delirius.store/download'
-const APIS: { nombre: string; key: string; rutas: Record<'audio' | 'video', string> }[] = [
-  { nombre: 'Siputzx', key: process.env.SIPUTZX_KEY || '', rutas: { audio: `${SIPUTZX}/ytmp3`, video: `${SIPUTZX}/ytmp4` } },
-  { nombre: 'Siputzx 2', key: process.env.SIPUTZX_KEY || '', rutas: { audio: `${SIPUTZX}/yta`, video: `${SIPUTZX}/ytv` } },
-  { nombre: 'Delirius', key: '', rutas: { audio: `${DELIRIUS}/ytmp3`, video: `${DELIRIUS}/ytmp4` } }
-]
+const NINEXBUDDY = 'https://api.siputzx.my.id/api/d/9xbuddy'
 
 type Kind = 'audio' | 'video'
 interface VideoInfo { title: string; channel: string; seconds: number }
@@ -213,32 +206,24 @@ async function downloadToTemp(url: string, ext: string): Promise<string> {
   }
 }
 
-// Saca los enlaces de descarga de la respuesta JSON (no se sabe el nombre exacto del campo, así que se recorre todo).
-const PRIORITY_KEYS = ['download', 'downloadUrl', 'download_url', 'dl', 'url', 'link', 'mp3', 'mp4', 'audio', 'video', 'media']
-function linksFromResponse(node: unknown, out: string[] = [], depth = 0): string[] {
-  if (node == null || depth > 6) return out
-  if (typeof node === 'string') {
-    if (/^https?:\/\//i.test(node) && !/\.(jpe?g|png|webp|gif)(\?|$)/i.test(node)) out.push(node)
-  } else if (Array.isArray(node)) {
-    node.forEach(x => linksFromResponse(x, out, depth + 1))
-  } else if (typeof node === 'object') {
-    const order = (k: string) => { const i = PRIORITY_KEYS.indexOf(k); return i === -1 ? PRIORITY_KEYS.length : i }
-    const obj = node as Record<string, unknown>
-    for (const k of Object.keys(obj).sort((a, b) => order(a) - order(b))) {
-      if (!/thumb|cover|image|poster|avatar/i.test(k)) linksFromResponse(obj[k], out, depth + 1)
-    }
-  }
-  return out
-}
-
-async function viaApi(api: (typeof APIS)[number], link: string, kind: Kind): Promise<string> {
-  const data = await fetchJson(`${api.rutas[kind]}?url=${encodeURIComponent(link)}${api.key ? `&apikey=${encodeURIComponent(api.key)}` : ''}`, 60_000)
-  if (data?.status === false || data?.success === false) throw new Error(data?.message || data?.msg || 'la API respondió con error')
-  const links = [...new Set(linksFromResponse(data))].filter(u => !/^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(u)).slice(0, 3)
-  if (!links.length) throw new Error('no devolvió enlace de descarga')
+// 9xbuddy responde { status, data: { formats: [{ type: 'audio' | 'video', ext, quality, url, external }] } }
+async function via9xbuddy(link: string, kind: Kind): Promise<string> {
+  const json = await fetchJson(`${NINEXBUDDY}?url=${encodeURIComponent(link)}`, 60_000)
+  const todos: any[] = json?.data?.formats || []
+  // En video se prefiere lo más alto hasta 480p (menos memoria y más fácil de subir a WhatsApp)
+  const altura = (f: any) => parseInt(String(f?.quality), 10) || 0
+  const nota = (f: any) => (kind === 'audio' ? Number(f.ext === 'mp3') : altura(f) <= 480 ? 1000 + altura(f) : -altura(f))
+  const formatos = todos.filter(f => f?.url && f.type === kind && (kind === 'audio' || f.ext === 'mp4')).sort((a, b) => nota(b) - nota(a))
+  if (!formatos.length) throw new Error(`no trajo formatos de ${kind} (${todos.length} en total)`)
   let ultimo: unknown
-  for (const url of links) {
-    try { return await downloadToTemp(url, kind === 'audio' ? 'mp3' : 'mp4') } catch (err) { ultimo = err }
+  for (const f of formatos.slice(0, 3)) {
+    const url = String(f.url).startsWith('//') ? `https:${f.url}` : String(f.url)
+    try {
+      return await downloadToTemp(url, String(f.ext || (kind === 'audio' ? 'mp3' : 'mp4')))
+    } catch (err) {
+      ultimo = err
+      log.warn(`[play] formato ${f.quality} falló (external: ${f.external}) ${url.slice(0, 100)} · ${firstLine(err)}`)
+    }
   }
   throw ultimo
 }
@@ -248,7 +233,7 @@ export async function download(link: string, kind: Kind): Promise<string> {
   const deadline = Date.now() + 150_000 // tope total entre los dos motores
   const errores: string[] = []
   const providers: [string, (link: string, kind: Kind, deadline: number) => Promise<string>][] = [
-    ...APIS.map((api): [string, (l: string, k: Kind) => Promise<string>] => [api.nombre, (l, k) => viaApi(api, l, k)]),
+    ['9xbuddy', via9xbuddy],
     ...(ES_TERMUX ? [['yt-dlp', viaYtDlp] as [string, typeof viaYtDlp]] : [])
   ]
   for (const [name, fn] of providers) {
