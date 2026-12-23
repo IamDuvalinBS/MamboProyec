@@ -1,14 +1,11 @@
-// .progreso: indicador de progreso editando un mensaje normal, con segundos reales. Solo owner.
+ // .progreso: indicador de progreso estilo Meta (borra-y-reenvía, nuevos primero). Solo owner.
 import { log, errMsg } from '../../core/logger.js'
 import type { Plugin } from '../../core/types.js'
 
 const CUADROS = ['◐', '◓', '◑', '◒']
-const CADA_MS = 2000
+const CADA_MS = 2000 // no bajar: en grupos el borrado desordenado hace saltar el contador
 
 type Paso = [string, () => Promise<unknown>]
-
-// true = estilo Meta IA (borra y reenvía, sin sombra gris) | false = edición clásica
-const MODO_META = true
 
 export async function conProgreso(sock: any, from: string, pasos: Paso[]) {
   const inicio = Date.now()
@@ -16,9 +13,7 @@ export async function conProgreso(sock: any, from: string, pasos: Paso[]) {
   let i = 0, cuadro = 0
   const texto = () => `${CUADROS[cuadro++ % 4]} _${pasos[i][0]}…_\nPaso ${i + 1}/${pasos.length} · ${seg()} s`
 
-  let actual = await sock.sendMessage(from, { text: texto() })
-
-  // Construye la key de edición/borrado reconociendo el mensaje como propio.
+  // key siempre reconocible como propia; participant solo en grupos
   const keyDe = (m: any) => ({
     remoteJid: from,
     fromMe: true,
@@ -26,31 +21,30 @@ export async function conProgreso(sock: any, from: string, pasos: Paso[]) {
     ...(m.key.participant ? { participant: m.key.participant } : {})
   })
 
-  // Cola secuencial: nunca pisa el resultado final con una edición atrasada.
+  let actual = await sock.sendMessage(from, { text: texto() })
+
+  // Cola secuencial: nunca pisa el resultado final con una operación atrasada.
   let cola: Promise<unknown> = Promise.resolve()
-  const pintar = (t: string, editando = true) =>
+  const pintar = (t: string, final = false) =>
     (cola = cola
       .then(async () => {
-        if (editando) {
-          await sock.sendMessage(from, { text: t, edit: keyDe(actual) })
-        } else {
-          // Modo Meta: borra el anterior y manda uno nuevo limpio.
-          const k = keyDe(actual)
-          actual = await sock.sendMessage(from, { text: t })
-          await sock.sendMessage(from, { delete: k }).catch(() => {})
-        }
+        const viejo = keyDe(actual)
+        // 1) manda el nuevo, 2) solo si salió, borra el anterior -> sin hueco encima
+        const nuevo = await sock.sendMessage(from, { text: t })
+        actual = nuevo
+        await sock.sendMessage(from, { delete: viejo }).catch(e => log.warn('[progreso]', errMsg(e)))
       })
       .catch(e => log.warn('[progreso]', errMsg(e))))
 
-  const reloj = setInterval(() => pintar(texto(), !MODO_META), CADA_MS)
+  const reloj = setInterval(() => pintar(texto()), CADA_MS)
 
   try {
     for (i = 0; i < pasos.length; i++) await pasos[i][1]()
     clearInterval(reloj)
-    await pintar(`✅ Listo en ${seg()} s`, !MODO_META)
+    await pintar(`✅ Listo en ${seg()} s`, true)
   } catch (e) {
     clearInterval(reloj)
-    await pintar(`❌ Falló a los ${seg()} s`, !MODO_META)
+    await pintar(`❌ Falló a los ${seg()} s`, true)
     throw e
   }
 }
@@ -62,9 +56,9 @@ export default {
   async run({ sock, from, reply }) {
     try {
       await conProgreso(sock, from, [
-        ['Buscando', esperar(4000)],
-        ['Descargando', esperar(6000)],
-        ['Enviando', esperar(3000)]
+        ['Buscando información', esperar(4000)],
+        ['Leyendo páginas', esperar(5000)],
+        ['Mostrando qué mandar', esperar(3000)]
       ])
     } catch (err) {
       await reply(`❌ ${errMsg(err)}`)
