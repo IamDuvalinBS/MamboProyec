@@ -24,8 +24,6 @@ const PRUEBAS: Prueba[] = [
   { nombre: 'API · stellarwa', url: 'https://api.stellarwa.xyz/' },
   { nombre: 'X · vxtwitter', url: 'https://api.vxtwitter.com/' },
   { nombre: 'Siputzx · 9xbuddy', endpoint: true, url: 'https://api.siputzx.my.id/api/d/9xbuddy?url=https://youtu.be/dQw4w9WgXcQ' },
-  { nombre: 'Delirius · ytmp3', endpoint: true, url: `https://api.delirius.online/download/ytmp3?url=https://youtu.be/dQw4w9WgXcQ` },
-  { nombre: 'Delirius · ytmp4', endpoint: true, url: `https://api.delirius.online/download/ytmp4?url=https://youtu.be/dQw4w9WgXcQ` },
 ]
 
 async function probar({ url, endpoint }: Prueba): Promise<{ estado: string; ms: number; bloqueo: boolean; ok: boolean }> {
