@@ -1,4 +1,4 @@
-import { card } from '../../core/style.js'
+ import { card } from '../../core/style.js'
 import { HEADERS, rutaYtDlp, rutaFfmpeg, primeraLinea, obtenerMediaTikTok, inspeccionarVideo, repararMp4, borrar } from '../descargas/tiktok.js'
 import { obtenerMediaTwitter } from '../descargas/twitter.js'
 import { spawnSync } from 'node:child_process'
@@ -24,11 +24,13 @@ const PRUEBAS: Prueba[] = [
   { nombre: 'API · stellarwa', url: 'https://api.stellarwa.xyz/' },
   { nombre: 'X · vxtwitter', url: 'https://api.vxtwitter.com/' },
   { nombre: 'Alya · tiktok', endpoint: true, url: `https://api.alyacore.xyz/dl/tiktok?url=https://www.tiktok.com/@tiktok/video/7106594312292453675&key=${process.env.ALYACORE_KEY || 'api-ZhXJ7'}` },
-  { nombre: 'Alya · ytmp3', endpoint: true, url: `https://api.alyacore.xyz/dl/ytmp3?url=https://youtu.be/dQw4w9WgXcQ&key=${process.env.ALYACORE_KEY || 'api-ZhXJ7'}` },
-  { nombre: 'Alya · ytmp4v2', endpoint: true, url: `https://api.alyacore.xyz/dl/ytmp4v2?url=https://youtu.be/dQw4w9WgXcQ&key=${process.env.ALYACORE_KEY || 'api-ZhXJ7'}` },
-  { nombre: 'Stellar · ytmp3', endpoint: true, url: `https://api.stellarwa.xyz/dl/ytmp3?url=https://youtu.be/dQw4w9WgXcQ&key=${process.env.STELLARWA_KEY || 'api-7dSKm'}` },
-  { nombre: 'Stellar · ytmp4', endpoint: true, url: `https://api.stellarwa.xyz/dl/ytmp4?url=https://youtu.be/dQw4w9WgXcQ&key=${process.env.STELLARWA_KEY || 'api-7dSKm'}` },
   { nombre: 'Stellar · tiktok', endpoint: true, url: `https://api.stellarwa.xyz/dl/tiktok?url=https://www.tiktok.com/@tiktok/video/7106594312292453675&key=${process.env.STELLARWA_KEY || 'api-7dSKm'}` },
+  { nombre: 'Siputzx · ytmp3', endpoint: true, url: `https://api.siputzx.my.id/api/d/ytmp3?url=https://youtu.be/dQw4w9WgXcQ${process.env.SIPUTZX_KEY ? `&apikey=${encodeURIComponent(process.env.SIPUTZX_KEY)}` : ''}` },
+  { nombre: 'Siputzx · ytmp4', endpoint: true, url: `https://api.siputzx.my.id/api/d/ytmp4?url=https://youtu.be/dQw4w9WgXcQ${process.env.SIPUTZX_KEY ? `&apikey=${encodeURIComponent(process.env.SIPUTZX_KEY)}` : ''}` },
+  { nombre: 'Siputzx · yta', endpoint: true, url: `https://api.siputzx.my.id/api/d/yta?url=https://youtu.be/dQw4w9WgXcQ${process.env.SIPUTZX_KEY ? `&apikey=${encodeURIComponent(process.env.SIPUTZX_KEY)}` : ''}` },
+  { nombre: 'Siputzx · ytv', endpoint: true, url: `https://api.siputzx.my.id/api/d/ytv?url=https://youtu.be/dQw4w9WgXcQ${process.env.SIPUTZX_KEY ? `&apikey=${encodeURIComponent(process.env.SIPUTZX_KEY)}` : ''}` },
+  { nombre: 'Delirius · ytmp3', endpoint: true, url: `https://api.delirius.store/download/ytmp3?url=https://youtu.be/dQw4w9WgXcQ` },
+  { nombre: 'Delirius · ytmp4', endpoint: true, url: `https://api.delirius.store/download/ytmp4?url=https://youtu.be/dQw4w9WgXcQ` },
   { nombre: 'Stellar · twitter', endpoint: true, url: `https://api.stellarwa.xyz/dl/twitter?url=https://x.com/Twitter/status/20&key=${process.env.STELLARWA_KEY || 'api-7dSKm'}` }
 ]
 
