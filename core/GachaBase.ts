@@ -2492,5 +2492,5 @@ export {
   CAT, COL, encabezado, arroba, personajes, propiedad, duenos, cooldowns, NIVEL_INICIAL,
   filasPersonajes, personajePorClave, crearPersonajeNuevo, filasDe, propietarios, leTiene, contarColeccion, personajePorId, agregarPropiedad,
   olvidarNivel, marcar, reclamar, ticketsDe, itemTicket, sumarItem, enviarPersonaje, prepararImagen,
-  ganchos, cantidadItem, darFragmentos, darSellos, NOMBRE_SELLOS
+  ganchos, cantidadItem, darFragmentos, darSellos, NOMBRE_SELLOS, enviarNativeFlow
 }
