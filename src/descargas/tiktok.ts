@@ -32,6 +32,8 @@ export interface Media {
 }
 
 export const MB = 1024 * 1024
+// Termux (Android): ahí yt-dlp sí sirve para YouTube porque sale con la IP del teléfono.
+export const ES_TERMUX = !!process.env.TERMUX_VERSION || (process.env.PREFIX || '').includes('com.termux')
 const LIMITE_VIDEO_MB = Number(process.env.LIMITE_VIDEO_MB) || 100
 const LIMITE_DOCUMENTO_MB = Number(process.env.LIMITE_DOCUMENTO_MB) || 200
 const SUBIDA_MAX_MS = 10 * 60 * 1000
