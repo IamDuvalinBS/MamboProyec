@@ -1,140 +1,125 @@
-// .pack2: arma un paquete de stickers con tus propias fotos.
-//   .pack2 <cantidad> [nombre]  -> abre la sesión; manda las fotos y al completar el bot entrega el paquete
-//   .pack2 listo                -> entrega el paquete con lo que ya mandaste (mínimo 3)
-//   .pack2 cancelar             -> descarta la sesión
+// .pack2: convierte tus fotos en stickers y te las entrega en un paquete.
+//   Responde a un álbum (o a una foto de un álbum) con .pack2 [nombre]
+//   Sin responder a nada: usa las fotos que mandaste en ese chat en los últimos 10 minutos
+//   Un álbum con .pack2 como pie de foto también funciona
+import { sleep, getContext } from '../../core/utils.js'
 import { log, errMsg } from '../../core/logger.js'
-import { contextoMeta, crearSticker, extraerMediaDeMensaje, ERROR_PREMIUM, type ContextoMeta } from './s.js'
+import { contextoMeta, crearSticker, extraerMediaDeMensaje } from './s.js'
 import { enviarPaqueteStickers, aTitulo, FIRMA, MINIMO_PAQUETE } from './spack.js'
-import type { Ctx, Msg, Plugin, Sock } from '../../core/types.js'
+import type { Ctx, Msg, Plugin } from '../../core/types.js'
 
 const MAXIMO = 30
-const VIDA_MS = 10 * 60 * 1000
+const SIMULTANEOS = 3
+const VIDA_MS = 30 * 60 * 1000
+const VENTANA_SUELTAS_MS = 10 * 60 * 1000
+const ESPERA_ALBUM_MS = 4000
+const MAX_POR_CHAT = 80
+const MAX_CHATS = 300
 
-interface Sesion {
-  total: number
-  nombre: string
-  contexto: Partial<ContextoMeta>
-  stickers: Buffer[]
-  cola: Promise<void>
-  timer: NodeJS.Timeout
-  cerrada: boolean
-  sock: Sock
-  from: string
-  msg: Msg
-}
+interface Foto { id: string; album: string | null; sender: string; hora: number; msg: Msg }
 
-const sesiones = new Map<string, Sesion>()
-const claveDe = (from: string, sender: string) => `${from}:${sender}`
+// Solo se guarda la referencia al mensaje; la imagen se descarga cuando se pide el paquete.
+const fotos = new Map<string, Foto[]>()
 
-function renovar(clave: string, s: Sesion) {
-  clearTimeout(s.timer)
-  s.timer = setTimeout(() => { void expirar(clave) }, VIDA_MS)
-}
-
-async function entregar(clave: string, s: Sesion) {
-  if (s.cerrada) return
-  s.cerrada = true
-  clearTimeout(s.timer)
-  sesiones.delete(clave)
-  try {
-    await enviarPaqueteStickers({
-      sock: s.sock, from: s.from, msg: s.msg, nombre: s.nombre,
-      publisher: s.contexto.nombre || FIRMA, descripcion: `Paquete de ${s.stickers.length} stickers`, stickers: s.stickers
-    })
-  } catch (err) {
-    log.warn('[pack2] No se pudo entregar el paquete: ' + errMsg(err))
-    await s.sock.sendMessage(s.from, { text: '❌ No se pudo armar el paquete de stickers.' }, { quoted: s.msg }).catch(() => {})
+function desenvolver(m: any): any {
+  let x = m
+  for (let i = 0; i < 4 && x; i++) {
+    const w = x.ephemeralMessage?.message ?? x.viewOnceMessage?.message ?? x.viewOnceMessageV2?.message ?? x.documentWithCaptionMessage?.message ?? x.editedMessage?.message
+    if (!w) break
+    x = w
   }
+  return x
 }
 
-async function expirar(clave: string) {
-  const s = sesiones.get(clave)
-  if (!s || s.cerrada) return
-  if (s.stickers.length >= MINIMO_PAQUETE) {
-    await s.sock.sendMessage(s.from, { text: `⌛ Se acabó el tiempo. Te mando el paquete con los *${s.stickers.length}* stickers que alcanzaste a enviar.` }, { quoted: s.msg }).catch(() => {})
-    return entregar(clave, s)
-  }
-  s.cerrada = true
-  sesiones.delete(clave)
-  await s.sock.sendMessage(s.from, { text: '⌛ Se acabó el tiempo y no alcanzaste el mínimo de fotos, así que se canceló el paquete.' }, { quoted: s.msg }).catch(() => {})
+const tieneImagen = (msg: Msg) => Boolean(desenvolver(msg.message)?.imageMessage)
+
+// Las fotos de un álbum llevan el id del mensaje "álbum" al que pertenecen.
+function albumDe(msg: Msg): string | null {
+  const raw: any = msg.message
+  return raw?.messageContextInfo?.messageAssociation?.parentMessageKey?.id
+    ?? desenvolver(raw)?.messageContextInfo?.messageAssociation?.parentMessageKey?.id
+    ?? null
 }
 
-// Las fotos se procesan una por una aunque lleguen todas juntas.
-function agregar(clave: string, s: Sesion, msg: Msg, sender: string) {
-  renovar(clave, s)
-  s.cola = s.cola.then(async () => {
-    if (s.cerrada || s.stickers.length >= s.total) return
-    try {
-      const media = await extraerMediaDeMensaje(msg, sender, s.sock)
-      if (!media) return
-      s.stickers.push(await crearSticker(media.buffer, sender, s.contexto))
-      await s.sock.sendMessage(s.from, { react: { text: '✅', key: msg.key } }).catch(() => {})
-    } catch (err) {
-      const premium = errMsg(err) === ERROR_PREMIUM
-      if (!premium) log.warn('[pack2] No se pudo convertir una foto: ' + errMsg(err))
-      await s.sock.sendMessage(s.from, { react: { text: '❌', key: msg.key } }).catch(() => {})
-      return
-    }
-    if (s.stickers.length >= s.total) await entregar(clave, s)
-  })
+function guardar(from: string, sender: string, msg: Msg) {
+  if (!msg.key.id) return
+  const ahora = Date.now()
+  const lista = (fotos.get(from) || []).filter(f => ahora - f.hora <= VIDA_MS && f.id !== msg.key.id)
+  lista.push({ id: msg.key.id, album: albumDe(msg), sender, hora: ahora, msg })
+  fotos.delete(from)
+  fotos.set(from, lista.slice(-MAX_POR_CHAT))
+  if (fotos.size > MAX_CHATS) fotos.delete(fotos.keys().next().value as string)
 }
 
-const tieneImagen = (msg: Msg) => {
-  const m: any = msg.message
-  const x = m?.ephemeralMessage?.message || m?.viewOnceMessage?.message || m?.viewOnceMessageV2?.message || m
-  return Boolean(x?.imageMessage)
-}
+const mismaPersona = (a: string, b: string) => String(a).split('@')[0].split(':')[0] === String(b).split('@')[0].split(':')[0]
 
 export default {
-  name: 'pack2', aliases: ['mipack'], description: 'Crear un paquete de stickers con tus fotos', usage: '<cantidad> [nombre] | listo | cancelar',
-  // Con la sesión abierta, cada foto que mandes (sin comando) cuenta para el paquete.
-  before({ from, sender, msg, command }: Ctx) {
-    const clave = claveDe(from, sender)
-    const s = sesiones.get(clave)
-    if (!s || s.cerrada || command || msg.key.fromMe || !tieneImagen(msg)) return
-    agregar(clave, s, msg, sender)
+  name: 'pack2', aliases: ['mipack'], description: 'Convertir tus fotos en un paquete de stickers', usage: '[nombre] (respondiendo a un álbum de fotos)',
+  before({ from, sender, msg }: Ctx) {
+    if (msg.key.fromMe || !tieneImagen(msg)) return
+    guardar(from, sender, msg)
   },
-  async run({ sock, from, sender, msg, args, reply, account, usedPrefix: p }) {
-    const clave = claveDe(from, sender)
-    const sesion = sesiones.get(clave)
-    const opcion = (args[0] || '').toLowerCase()
+  async run({ sock, from, sender, msg, text, reply, account, usedPrefix: p }) {
+    const cx: any = getContext(msg)
+    let elegidas: Foto[] = []
 
-    // Una foto con el comando como pie de foto también cuenta.
-    if (sesion && !sesion.cerrada && tieneImagen(msg) && !args.length) return agregar(clave, sesion, msg, sender)
-
-    if (['cancelar', 'cancel', 'salir'].includes(opcion)) {
-      if (!sesion) return reply('❌ No tienes ningún paquete en curso.')
-      sesion.cerrada = true
-      clearTimeout(sesion.timer)
-      sesiones.delete(clave)
-      return reply('🗑️ Paquete cancelado.')
+    if (tieneImagen(msg)) {
+      // Álbum con el comando de pie de foto: se espera a que lleguen las demás fotos.
+      const album = albumDe(msg)
+      if (album) await sleep(ESPERA_ALBUM_MS)
+      elegidas = (fotos.get(from) || []).filter(f => (album ? f.album === album : f.id === msg.key.id))
+    } else if (cx?.stanzaId) {
+      const chat = fotos.get(from) || []
+      const ref = chat.find(f => f.id === cx.stanzaId)
+      const album = ref?.album ?? cx.stanzaId
+      elegidas = chat.filter(f => f.album === album)
+      if (!elegidas.length && ref) elegidas = [ref]
+      if (!elegidas.length) {
+        // Respuesta a un álbum del que no se guardó el detalle: se toman las últimas fotos de esa persona.
+        const cantidad = Number(cx.quotedMessage?.albumMessage?.expectedImageCount) || 0
+        const autor = cx.participant || sender
+        const suyas = chat.filter(f => mismaPersona(f.sender, autor))
+        elegidas = cantidad ? suyas.slice(-cantidad) : []
+      }
+    } else {
+      elegidas = (fotos.get(from) || []).filter(f => mismaPersona(f.sender, sender) && Date.now() - f.hora <= VENTANA_SUELTAS_MS)
     }
 
-    if (['listo', 'fin', 'terminar', 'enviar'].includes(opcion)) {
-      if (!sesion) return reply('❌ No tienes ningún paquete en curso.')
-      await sesion.cola
-      if (sesion.cerrada) return
-      if (sesion.stickers.length < MINIMO_PAQUETE) return reply(`⚠️ Necesito mínimo ${MINIMO_PAQUETE} fotos y llevas ${sesion.stickers.length}.`)
-      return entregar(clave, sesion)
+    const unicas = [...new Map(elegidas.map(f => [f.id, f])).values()]
+    if (!unicas.length) {
+      return reply(`📦 Manda tus fotos (por ejemplo un álbum) y respóndelas con *${p}pack2 [nombre]*.\n\n> El bot las convierte en stickers y te entrega el paquete. Máximo ${MAXIMO} fotos.`)
     }
+    if (unicas.length < MINIMO_PAQUETE) return reply(`⚠️ Necesito mínimo ${MINIMO_PAQUETE} fotos para armar el paquete y encontré ${unicas.length}.`)
 
-    const total = parseInt(opcion, 10)
-    if (!Number.isFinite(total)) {
-      if (sesion) return reply(`📦 Llevas *${sesion.stickers.length}/${sesion.total}* stickers de *${sesion.nombre}*.\n> Sigue mandando fotos, o usa *${p}pack2 listo* para recibirlo ya.`)
-      return reply(`📦 Usa: *${p}pack2 <cantidad> [nombre]*\nEjemplo: *${p}pack2 25 Mis memes*\n\n> Después manda esa cantidad de fotos y el bot las convierte en stickers y te entrega el paquete. Máximo ${MAXIMO}.`)
-    }
-    if (total < MINIMO_PAQUETE || total > MAXIMO) return reply(`⚠️ La cantidad debe estar entre ${MINIMO_PAQUETE} y ${MAXIMO}.`)
-    if (sesion && !sesion.cerrada) {
-      return reply(`⚠️ Ya tienes un paquete en curso (*${sesion.stickers.length}/${sesion.total}*). Usa *${p}pack2 cancelar* para empezar otro.`)
-    }
+    const lista = unicas.slice(0, MAXIMO)
+    const nombre = aTitulo(text) || 'Mi Pack'
+    await reply(`📦 Convirtiendo *${lista.length}* fotos en stickers${unicas.length > MAXIMO ? ` (el máximo es ${MAXIMO}, las demás no entran)` : ''}...`)
 
-    const nombre = aTitulo(args.slice(1).join(' ')) || 'Mi Pack'
-    const nueva: Sesion = {
-      total, nombre, stickers: [], cola: Promise.resolve(), cerrada: false, sock, from, msg,
-      contexto: await contextoMeta({ sock, from, sender, msg, account }),
-      timer: setTimeout(() => { void expirar(clave) }, VIDA_MS)
+    try {
+      const contexto = await contextoMeta({ sock, from, sender, msg, account })
+      const stickers: Buffer[] = []
+      for (let i = 0; i < lista.length; i += SIMULTANEOS) {
+        const lote = await Promise.all(lista.slice(i, i + SIMULTANEOS).map(async f => {
+          try {
+            const media = await extraerMediaDeMensaje(f.msg, f.sender, sock)
+            return media ? await crearSticker(media.buffer, sender, contexto) : null
+          } catch (err) {
+            log.warn('[pack2] No se pudo convertir una foto: ' + errMsg(err))
+            return null
+          }
+        }))
+        stickers.push(...lote.filter((s): s is Buffer => Boolean(s)))
+      }
+      if (stickers.length < MINIMO_PAQUETE) return reply('❌ No pude convertir suficientes fotos. Vuelve a mandarlas e inténtalo otra vez.')
+
+      await enviarPaqueteStickers({
+        sock, from, msg, nombre, publisher: contexto.nombre || FIRMA,
+        descripcion: `Paquete de ${stickers.length} stickers`, stickers
+      })
+      if (stickers.length < lista.length) await reply(`⚠️ ${lista.length - stickers.length} foto(s) no se pudieron convertir y quedaron fuera.`)
+    } catch (err) {
+      log.warn('[pack2] No se pudo armar el paquete: ' + errMsg(err))
+      await reply('❌ No se pudo armar el paquete de stickers.')
     }
-    sesiones.set(clave, nueva)
-    return reply(`📦 *PAQUETE "${nombre}"*\n\n> Manda *${total}* fotos. Cada una se convierte en sticker y al completar te entrego el paquete.\n> Tienes 10 minutos. Para recibirlo antes usa *${p}pack2 listo* (mínimo ${MINIMO_PAQUETE}) o *${p}pack2 cancelar*.`)
   }
 } satisfies Plugin
