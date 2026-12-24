@@ -67,6 +67,7 @@ async function animar(ctx: Ctx, r: R.Rachita, id: string, prueba = false): Promi
 }
 
 async function mostrar({ sock, from, msg, reply }: Ctx, r: R.Rachita) {
+  R.avisar(r) // así la burbuja de la app recibe el dibujo aunque hoy ya la hayan cuidado
   const texto = tarjeta({
     emoji: '🔥', titulo: r.nombre.toUpperCase(),
     lineas: [`Racha: ${r.racha} · ${R.etapa(r.racha).nombre}`, `✨ ${r.mimitos} mimitos`,
