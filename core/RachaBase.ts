@@ -1,6 +1,6 @@
 // Rachita de cuidados: una mascota compartida entre dos personas. Colección propia: rachitas.
 import { col } from './database.js'
-import { svgMascota, ESPECIES } from './PetsBase.js'
+import { svgMascota, ESPECIES, ETAPAS } from './PetsBase.js'
 import { publicarRachita } from './web.js'
 import { ACENTOS, AMBIENTES, CSS_AMBIENTE, type Genero } from './RachaArte.js'
 export { htmlNacimiento, ACENTOS, type Genero } from './RachaArte.js'
@@ -110,12 +110,25 @@ export async function buscar(jid: string): Promise<Rachita | null> {
   return r
 }
 
+/** El animalito (con sus accesorios) como SVG suelto, para la burbuja de la app. */
+function retrato(r: Rachita): string {
+  const vida = estado(r), e = etapa(r.racha), genero: Genero = r.genero || 'neutro'
+  const svg = (caja: string, dentro: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${caja}">${dentro}</svg>`
+  if (e.id === 'huevo' && vida === 'viva') return svg('76 90 168 196', huevo(ACENTOS[genero]))
+  const id = e.id === 'huevo' ? 'cria' : e.id
+  const escala = ETAPAS.find(t => t.id === id)?.escala || 1
+  return svg('8 14 184 176', svgMascota({
+    especie: r.especie, etapa: id, dormido: vida !== 'viva', animo: 'feliz', equipo: r.equipo, genero, uid: 'bb', x: 100, y: 180, k: 1 / escala
+  }))
+}
+
 export async function guardar(r: Rachita) {
   const res = await coleccion().replaceOne({ _id: r._id as any }, r as any, { upsert: true })
   // Avisa a la página (y a la burbuja de la app) de cada integrante; no espera ni rompe nada si falla.
   const resumen = {
     racha: r.racha, record: r.record, nombre: r.nombre, etapa: etapa(r.racha).nombre, estado: estado(r),
-    hoyListo: r.miembros.every(m => (r.hoy.hechos[m] || []).length > 0)
+    hoyListo: r.miembros.every(m => (r.hoy.hechos[m] || []).length > 0),
+    dibujo: retrato(r)
   }
   for (const m of r.miembros) if (m.endsWith('@s.whatsapp.net')) void publicarRachita(m.split('@')[0], resumen)
   return res
