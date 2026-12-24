@@ -132,7 +132,8 @@ export function avisar(r: Rachita) {
   const resumen = {
     racha: r.racha, record: r.record, nombre: r.nombre, etapa: etapa(r.racha).nombre, estado: estado(r),
     hoyListo: r.miembros.every(m => (r.hoy.hechos[m] || []).length > 0),
-    dibujo: retrato(r)
+    dibujo: retrato(r),
+    usuarios: r.miembros.map(m => r.nombres[m] || 'Alguien').join('  💞  ')
   }
   for (const m of r.miembros) if (m.endsWith('@s.whatsapp.net')) void publicarRachita(m.split('@')[0], resumen)
 }
