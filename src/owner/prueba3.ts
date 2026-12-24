@@ -7,7 +7,7 @@ const prueba3 = {
   description: 'Título amarillo',
   owner: true,
   async run({ sock, from, text }) {
-    const texto = String(text || 'Biografi;' 'Hola mundo')
+    const texto = `Biografía: ==${String(text || 'hola mundo').trim()}==`
       .split('\n')
       .map(l => (l.trim() ? `==${l.trim()}==` : ''))
       .join('\n')
