@@ -1,32 +1,16 @@
-import crypto from 'node:crypto'
 import type { Plugin } from '../../core/types.js'
+import { enviarRespuestaRica } from './codigo.js'
 
 const prueba3 = {
   name: 'prueba3',
   aliases: ['pruebas3'],
   description: 'Título amarillo',
   owner: true,
-  async run({ sock, from, text }) {
+  async run({ sock, from, text, reply }) {
     const texto = `Biografía: ==${String(text || 'hola mundo').trim()}==`
-      .split('\n')
-      .map(l => (l.trim() ? `==${l.trim()}==` : ''))
-      .join('\n')
 
-    await sock.relayMessage(from, {
-      messageContextInfo: {
-        deviceListMetadata: {},
-        deviceListMetadataVersion: 2,
-        botMetadata: { botResponseId: crypto.randomUUID() }
-      },
-      botForwardedMessage: {
-        message: {
-          richResponseMessage: {
-            messageType: 1,
-            submessages: [{ messageType: 2, messageText: texto }]
-          }
-        }
-      }
-    }, {})
+    const ok = await enviarRespuestaRica(sock, from, [{ messageType: 2, messageText: texto }])
+    if (!ok) await reply('❌ No se pudo enviar el texto resaltado, revisa la consola.')
   }
 } satisfies Plugin
 
