@@ -1,9 +1,9 @@
 import type { Plugin } from '../../core/types.js'
 import { enviarRespuestaRica } from './codigo.js'
 
-const prueba3 = {
-  name: 'prueba3',
-  aliases: ['pruebas3'],
+const prueba = {
+  name: 'prueba',
+  aliases: [],
   description: 'Prueba de colores',
   owner: true,
   async run({ sock, from, reply }) {
@@ -22,4 +22,4 @@ const prueba3 = {
   }
 } satisfies Plugin
 
-export default prueba3
+export default prueba

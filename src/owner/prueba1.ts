@@ -62,7 +62,7 @@ const cuestionario = {
       const opciones = crudas.map(limpia)
       items.set(id, { titulo, opciones, correcta: crudas.indexOf(marcada), chat: jid, votos: new Map() })
       return sock.sendMixedButtons(jid, `🏆 *${titulo}*`, opciones.map((o, i) => (
-        { name: 'quick_reply', params: { display_text: o, id: `${p}elegir ${id} ${i}` } }
+        { name: 'quick_reply', params: { display_text: o, id: `${p}qelegir ${id} ${i}` } }
       )), { footer: 'Solo puedes responder una vez' })
     }
     await enviar(sock, jid, {
@@ -98,8 +98,8 @@ const r = {
   }
 } satisfies Plugin
 
-const elegir = {
-  name: 'elegir', description: 'Botón del cuestionario', usage: '<id> <n>',
+const qelegir = {
+  name: 'qelegir', description: 'Botón del cuestionario', usage: '<id> <n>',
   async run({ from, sender, text, reply }) {
     const [id, n] = String(text || '').trim().split(/\s+/)
     const item = items.get(id)
@@ -120,4 +120,4 @@ const respuestas = {
   }
 } satisfies Plugin
 
-export default [pregunta, cuestionario, responder, r, elegir, respuestas]
+export default [pregunta, cuestionario, responder, r, qelegir, respuestas]
