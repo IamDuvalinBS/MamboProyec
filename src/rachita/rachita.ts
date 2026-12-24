@@ -138,7 +138,7 @@ export default [
   cuidado('ralimentar', 'alimentar'),
   cuidado('rbanar', 'banar'),
   cuidado('rjugar', 'jugar'),
-  cuidado('rmimar', 'rmimar'),
+  cuidado('rmimar', 'mimar'),
   {
     name: 'rtienda', category, description: 'Cosméticos de la rachita',
     async run({ sender, reply }) {
