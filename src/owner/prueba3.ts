@@ -1,0 +1,33 @@
+import crypto from 'node:crypto'
+import type { Plugin } from '../../core/types.js'
+
+const prueba3 = {
+  name: 'prueba3',
+  aliases: ['pruebas3'],
+  description: 'Título amarillo',
+  owner: true,
+  async run({ sock, from, text }) {
+    const texto = String(text || 'Biografi;' 'Hola mundo')
+      .split('\n')
+      .map(l => (l.trim() ? `==${l.trim()}==` : ''))
+      .join('\n')
+
+    await sock.relayMessage(from, {
+      messageContextInfo: {
+        deviceListMetadata: {},
+        deviceListMetadataVersion: 2,
+        botMetadata: { botResponseId: crypto.randomUUID() }
+      },
+      botForwardedMessage: {
+        message: {
+          richResponseMessage: {
+            messageType: 1,
+            submessages: [{ messageType: 2, messageText: texto }]
+          }
+        }
+      }
+    }, {})
+  }
+} satisfies Plugin
+
+export default prueba3
