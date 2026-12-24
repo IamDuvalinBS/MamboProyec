@@ -4,20 +4,10 @@ import type { Plugin } from '../../core/types.js'
 const prueba3 = {
   name: 'prueba3',
   aliases: ['pruebas3'],
-  description: 'Pruebas sin reenviado',
+  description: 'Título amarillo',
   owner: true,
   async run({ sock, from, text }) {
-    const bot = { forwardedAiBotMessageInfo: { botJid: '867051314767696@bot' } }
-    const variantes: Record<string, object> = {
-      '1': { ...bot, forwardOrigin: 4 },
-      '2': { ...bot, isForwarded: false, forwardingScore: 0, forwardOrigin: 4 },
-      '3': bot
-    }
-    const rich = {
-      messageType: 1,
-      contextInfo: variantes[String(text).trim()] ?? variantes['1'],
-      submessages: [{ messageType: 2, messageText: 'Biografía: ==hola mundo==' }]
-    }
+    const texto = `Biografía: ==${String(text || 'hola mundo').trim()}==`
 
     await sock.relayMessage(from, {
       messageContextInfo: {
@@ -25,7 +15,20 @@ const prueba3 = {
         deviceListMetadataVersion: 2,
         botMetadata: { botResponseId: crypto.randomUUID() }
       },
-      botForwardedMessage: { message: { richResponseMessage: rich } }
+      botForwardedMessage: {
+        message: {
+          richResponseMessage: {
+            messageType: 1,
+            contextInfo: {
+              isForwarded: true,
+              forwardingScore: 999,
+              forwardedAiBotMessageInfo: { botJid: '867051314767696@bot' },
+              forwardOrigin: 4
+            },
+            submessages: [{ messageType: 2, messageText: texto }]
+          }
+        }
+      }
     }, {})
   }
 } satisfies Plugin
