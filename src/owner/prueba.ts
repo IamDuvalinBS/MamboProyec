@@ -23,6 +23,5 @@ const prueba3 = {
     { highlightType: 5, codeContent: 'Tipo 5' }
   ] }
 }])
-} satisfies Plugin
-
+    
 export default prueba3
