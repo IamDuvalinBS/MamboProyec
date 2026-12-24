@@ -124,14 +124,17 @@ function retrato(r: Rachita): string {
 
 export async function guardar(r: Rachita) {
   const res = await coleccion().replaceOne({ _id: r._id as any }, r as any, { upsert: true })
-  // Avisa a la página (y a la burbuja de la app) de cada integrante; no espera ni rompe nada si falla.
+  avisar(r)
+  return res
+}
+/** Avisa a la página (y a la burbuja de la app) de cada integrante; no espera ni rompe nada si falla. */
+export function avisar(r: Rachita) {
   const resumen = {
     racha: r.racha, record: r.record, nombre: r.nombre, etapa: etapa(r.racha).nombre, estado: estado(r),
     hoyListo: r.miembros.every(m => (r.hoy.hechos[m] || []).length > 0),
     dibujo: retrato(r)
   }
   for (const m of r.miembros) if (m.endsWith('@s.whatsapp.net')) void publicarRachita(m.split('@')[0], resumen)
-  return res
 }
 export const borrar = (r: Rachita) => coleccion().deleteOne({ _id: r._id as any })
 
