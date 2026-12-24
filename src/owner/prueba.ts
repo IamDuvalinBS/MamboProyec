@@ -13,9 +13,16 @@ const prueba3 = {
       .map(l => (l.trim() ? `==${l.trim()}==` : ''))
       .join('\n')
 
-    const ok = await enviarRespuestaRica(sock, from, [{ messageType: 2, messageText: texto }])
-    if (!ok) await reply('❌ No se pudo enviar el texto resaltado, revisa la consola.')
-  }
+    const ok = await enviarRespuestaRica(sock, from, [{
+  messageType: 5,
+  codeMetadata: { codeLanguage: 'javascript', codeBlocks: [
+    { highlightType: 1, codeContent: 'Tipo 1\n' },
+    { highlightType: 2, codeContent: 'Tipo 2\n' },
+    { highlightType: 3, codeContent: 'Tipo 3\n' },
+    { highlightType: 4, codeContent: 'Tipo 4\n' },
+    { highlightType: 5, codeContent: 'Tipo 5' }
+  ] }
+}])
 } satisfies Plugin
 
 export default prueba3
