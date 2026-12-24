@@ -184,7 +184,7 @@ async function mandar(ctx: Ctx, caption: string, mentions: string[]) {
 
 export default {
   name: 'machetear',
-  aliases: ['machetear', 'machete'],
+  aliases: ['machete'],
   description: 'Calla a alguien con un machetazo',
   usage: '[@usuario]',
   start() {

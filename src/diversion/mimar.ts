@@ -176,7 +176,7 @@ async function mandar(ctx: Ctx, caption: string, mentions: string[]) {
 
 export default {
   name: 'mimar',
-  aliases: ['mimar', 'consentir'],
+  aliases: ['consentir'],
   description: 'Dale mimitos a alguien :)',
   usage: '[@usuario]',
   start() {
