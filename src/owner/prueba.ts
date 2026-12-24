@@ -23,5 +23,3 @@ const prueba3 = {
     { highlightType: 5, codeContent: 'Tipo 5' }
   ] }
 }])
-    
-export default prueba3
