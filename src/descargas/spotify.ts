@@ -43,7 +43,7 @@ async function getJson(url: string, params: Record<string, string | number> = {}
 // ═════════ Descarga ═════════
 
 // Audio de un enlace de canción de Spotify. Prueba StellarWA y, si falla, Delirius.
-async function downloadSpotify(link: string): Promise<Song> {
+export async function downloadSpotify(link: string): Promise<Song> {
   const providers: [string, string, Record<string, string>][] = [
     ['StellarWA', API_SPOTIFY, { url: link, key: SPOTIFY_KEY }],
     ['Delirius', API_SPOTIFY_FALLBACK, { url: link }]
@@ -109,7 +109,7 @@ async function downloadByName(text: string): Promise<Song> {
 }
 
 // Una canción por artista + título: primero Spotify, y si no se puede, YouTube.
-async function fetchSong(artist: string, title: string, seconds?: number): Promise<Song> {
+export async function fetchSong(artist: string, title: string, seconds?: number): Promise<Song> {
   const query = `${artist} ${title}`
   let result: Song | undefined
   const link = await findSpotifyLink(query)
