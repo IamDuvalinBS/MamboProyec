@@ -15,7 +15,8 @@ const sinEmoji = (s: string) => s.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{
 const ICONO_META: Record<string, string> = {
   trabajos: 'pico', daily: 'sol', semanal: 'calendario', apuestas: 'dado', ganadas: 'trebol', depositos: 'banco',
   transferencias: 'manos', negocios: 'tienda', ganado: 'flecha', jornadas: 'calendario', sueldos: 'maletin',
-  misiones: 'lista', trivias: 'foco', cofres: 'cofre', pescador: 'pez', cazararos: 'cola'
+  misiones: 'lista', trivias: 'foco', cofres: 'cofre', pescador: 'pez', cazararos: 'cola',
+  pecestotal: 'pez', jefes: 'corona', bebe: 'biberon', gastador: 'bolsa'
 }
 
 const simple = (icono: string, nombre: string, desc: string, valor: number, meta: number, extra: Partial<Logro> = {}): Logro =>

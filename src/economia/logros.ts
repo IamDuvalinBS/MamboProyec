@@ -27,16 +27,16 @@ export const BONO_DIARIO: Premio = { dinero: 15000, xp: 250 }
 
 // ───────────── Insignias por patrimonio (mano + banco) ─────────────
 export const HITOS = ([
-  ['h1m', 1_000_000, '🥉', 'Primer Millón', 50_000, 50_000],
-  ['h2m', 2_000_000, '🥈', 'Dos Millones', 120_000, 75_000],
-  ['h5m', 5_000_000, '🥇', 'Cinco Millones', 250_000, 100_000],
-  ['h10m', 10_000_000, '💎', 'Diez Millones', 500_000, 150_000],
-  ['h25m', 25_000_000, '👑', 'Magnate', 1_250_000, 250_000],
-  ['h50m', 50_000_000, '🏦', 'Banquero', 2_500_000, 400_000],
-  ['h100m', 100_000_000, '🌟', 'Centimillonario', 5_000_000, 600_000],
-  ['h250m', 250_000_000, '🏰', 'Tycoon', 12_500_000, 1_000_000],
-  ['h500m', 500_000_000, '🔱', 'Leyenda Financiera', 25_000_000, 1_500_000],
-  ['h1000m', 1_000_000_000, '🌌', 'Billonario', 50_000_000, 2_500_000]
+  ['h1m', 1_000_000, '🥉', 'Primer Millón', 50_000, 5_000],
+  ['h2m', 2_000_000, '🥈', 'Dos Millones', 120_000, 10_000],
+  ['h5m', 5_000_000, '🥇', 'Cinco Millones', 250_000, 20_000],
+  ['h10m', 10_000_000, '💎', 'Diez Millones', 500_000, 30_000],
+  ['h25m', 25_000_000, '👑', 'Magnate', 1_250_000, 40_000],
+  ['h50m', 50_000_000, '🏦', 'Banquero', 2_500_000, 50_000],
+  ['h100m', 100_000_000, '🌟', 'Centimillonario', 5_000_000, 60_000],
+  ['h250m', 250_000_000, '🏰', 'Tycoon', 10_000_000, 70_000],
+  ['h500m', 500_000_000, '🔱', 'Leyenda Financiera', 15_000_000, 85_000],
+  ['h1000m', 1_000_000_000, '🌌', 'Billonario', 20_000_000, 100_000]
 ] as [string, number, string, string, number, number][]).map(([id, meta, emoji, nombre, dinero, xp]) => ({ id, meta, emoji, nombre, dinero, xp }))
 
 // ───────────── Metas permanentes (se acumulan siempre) ─────────────
@@ -44,6 +44,8 @@ export interface Cadena {
   id: string; emoji: string; nombre: string; stat: string; como: string
   texto: (n: number) => string
   tramos: Tramo[]
+  /** Para metas que leen un contador ya guardado por el trabajo (cuentan también lo hecho antes). */
+  leer?: (trabajos: Record<string, any>) => number
 }
 
 const tramos = (...r: [number, number, number][]): Tramo[] => r.map(([meta, dinero, xp]) => ({ meta, dinero, xp }))
@@ -53,7 +55,7 @@ export const CADENAS: Cadena[] = [
   { id: 'trabajos', emoji: '⛏️', nombre: 'Trabajador', stat: 'trabajos', como: '.trabajar, .minar, .uber, .allw…', texto: n => `Realiza ${fmt(n)} trabajos`,
     tramos: tramos([25, 30_000, 500], [100, 100_000, 2_000], [500, 500_000, 10_000], [2000, 2_000_000, 40_000]) },
   { id: 'daily', emoji: '🌻', nombre: 'Constante', stat: 'dailies', como: '.daily', texto: n => `Reclama ${fmt(n)} veces tu .daily`,
-    tramos: tramos([7, 50_000, 1_000], [30, 250_000, 5_000], [100, 1_000_000, 20_000], [365, 5_000_000, 100_000]) },
+    tramos: tramos([7, 50_000, 1_000], [30, 250_000, 5_000], [100, 1_000_000, 20_000], [365, 5_000_000, 25_000]) },
   { id: 'semanal', emoji: '📆', nombre: 'Paciente', stat: 'semanales', como: '.semanal', texto: n => `Reclama ${fmt(n)} veces tu .semanal`,
     tramos: tramos([4, 100_000, 2_000], [26, 1_000_000, 20_000]) },
   { id: 'apuestas', emoji: '🎰', nombre: 'Apostador', stat: 'apuestas', como: '.apuesta, .ruleta, .dado…', texto: n => `Juega ${fmt(n)} apuestas`,
@@ -67,7 +69,7 @@ export const CADENAS: Cadena[] = [
   { id: 'negocios', emoji: '🏪', nombre: 'Empresario', stat: 'negocios_cobros', como: '.ngreclamar', texto: n => `Cobra ${fmt(n)} veces las ganancias de tus negocios`,
     tramos: tramos([10, 100_000, 2_000], [100, 1_000_000, 15_000]) },
   { id: 'ganado', emoji: '📈', nombre: 'Fortuna', stat: 'ganado', como: 'trabajos, apuestas, daily, negocios…', texto: n => `Gana ${fmt(n)} ${config.currency} en total con tus actividades`,
-    tramos: tramos([1_000_000, 50_000, 2_000], [10_000_000, 500_000, 10_000], [100_000_000, 5_000_000, 80_000]) },
+    tramos: tramos([1_000_000, 50_000, 2_000], [10_000_000, 500_000, 10_000], [100_000_000, 5_000_000, 20_000]) },
   { id: 'jornadas', emoji: '📅', nombre: 'Puntual', stat: 'dias_trabajados', como: 'cualquier trabajo (hacer varios el mismo día cuenta 1)', texto: n => `Trabaja ${fmt(n)} días distintos`,
     tramos: tramos([7, 40_000, 800], [30, 200_000, 4_000], [100, 1_000_000, 20_000]) },
   { id: 'sueldos', emoji: '💼', nombre: 'Asalariado', stat: 'sueldos', como: '.sueldo', texto: n => `Cobra ${veces(n, 'sueldo', 'sueldos')} semanales con .sueldo`,
@@ -81,8 +83,22 @@ export const CADENAS: Cadena[] = [
   { id: 'pescador', emoji: '🎣', nombre: 'Pescador', stat: 'pescas', como: '.pesca, .pescaexpress', texto: n => `Pesca ${fmt(n)} veces`,
     tramos: tramos([25, 30_000, 500], [150, 200_000, 3_000], [600, 1_000_000, 15_000]) },
   { id: 'cazararos', emoji: '🐋', nombre: 'Cazador de raros', stat: 'peces_raros', como: '.pesca', texto: n => `Captura ${fmt(n)} peces raros o mejores`,
-    tramos: tramos([10, 50_000, 800], [75, 400_000, 6_000], [300, 2_000_000, 25_000]) }
+    tramos: tramos([10, 50_000, 800], [75, 400_000, 6_000], [300, 2_000_000, 25_000]) },
+  { id: 'pecestotal', emoji: '🐟', nombre: 'Gran pescador', stat: 'peces_total', como: '.pesca, .pescaexpress', texto: n => `Captura ${fmt(n)} peces en total`,
+    leer: t => Object.values<number>(t.pesca?.capturas || {}).reduce((a, n) => a + n, 0),
+    tramos: tramos([100, 100_000, 1_000], [500, 500_000, 5_000], [1000, 1_500_000, 15_000]) },
+  { id: 'jefes', emoji: '👑', nombre: 'Cazajefes', stat: 'jefes', como: '.pesca jefe', texto: n => `Pesca ${fmt(n)} jefes`,
+    leer: t => t.pesca?.jefes || 0,
+    tramos: tramos([5, 150_000, 1_500], [25, 800_000, 7_500], [50, 2_000_000, 20_000]) },
+  { id: 'bebe', emoji: '🍼', nombre: 'Niñera de oro', stat: 'turnos_ninero', como: '.niñero', texto: n => `Cuida a la bebé ${fmt(n)} veces`,
+    leer: t => t['niñero']?.turnos || 0,
+    tramos: tramos([100, 150_000, 1_500], [500, 800_000, 7_500], [1000, 2_500_000, 20_000]) },
+  { id: 'gastador', emoji: '🛍️', nombre: 'Gran derrochador', stat: 'gastado', como: 'compras en cualquier tienda del bot', texto: n => `Gasta ${fmt(n)} ${config.currency} en compras`,
+    tramos: tramos([1_000_000_000, 0, 70_000]) }
 ]
+
+const progresoDe = (eco: { stats: Record<string, number>; trabajos?: Record<string, any> }, c: Cadena) =>
+  c.leer ? c.leer(eco.trabajos || {}) : eco.stats[c.stat] || 0
 
 // ───────────── Misiones diarias (se sortean 3 de estas) ─────────────
 export interface MisionDef {
@@ -119,7 +135,7 @@ export const POOL: MisionDef[] = [
 export const CLAVE_DIARIAS = 'misioneseco'
 /** Comandos que no cuentan como actividad (se comparan con el nombre principal). */
 export const COMANDOS_LOGROS = new Set(['tareas', 'hitos', 'logros'])
-const CATEGORIAS_LOGROS = new Set(['economia', 'trabajos', 'apuestas', 'negocios', 'Pesca'])
+const CATEGORIAS_LOGROS = new Set(['economia', 'trabajos', 'apuestas', 'negocios', 'Pesca', 'Niñero'])
 const CATEGORIAS_GANANCIA = new Set(['economia', 'trabajos', 'apuestas', 'Pesca'])
 const POOL_POR_ID = new Map(POOL.map(m => [m.id, m]))
 
@@ -198,7 +214,7 @@ export async function misionesDiarias(jid: string) {
 export async function cadenasDe(jid: string) {
   const eco = await ecoDe(jid)
   return CADENAS.map(c => {
-    const progreso = eco.stats[c.stat] || 0
+    const progreso = progresoDe(eco, c)
     const cobrados = eco.fijas[c.id] || 0
     const tramo = c.tramos[cobrados] || null
     return { ...c, progreso, cobrados, total: c.tramos.length, tramo, completa: !tramo, lista: !!tramo && progreso >= tramo.meta }
@@ -255,7 +271,7 @@ export async function cobrarTodo(jid: string) {
 
   for (const c of CADENAS) {
     let cobrados = eco.fijas[c.id] || 0
-    const progreso = eco.stats[c.stat] || 0
+    const progreso = progresoDe(eco, c)
     for (; cobrados < c.tramos.length && progreso >= c.tramos[cobrados].meta; cobrados++) {
       await entregar(jid, c.tramos[cobrados], total)
       r.fijas.push(`${c.emoji} ${c.nombre} ${cobrados + 1}/${c.tramos.length}`)
@@ -357,7 +373,7 @@ async function nuevasCompletadas(jid: string) {
     }
   }
   for (const c of CADENAS) {
-    const progreso = eco.stats[c.stat] || 0
+    const progreso = progresoDe(eco, c)
     const logrados = c.tramos.filter(t => progreso >= t.meta).length
     const avisados = eco.fAv[c.id] || 0
     for (let i = avisados; i < logrados; i++) completadas.push(`${c.nombre}: ${c.texto(c.tramos[i].meta)}`)

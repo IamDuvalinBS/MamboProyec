@@ -3,7 +3,7 @@ import path from 'node:path'
 import { ROOT } from '../../core/config.js'
 import { getAccount, saveAccount, col, groupCfg, useCooldown } from '../../core/database.js'
 import { log, errMsg } from '../../core/logger.js'
-import { getProfile } from '../../core/profile.js'
+import { getProfile, anotarGasto } from '../../core/profile.js'
 import type { Account, Plugin, Sock } from '../../core/types.js'
 import { card, waitText } from '../../core/style.js'
 import { formatTime, pause, tag, money, getTarget } from '../../core/utils.js'
@@ -439,6 +439,7 @@ export const dailyCmd = {
           return reply(`⚠️ Fondos insuficientes. Recuperar la racha cuesta *${money(cost)}* y tienes *${money(account.wallet)}* en mano. Usa *.retirar* para sacar dinero del banco o *.daily reiniciar* para comenzar una nueva racha.`)
         }
         account.wallet -= cost
+        void anotarGasto(sender, cost)
         paid = cost
       } else if (option === 'reiniciar') {
         restart = true
