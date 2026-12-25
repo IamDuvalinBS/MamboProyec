@@ -44,7 +44,7 @@ const premium: Plugin = {
     const est = await estadoPremium(number, true)
     const web = config.webLink.split('?')[0]
     if (est.error) return reply(warn('No pude comprobar tu premium ahora mismo. Inténtalo en un momento.'))
-    if (!est.vinculado) {
+    if (!est.vinculado && !est.premium) {
       return reply(card({
         emoji: '💎', title: 'PREMIUM',
         story: 'Tu WhatsApp todavía no está vinculado a la página.',
