@@ -3,6 +3,7 @@
 // harem en HTML (plantilla, temas, miniaturas, botones), .rw/.c y la tienda de regalos.
 // Aquí vive la LÓGICA; los comandos (rw, c, harem, waifushop, waifucomprar, waifudar) están en src/gacha.ts.
 // Variables: HTML_BASE_URL · HTML_PORT · GACHA_HTML_SERVIDOR=0 · RENDER_EXTERNAL_URL. Miniaturas: npm i @napi-rs/canvas (opcional).
+import { decorarNavidad, esTemporadaNavidena } from './NavidadHtml.js'
 import http from 'node:http'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -1040,6 +1041,7 @@ function fuentesDeDescarga(url: string): Fuente[] {
 
 function cabeceras(fuente: string): Record<string, string> {
   const h: Record<string, string> = { 'User-Agent': UA, 'Accept-Encoding': 'identity' }
+  if (/donmai\.us/i.test(fuente)) h['User-Agent'] = 'MamboBot/1.0'
   if (/yande\.re/i.test(fuente) && !/[?&]url=/.test(fuente)) h.Referer = 'https://yande.re/'
   return h
 }
@@ -2366,7 +2368,8 @@ async function enviarColeccionHtml({ sock, from, msg, categoria, dueno, p, pagin
     })
   }
 
-  const html = htmlColeccionGeneral(datos)
+  const base = htmlColeccionGeneral(datos)
+  const html = categoria === 'waifu' && esTemporadaNavidena() ? decorarNavidad(base) : base
   const encabezadoCol = `${cat.emoji} ${titulo || cat.tituloColeccion}`
 
   // Igual que MaxiProyec: la colección se abre dentro del chat (HTML embebido), sin mandarte a una página web.
