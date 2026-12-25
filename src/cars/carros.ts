@@ -1,3 +1,4 @@
+import { anotarGasto } from '../../core/profile.js'
 import { getAccount, saveAccount, useCooldown } from '../../core/database.js'
 import * as Gacha from '../../core/GachaBase.js'
 import { htmlGaraje } from './garaje-html.js'
@@ -150,7 +151,7 @@ const comandos: Plugin[] = [
   {
     name: 'tunear',
     description: 'Ponle mejor motor y fuerza a tu carro en uso (hasta nivel 5)',
-    async run({ account, reply, save }) {
+    async run({ sender, account, reply, save }) {
       const i = enUso(account)
       if (i < 0) return reply(denied('Primero consigue un carro con .carro'))
       const nivel = nivelDe(account, i)
@@ -158,6 +159,7 @@ const comandos: Plugin[] = [
       const costo = RAREZAS[CARROS[i][3]].precio * 0.2 * (nivel + 1)
       if (account.wallet < costo) return reply(denied(`Necesitas ${money(costo)} en la cartera.`))
       account.wallet -= costo
+      void anotarGasto(sender, costo)
       const perfil = (account.carroPerfil ||= {})
       ;(perfil.tune ||= {})[CARROS[i][0]] = nivel + 1
       save()
@@ -257,7 +259,7 @@ const comandos: Plugin[] = [
     aliases: ['buycar'],
     description: 'Compra un carro de la tienda con tu cartera',
     usage: '<número|nombre> [cantidad]',
-    async run({ account, args, reply, save, usedPrefix }) {
+    async run({ sender, account, args, reply, save, usedPrefix }) {
       // Primero se prueba todo como nombre ("porsche 911"); si no, el último número es la cantidad
       let i = buscar(args.join(' '))
       let cantidad = 1
@@ -271,6 +273,7 @@ const comandos: Plugin[] = [
       const total = RAREZAS[CARROS[i][3]].precio * cantidad
       if (account.wallet < total) return reply(denied(`Te faltan ${money(total - account.wallet)} en la cartera.`))
       account.wallet -= total
+      void anotarGasto(sender, total)
       sumar(account, i, cantidad)
       save()
       return reply(card({ emoji: '✅', title: 'COMPRA REALIZADA', lines: [`${ficha(i)} x${cantidad}`, `✦ Pagaste: ${money(total)}`] }))
@@ -281,7 +284,7 @@ const comandos: Plugin[] = [
     aliases: ['carbox'],
     description: 'Abre una caja sorpresa con un carro aleatorio',
     usage: '<basica|premium|leyenda>',
-    async run({ account, args, reply, save, usedPrefix }) {
+    async run({ sender, account, args, reply, save, usedPrefix }) {
       const tipo = sinTildes(args[0] || '')
       const caja = Object.hasOwn(CAJAS, tipo) ? CAJAS[tipo] : null
       if (!caja) {
@@ -290,6 +293,7 @@ const comandos: Plugin[] = [
       }
       if (account.wallet < caja.precio) return reply(denied(`Te faltan ${money(caja.precio - account.wallet)} en la cartera.`))
       account.wallet -= caja.precio
+      void anotarGasto(sender, caja.precio)
       const i = sortear(caja.prob)
       sumar(account, i)
       save()
