@@ -1,6 +1,6 @@
 import type { Plugin, Account, Ctx } from '../../core/types.js'
 import type { ResultadoAplicado } from '../../core/PetsBase.js'
-import { getProfile } from '../../core/profile.js'
+import { getProfile, anotarGasto } from '../../core/profile.js'
 import { tarjeta, monto, sinTildes, cargarMascotas, guardarMascotas, obtenerClimaZonas, htmlZonas, htmlArbol, ESPECIES, RAREZAS, HABILIDADES, NIVEL_HABILIDAD, ARBOL, FLAUTA, PERDIDA_HORAS, BONOS_NIVEL, ZONAS, ITEMS, ORDEN_RAREZA, buscarZona, buscarItem, mascotaPorNumero, nivelDe, explorando, xpParaNivel, iniciarExpedicion, reclamarExpedicion, devolverPerdida, probPerdida, mejorarArbol, parsearTiempo, textoDuracion, vender, venderTodo, textoError } from '../../core/PetsBase.js'
 
 const category = 'Pets'
@@ -321,6 +321,7 @@ export default [
         return reply(`⚠️ ${r.error}`)
       }
       cuenta.wallet -= r.coste.monedas
+      void anotarGasto(sender, r.coste.monedas)
       guardarMascotas(sender, cuenta, est)
       const def = ARBOL[rama]
       await reply(tarjeta({

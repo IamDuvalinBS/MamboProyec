@@ -1,3 +1,4 @@
+import { anotarGasto } from '../../core/profile.js'
 import type { Plugin } from '../../core/types.js'
 import type { HuevoDef, Comida, Accesorio, Articulo, Mascota, NivelIncubadora, NivelCasa } from '../../core/PetsBase.js'
 import { tarjeta, monto, cargarMascotas, guardarMascotas, INCUBADORA, HUEVOS, COMIDAS, CASAS, ACCESORIOS, RAREZAS, JABON, FLAUTA, MAX_MASCOTAS, resolverArticulo, precioDe, mascotaPorNumero } from '../../core/PetsBase.js'
@@ -73,6 +74,7 @@ export default [
       const costo = precioDe(articulo, cantidad)
       if (cuenta.wallet < costo) return reply(`⚠️ Fondos insuficientes. Cuesta *${monto(costo)}* y tienes *${monto(cuenta.wallet)}* en mano. Usa *.retirar* para sacar dinero del banco.`)
       cuenta.wallet -= costo
+      void anotarGasto(sender, costo)
 
       let nombre: string
       if (articulo.tipo === 'incubadora') {
@@ -146,6 +148,7 @@ export default [
       if (!siguiente) return reply(`Ya mejoraste ${objetivo} al nivel máximo.`)
       if (cuenta.wallet < siguiente.mejora) return reply(`⚠️ Fondos insuficientes. La mejora cuesta *${monto(siguiente.mejora)}* y tienes *${monto(cuenta.wallet)}* en mano.`)
       cuenta.wallet -= siguiente.mejora
+      void anotarGasto(sender, siguiente.mejora)
       aplicar(siguiente.nivel)
       guardarMascotas(sender, cuenta, est)
       await reply(tarjeta({
