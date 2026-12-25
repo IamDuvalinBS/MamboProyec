@@ -15,6 +15,8 @@ export interface Account {
   gachaClaim?: any
   prestamo?: any
   mascotas?: EstadoPets
+  carros?: Record<string, number>
+  carroPerfil?: { uso?: string; tune?: Record<string, number>; premios?: string[] }
   stats?: { comandos: number; desde: number }
 }
 

@@ -63,7 +63,7 @@ export async function reloadMemory() {
 // ═════════ Cuentas (economía, perfil, rachas...) ═════════
 // Se cargan al usarse y se guardan en lote. wallet/bank se guardan como DIFERENCIA ($inc),
 // así dos cambios seguidos nunca se pisan.
-const OPTIONAL = ['cooldowns', 'rachas', 'negocios', 'afk', 'profile', 'gachaClaim', 'prestamo', 'mascotas', 'stats']
+const OPTIONAL = ['cooldowns', 'rachas', 'negocios', 'afk', 'profile', 'gachaClaim', 'prestamo', 'mascotas', 'stats', 'carros', 'carroPerfil']
 const COOLDOWN_MAX_AGE = 8 * 86_400_000
 const CACHE_MAX = 3000
 const SAVE_DELAY = 2000
@@ -278,7 +278,11 @@ export async function mergeAccounts(from: string, to: string): Promise<boolean> 
     rachas: { ...o.rachas, ...d.rachas },
     negocios: { ...o.negocios, ...d.negocios }
   }
-  for (const k of ['afk', 'gachaClaim', 'prestamo', 'mascotas']) if (!d[k] && o[k]) merged[k] = o[k]
+  for (const k of ['afk', 'gachaClaim', 'prestamo', 'mascotas', 'carroPerfil']) if (!d[k] && o[k]) merged[k] = o[k]
+  if (o.carros) {
+    merged.carros = { ...d.carros }
+    for (const [id, n] of Object.entries(o.carros)) merged.carros[id] = (merged.carros[id] || 0) + Number(n)
+  }
   if (o.profile) merged.profile = { ...o.profile, ...d.profile }
   if (o.stats) {
     const since = [d.stats?.desde, o.stats.desde].filter(Boolean)
