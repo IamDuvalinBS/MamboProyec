@@ -5,8 +5,8 @@ import { fmt } from './utils.js'
 import type { Ctx } from './types.js'
 
 // ═════════ Suerte ═════════
-const PROB_NORMAL = 0.10
-const PROB_ESPECIAL = 0.45
+const PROB_NORMAL = 0.25
+const PROB_ESPECIAL = 0.75
 const DIAS_ESPECIALES = ['12-24', '12-25', '12-29', '12-30', '12-31']
 
 export const probNavidad = () => {
