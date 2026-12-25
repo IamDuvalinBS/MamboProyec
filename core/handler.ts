@@ -11,6 +11,7 @@ import { rememberName } from './profile.js'
 import { unwrapMessage, getText, getButtonId, isOwner as ownerCheck, isDueno as duenoCheck, number, sleep } from './utils.js'
 import { log, errMsg } from './logger.js'
 import { estadoPremium } from './web.js'
+import { gastarDescarga } from './descargasSub.js'
 import type { Ctx, Msg, Sock } from './types.js'
 import { contarComando } from './estadisticas.js'
 
@@ -264,6 +265,13 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
     const turno = await entrarDescargas(sender, () => reply('⏳ Hay varias descargas en curso, tu pedido quedó en cola.'))
     if (!turno) return reply('⏳ Ya tienes una descarga en curso, espera a que termine.')
     liberar = turno
+  }
+
+  // Límite en subbots normales. spotify y play2 lo cuentan ellos al descargar (buscar es gratis)
+  const citaAlgo = !!msg.message.extendedTextMessage?.contextInfo?.quotedMessage
+  if (['mp3', 'mp3doc', 'mp4', 'mp4doc'].includes(cmd.name!) && (args.length || citaAlgo)) {
+    const aviso = await gastarDescarga(sock, ctx.isOwner)
+    if (aviso) { liberar?.(); return reply(aviso) }
   }
 
   step('ejecutando comando')

@@ -45,6 +45,13 @@ export async function estadoPremium(numero: string, forzar = false): Promise<Est
   }
 }
 
+/** ¿Aplican las ventajas premium? Los owners siempre; los demás según la página. `error` = no se pudo comprobar. */
+export async function ventajaPremium(numero: string, isOwner = false): Promise<{ premium: boolean; error: boolean; hasta: number }> {
+  if (isOwner) return { premium: true, error: false, hasta: Number.MAX_SAFE_INTEGER }
+  const e = await estadoPremium(numero)
+  return { premium: e.premium, error: !!e.error, hasta: e.hasta }
+}
+
 /** Vincula este número con la cuenta de la página usando el código que ahí se genera. */
 export async function vincularNumero(numero: string, code: string): Promise<{ ok: boolean; nombre?: string; error?: string }> {
   const digitos = numero.replace(/\D/g, '')
