@@ -25,6 +25,15 @@ export async function getProfile(jid: string): Promise<Profile> {
   return acc.profile
 }
 
+/** Suma lo gastado en compras (insignia "Gran derrochador"). Apuestas, multas y transferencias no cuentan. */
+export async function anotarGasto(jid: string, monto: number) {
+  if (!(monto > 0)) return
+  const eco = ((await getProfile(jid)).eco ||= {})
+  const stats = (eco.stats ||= {})
+  stats.gastado = (stats.gastado || 0) + monto
+  saveAccount(jid)
+}
+
 // XP necesaria para subir: nivel * 100
 export const xpRequired = (level: number) => level * 100
 

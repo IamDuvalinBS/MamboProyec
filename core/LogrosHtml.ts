@@ -87,6 +87,8 @@ footer{text-align:center;color:#62766f;font-size:11px}
 (function(){
 var D=__DATA__,tab='todo',sel=null;
 var ICONO={
+bolsa:'<path d="M5 8h14l-1 12H6zM9 10V7a3 3 0 016 0v3"/>',
+biberon:'<path d="M10 3h4v3h-4zM8 9h8v10a2 2 0 01-2 2h-4a2 2 0 01-2-2zM8 6h8v3H8zM8 13h4M8 17h4"/>',
 nieve:'<path d="M12 3v18M4.200 7.500l15.600 9M4.200 16.500l15.600-9M9 4l3 3 3-3M9 20l3-3 3 3"/>',
 vela:'<path d="M9 11h6v9H9zM12 3q4 4 0 6-4-2 0-6z"/>',
 luna:'<path d="M15 4a8 8 0 100 16 9 9 0 010-16z"/>',

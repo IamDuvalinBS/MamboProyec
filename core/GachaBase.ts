@@ -3,6 +3,7 @@
 // harem en HTML (plantilla, temas, miniaturas, botones), .rw/.c y la tienda de regalos.
 // Aquí vive la LÓGICA; los comandos (rw, c, harem, waifushop, waifucomprar, waifudar) están en src/gacha.ts.
 // Variables: HTML_BASE_URL · HTML_PORT · GACHA_HTML_SERVIDOR=0 · RENDER_EXTERNAL_URL. Miniaturas: npm i @napi-rs/canvas (opcional).
+import { anotarGasto } from './profile.js'
 import { decorarNavidad, esTemporadaNavidena, TEMA_NAVIDAD } from './NavidadHtml.js'
 import http from 'node:http'
 import crypto from 'node:crypto'
@@ -854,6 +855,7 @@ function comprarComida({ categoria, sender, account, nItem, cantidad = 1 }: {
   const total = item.precio * cantidad
   if (account.wallet < total) return { ok: false as const, error: 'saldo' as const, item, total }
   account.wallet -= total
+  void anotarGasto(sender, total)
   sumarItem(sender, claveComida(categoria, nItem), cantidad)
   return { ok: true as const, item, cantidad, total, tiene: comidaDe(sender, categoria, nItem) }
 }
