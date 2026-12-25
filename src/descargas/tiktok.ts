@@ -2,7 +2,7 @@
 // Este archivo también tiene el código que comparten ig y x (descarga a disco, envío con álbum y la fábrica de comandos):
 // instagram.ts y twitter.ts lo importan de aquí.
 //
-// Por enlace: tiktok.com directo → yt-dlp. Búsqueda: tikwm.
+// Por enlace: tiktok.com y tikwm (fotos: tikwm primero) → yt-dlp / APIs. Búsqueda: tikwm.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -276,7 +276,7 @@ const campo = (emoji: string, etiqueta: string, valor: string) => `${emoji} *${e
 
 // ───────────────────────────── TikTok ─────────────────────────────
 
-const TIKWM = 'https://www.tikwm.com' // solo para la búsqueda
+const TIKWM = 'https://www.tikwm.com'
 const absoluta = (u: any) => (!u ? '' : String(u).startsWith('/') ? `${TIKWM}${u}` : String(u))
 
 function camposTikTok(v: any, enlace: string): Campo[] {
@@ -437,9 +437,132 @@ export async function mediaConYtDlp(link: string): Promise<Media[]> {
   return [{ type: 'video', ruta, titulo: 'video', campos: [['🔗', 'Link del video', link]] }]
 }
 
+// ───────────── publicaciones de fotos (igual que en Maxi) ─────────────
+// Las fotos se convierten en un video con la música de fondo. Sin ffmpeg (o si falla) se mandan sueltas.
+const SEGUNDOS_POR_FOTO = Number(process.env.TIKTOK_SEG_FOTO) || 3
+const REFERER_TIKTOK = { Referer: 'https://www.tiktok.com/' }
+
+const ffmpeg = (bin: string, args: string[]) => new Promise<void>((resolve, reject) => {
+  const p = spawn(bin, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args], { stdio: 'ignore' })
+  const reloj = setTimeout(() => { p.kill('SIGKILL'); reject(new Error('ffmpeg tardó demasiado')) }, 3 * 60_000)
+  p.on('error', e => { clearTimeout(reloj); reject(e) })
+  p.on('exit', c => { clearTimeout(reloj); c === 0 ? resolve() : reject(new Error(`ffmpeg salió con código ${c}`)) })
+})
+
+async function fotosAVideoTikTok(o: { fotos: string[]; audioUrl?: string; campos: Campo[]; titulo: string }): Promise<Media[]> {
+  const rutas: string[] = []
+  for (const u of o.fotos.slice(0, 20)) {
+    let ruta: string | null = null
+    try {
+      ruta = await bajarATemporal([u], 'img', REFERER_TIKTOK)
+      if (tipoDeArchivo(ruta) !== 'imagen') throw new Error('no es imagen')
+      rutas.push(ruta)
+    } catch { borrar(ruta) }
+  }
+  if (!rutas.length) throw new Error('no pude bajar las fotos de esa publicación')
+
+  const sueltas = () => rutas.map((ruta, i): Media => ({ type: 'image', ruta, ...(i === 0 ? { campos: o.campos } : {}) }))
+  const bin = await rutaFfmpeg()
+  if (!bin) return sueltas()
+
+  const salida = path.join(os.tmpdir(), `ttf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.mp4`)
+  const lista = `${salida}.txt`
+  const normalizadas: string[] = []
+  let audio: string | null = null
+  try {
+    if (o.audioUrl) {
+      try {
+        audio = await bajarATemporal([o.audioUrl], 'mp3', REFERER_TIKTOK)
+        if (!['audio', 'video'].includes(tipoDeArchivo(audio))) { borrar(audio); audio = null }
+      } catch { audio = null }
+    }
+    await conCupo(async () => {
+      // Cada foto se normaliza a un jpg de 720x1280 (vienen en jpg/png/webp mezclados).
+      for (const [i, r] of rutas.entries()) {
+        const jpg = `${salida}-${i}.jpg`
+        normalizadas.push(jpg)
+        await ffmpeg(bin, ['-i', r, '-vf', 'scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:black,setsar=1', '-frames:v', '1', '-q:v', '3', jpg])
+      }
+      // La última foto se repite para que "concat" cuente su duración.
+      const lineas = normalizadas.flatMap(r => [`file '${r}'`, `duration ${SEGUNDOS_POR_FOTO}`])
+      lineas.push(`file '${normalizadas[normalizadas.length - 1]}'`)
+      fs.writeFileSync(lista, lineas.join('\n'))
+      await ffmpeg(bin, [
+        '-f', 'concat', '-safe', '0', '-i', lista,
+        ...(audio ? ['-stream_loop', '-1', '-i', audio] : ['-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo']),
+        '-vf', 'fps=30,format=yuv420p', '-map', '0:v:0', '-map', '1:a:0',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '2', '-crf', '26', '-profile:v', 'main',
+        '-c:a', 'aac', '-b:a', '128k', '-t', String(rutas.length * SEGUNDOS_POR_FOTO), '-movflags', '+faststart', salida
+      ])
+    })
+    if (fs.statSync(salida).size < 2048) throw new Error('ffmpeg generó un archivo vacío')
+    rutas.forEach(borrar)
+    return [{ type: 'video', ruta: salida, titulo: o.titulo, campos: o.campos }]
+  } catch (e) {
+    log.warn(`[redes] No pude armar el video de fotos (${primeraLinea(e)}); se mandan sueltas`)
+    borrar(salida)
+    return sueltas()
+  } finally {
+    normalizadas.forEach(borrar)
+    borrar(lista)
+    borrar(audio)
+  }
+}
+
+// tikwm entrega video y fotos. Se prueban método y dominio porque a veces responde 403.
+async function tiktokConTikwm(link: string): Promise<Media[]> {
+  let ultimo: unknown = new Error('tikwm no respondió')
+  for (const [method, base] of [['GET', TIKWM], ['POST', TIKWM], ['GET', 'https://tikwm.com'], ['POST', 'https://tikwm.com']]) {
+    try {
+      const params = new URLSearchParams({ url: link, hd: '1' })
+      const headers = { ...HEADERS, Accept: 'application/json', Origin: base, Referer: `${base}/`, 'X-Requested-With': 'XMLHttpRequest' }
+      const data = method === 'GET'
+        ? await jsonDe(`${base}/api/?${params}`, { headers })
+        : await jsonDe(`${base}/api/`, { method, body: params, headers })
+      const info = data?.code === 0 ? data.data : null
+      if (!info) throw new Error(data?.msg || 'tikwm no devolvió datos')
+      const campos = camposTikTok(info, link)
+      const titulo = tituloTikTok(info, info.id)
+      if (info.images?.length) {
+        return await fotosAVideoTikTok({ fotos: info.images.map(absoluta), audioUrl: absoluta(info.music || info.music_info?.play), campos, titulo })
+      }
+      const urls = [...new Set([info.play, info.hdplay].filter(Boolean).map(absoluta))]
+      if (!urls.length) throw new Error('tikwm no dio video ni fotos')
+      return [await bajarVideoTikTok({ type: 'video', url: urls[0], urls, titulo, campos, referer: REFERER_TIKTOK.Referer })]
+    } catch (e) {
+      ultimo = e
+      log.warn(`[redes] tikwm ${method} (${base}) falló: ${primeraLinea(e)}`)
+      await sleep(1200) // límite de 1 petición por segundo
+    }
+  }
+  throw ultimo
+}
+
+// APIs de respaldo para fotos (se cambian con TIKTOK_APIS: plantillas con {url} separadas por coma).
+const APIS_TIKTOK = (process.env.TIKTOK_APIS || 'https://api.delirius.store/download/tiktok?url={url},https://api-faa.my.id/faa/tiktok?url={url}')
+  .split(',').map(x => x.trim()).filter(Boolean)
+
+async function fotosConApis(link: string): Promise<Media[]> {
+  for (const plantilla of APIS_TIKTOK) {
+    try {
+      const data = await jsonDe(plantilla.replace('{url}', encodeURIComponent(link)))
+      const info = data?.data || data?.result || data
+      const lista: any[] = [info?.images, info?.photos, info?.slides].find(x => Array.isArray(x) && x.length) || []
+      const fotos = lista.map(x => (typeof x === 'string' ? x : enlacesDe(x)[0])).filter(Boolean)
+      if (!fotos.length) continue
+      const titulo = recortar(info?.title || info?.desc, 50) || 'tiktok'
+      const audioUrl = enlacesDe(info?.music || info?.music_info || info?.audio).find(u => !/\.(jpe?g|png|webp|heic)(\?|$)/i.test(u))
+      return await fotosAVideoTikTok({ fotos, audioUrl, titulo, campos: [['💭', 'Título', titulo], ['🔗', 'Link', link]] })
+    } catch (e) {
+      log.warn(`[redes] API de fotos falló: ${primeraLinea(e)}`)
+    }
+  }
+  throw new Error('No pude obtener las fotos de esa publicación. Intenta de nuevo en unos minutos.')
+}
+
 // Página pública del video en tiktok.com: de ahí salen el video y las fotos sin pasar por servicios de terceros.
 async function tiktokDirecto(link: string): Promise<Media[]> {
-  const res = await fetch(link, {
+  const res = await fetch(link.replace(/\/photo\/(\d+)/, '/video/$1'), { // las fotos solo traen datos en la ruta /video/
     headers: { ...HEADERS, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' },
     redirect: 'follow',
     signal: AbortSignal.timeout(20000)
@@ -465,7 +588,7 @@ async function tiktokDirecto(link: string): Promise<Media[]> {
   const referer = 'https://www.tiktok.com/'
 
   const fotos: string[] = (item.imagePost?.images || []).map((i: any) => i?.imageURL?.urlList?.[0]).filter(Boolean)
-  if (fotos.length) return fotos.map((u, i): Media => ({ type: 'image', url: u, cookie, referer, ...(i === 0 ? { campos } : {}) }))
+  if (fotos.length) return fotosAVideoTikTok({ fotos, audioUrl: item.music?.playUrl, campos, titulo: tituloTikTok(v, item.id) })
 
   // downloadAddr NO se usa: es la copia con marca de agua. Primero las variantes H.264.
   const variantesVideo: any[] = item.video?.bitrateInfo || []
@@ -482,15 +605,27 @@ async function tiktokDirecto(link: string): Promise<Media[]> {
 
 export async function obtenerMediaTikTok(linkOriginal: string): Promise<Media[]> {
   const link = await resolverEnlaceTikTok(linkOriginal)
+  const esFoto = /\/photo\/\d+/.test(link)
+  // Fotos: tikwm primero (como Maxi). Videos: tiktok.com primero, como siempre.
+  let error: unknown
+  for (const metodo of esFoto ? [tiktokConTikwm, tiktokDirecto] : [tiktokDirecto, tiktokConTikwm]) {
+    try {
+      return await metodo(link)
+    } catch (e) {
+      error = e
+      log.warn(`[redes] ${metodo.name} falló para ${link}: ${primeraLinea(e)}`)
+    }
+  }
+  if (esFoto) return fotosConApis(link) // yt-dlp no soporta publicaciones de fotos
   try {
-    return await tiktokDirecto(link) // página de tiktok.com: video y fotos sin marca
+    return await mediaConYtDlp(link)
   } catch (e) {
-    log.warn(`[redes] tiktok.com directo falló para ${link}: ${primeraLinea(e)}`)
-    return mediaConYtDlp(link) // respaldo (solo videos)
+    log.warn(`[redes] yt-dlp falló: ${primeraLinea(e)}`)
+    return fotosConApis(link).catch(() => { throw e ?? error }) // enlace /video/ que en realidad era de fotos
   }
 }
 
-// La búsqueda es lo único que usa tikwm: tiktok.com no deja buscar sin sesión.
+// La búsqueda usa tikwm: tiktok.com no deja buscar sin sesión.
 async function buscarTikTok(consulta: string, cantidad: number): Promise<Media[]> {
   const params = new URLSearchParams({ keywords: consulta, count: String(Math.min(30, cantidad + 5)), cursor: '0', web: '1', hd: '1' })
   const data = await jsonDe(`${TIKWM}/api/feed/search`, { method: 'POST', body: params }).catch(() => null)
