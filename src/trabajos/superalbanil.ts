@@ -1,3 +1,4 @@
+import { anotarGasto } from '../../core/profile.js'
 import { card } from '../../core/style.js'
 import { fmt, money, pick, rand, tag } from '../../core/utils.js'
 import { saveAccount } from '../../core/database.js'
@@ -224,6 +225,7 @@ const reparar = {
     e.reps[a.id] = r + 1
     e.energia -= en
     account.wallet -= c
+    void anotarGasto(sender, c)
     saveAccount(sender)
     await reply(card({
       emoji: '🔧', title: 'REPARACIÓN HECHA',

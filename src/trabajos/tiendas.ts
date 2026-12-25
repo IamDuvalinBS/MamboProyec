@@ -1,6 +1,6 @@
 import { card } from '../../core/style.js'
 import { fmt, money } from '../../core/utils.js'
-import { getProfile } from '../../core/profile.js'
+import { getProfile, anotarGasto } from '../../core/profile.js'
 import { col, flushAccounts, saveAccount } from '../../core/database.js'
 import type { Plugin } from '../../core/types.js'
 
@@ -134,6 +134,7 @@ export function crearTienda(c: ConfigTienda): Plugin[] {
         const costo = a.precio * cantidad
         if (account.wallet < costo) return reply(`⚠️ Fondos insuficientes. Cuesta *${money(costo)}* y tienes *${money(account.wallet)}* en mano. Usa *.retirar* para sacar del banco.`)
         account.wallet -= costo
+        void anotarGasto(sender, costo)
         e.inv[a.id] = a.tipo === 'permanente' ? 1 : (e.inv[a.id] || 0) + cantidad * (a.tipo === 'durable' ? a.usos || 1 : 1)
         saveAccount(sender)
         await reply(card({
