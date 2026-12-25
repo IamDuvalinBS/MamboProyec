@@ -1281,7 +1281,11 @@ class ErrorDeImagen extends Error {}
 async function enviarPersonaje({ reply, personaje, titulo, lineasExtra = [], mentions = [], permitirSinImagen = true }: {
   reply: Ctx['reply']; personaje: PersonajeTirada; titulo?: string; lineasExtra?: string[]; mentions?: string[]; permitirSinImagen?: boolean
 }) {
-  const cabecera = bloqueCabecera(personaje.categoria, titulo, lineasExtra)
+  // Las navideñas salen con su propio encabezado
+  const navidena = !!personaje.meta?.navidad
+  const cabecera = navidena
+    ? bloqueCabecera(personaje.categoria, '🎄 ¡WAIFU NAVIDEÑA! 🎄', ['❄️ 🎅 *Edición de colección navideña* 🎁 ❄️', ...lineasExtra])
+    : bloqueCabecera(personaje.categoria, titulo, lineasExtra)
   const { principal, resto } = repartirBloques([cabecera, ...bloquesDePersonaje(personaje, personaje.nivelInicial ?? NIVEL_INICIAL)])
   const enviarResto = async () => { if (resto) await reply({ text: resto, mentions }) }
 

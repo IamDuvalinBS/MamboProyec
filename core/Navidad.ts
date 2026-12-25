@@ -1,6 +1,6 @@
 // Sección navideña del gacha: waifus sacadas de Danbooru (tag merry_christmas).
 // Se guardan como waifus normales (se reclaman con .c y salen en .harem), marcadas con meta.navidad.
-import { gachaListo, filasPersonajes, personajePorClave, crearPersonajeNuevo, propietarios, personajeAleatorio, encabezado } from './GachaBase.js'
+import { gachaListo, filasPersonajes, personajePorClave, crearPersonajeNuevo, propietarios, personajeAleatorio, encabezado, reclamar } from './GachaBase.js'
 import { fmt } from './utils.js'
 import type { Ctx } from './types.js'
 
@@ -90,6 +90,26 @@ export async function obtenerWaifu() {
     }
   }
   return personajeAleatorio('waifu', { soloLibres: true })
+}
+
+/** Canasta navideña: entrega hasta `n` waifus navideñas libres y devuelve las que sí pudo dar. */
+export async function regalarNavidenas(usuario: string, n: number) {
+  const dadas: { id: number; nombre: string; serie?: string }[] = []
+  for (let i = 0; i < n * 3 && dadas.length < n; i++) {
+    let w: any = null
+    try {
+      w = await nuevaNavidena()
+    } catch (err) {
+      console.warn('[navidad]', (err as Error).message)
+    }
+    if (!w) {
+      // Danbooru falló o no hay nuevas: una navideña libre que ya esté en la base
+      const libres = navidenas().filter(x => !propietarios(x.id).length)
+      w = libres[Math.floor(Math.random() * libres.length)]
+    }
+    if (w && reclamar(usuario, w) === 'ok') dadas.push(w)
+  }
+  return dadas
 }
 
 // ═════════ .navidad ═════════
