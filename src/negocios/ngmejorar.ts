@@ -1,3 +1,4 @@
+import { anotarGasto } from '../../core/profile.js'
 import { card } from '../../core/style.js'
 import { saveAccount } from '../../core/database.js'
 import { money, formatTime } from '../../core/utils.js'
@@ -54,6 +55,7 @@ export default {
     }
 
     account.wallet -= costo
+    void anotarGasto(sender, costo)
     if (Math.random() < PROB_MEJORA[idx]) {
       n.nivel++
       saveAccount(sender)

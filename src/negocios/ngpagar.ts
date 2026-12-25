@@ -1,3 +1,4 @@
+import { anotarGasto } from '../../core/profile.js'
 import { card } from '../../core/style.js'
 import { saveAccount } from '../../core/database.js'
 import { money } from '../../core/utils.js'
@@ -35,6 +36,7 @@ export default {
       }
     }
     account.wallet -= total
+    void anotarGasto(sender, total)
     saveAccount(sender)
 
     await reply(card({

@@ -1,3 +1,4 @@
+import { anotarGasto } from '../../core/profile.js'
 import { card } from '../../core/style.js'
 import { money, moneySigned } from '../../core/utils.js'
 import { saveAccount } from '../../core/database.js'
@@ -181,6 +182,7 @@ export default {
     }
 
     account.wallet -= def.precio
+    void anotarGasto(sender, def.precio)
     account.negocios[def.clave] = nuevoNegocio()
     saveAccount(sender)
 
