@@ -144,7 +144,8 @@ const RECUERDA = 15 // no repite los últimos 15 archivos de cada carpeta
 const recientes = new Map<string, string[]>()
 
 // Reserva (como en keke): archivos ya bajados y convertidos para responder al instante
-const RESERVA = 2
+const RESERVA = 1 // por carpeta: son archivos completos en RAM
+const PRECARGAR_AL_INICIO = process.env.NSFW_PRECARGA === '1'
 const reservas = new Map<string, Listo[]>()
 const llenando = new Set<string>()
 const vistosDe = (id: string) => recientes.get(id) ?? recientes.set(id, []).get(id)!
@@ -195,6 +196,7 @@ const nsfw: Plugin = {
   description: 'Un archivo +18 al azar de cualquiera de las carpetas (solo premium)',
   premium: true,
   async start() {
+    if (!PRECARGAR_AL_INICIO) return // cada carpeta se precarga después de su primer uso
     for (const c of CARPETAS) await llenar(c)
   },
   run: ctx => mandar(ctx, pick(CARPETAS))
