@@ -34,7 +34,7 @@ function lanzar() {
     cwd: RAIZ,
     stdio: 'inherit',
     // 8 hilos en vez de 4 para disco, DNS y compresión: así una descarga lenta no atrasa las respuestas
-    env: { UV_THREADPOOL_SIZE: '8', ...process.env, MAMBO_SUPERVISADO: '1' }
+    env: { UV_THREADPOOL_SIZE: '8', MALLOC_ARENA_MAX: '2', ...process.env, MAMBO_SUPERVISADO: '1' }
   })
   hijo.on('error', err => {
     console.log('No pude arrancar el bot:', err.message)

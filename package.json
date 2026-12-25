@@ -6,7 +6,7 @@
   "type": "module",
   "main": "index.ts",
   "scripts": {
-    "start": "tsx supervisor.ts",
+    "start": "node --import tsx supervisor.ts",
     "dev": "HOT_RELOAD=true tsx index.ts",
     "directo": "tsx index.ts",
     "typecheck": "tsc --noEmit"
