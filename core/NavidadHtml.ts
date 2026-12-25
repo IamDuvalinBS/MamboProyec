@@ -35,13 +35,16 @@ html{background:#06301f}
 .luces i:nth-child(4n+3){background:#3ddc73;animation-delay:.6s}
 .luces i:nth-child(4n){background:#4aa8ff;animation-delay:.9s}
 @keyframes brilla{from{opacity:.35}to{opacity:1;box-shadow:0 0 9px 2px currentColor}}
-.gorro{position:absolute;top:-14px;left:2px;font-size:24px;transform:rotate(-20deg);z-index:3}
 .cab,.det,.sec{border-color:#d9a400}
 .cab::after{content:'';position:absolute;left:14px;right:14px;bottom:-3px;height:7px;border-radius:6px;background:repeating-linear-gradient(45deg,#d11f3a 0 8px,#fff 8px 16px)}
 .cab .tit b{color:#b3122e;font-family:Georgia,serif}
 .cuenta{margin:0 0 10px;padding:7px 10px;text-align:center;font-weight:900;color:#fff6d5;border:2px dashed #ffd43b;border-radius:14px;background:rgba(0,0,0,.22)}
-.trineo{position:fixed;top:4px;left:-110px;font-size:22px;white-space:nowrap;z-index:25;pointer-events:none;animation:vuelo 12s linear infinite}
-@keyframes vuelo{0%{transform:translate(0,16px)}50%{transform:translate(70vw,0) rotate(-4deg)}75%,100%{transform:translate(130vw,10px)}}
+.cielo{margin:0 0 10px;border:3px solid #d9a400;border-radius:18px;overflow:hidden;background:linear-gradient(#0b1a40,#142b5c)}
+.cielo svg{display:block;width:100%;height:auto}
+.vuelo{animation:vuelo 9s linear infinite}
+@keyframes vuelo{from{transform:translateX(-290px)}to{transform:translateX(370px)}}
+.flota{animation:flota 1.4s ease-in-out infinite alternate}
+@keyframes flota{from{transform:translateY(3px)}to{transform:translateY(-5px)}}
 .det .hero{padding-bottom:30px}
 .det .hero::before{content:'🎄';position:absolute;left:8px;bottom:14px;font-size:44px}
 .det .hero::after{content:'⛄';position:absolute;right:8px;bottom:14px;font-size:38px}
@@ -67,13 +70,12 @@ ${audio ? `<button class="musica" id="mus">🔇</button>` : ''}
 (function(){
 var b=document.body;b.className='navi';
 var l=document.createElement('div');l.className='luces';l.innerHTML=new Array(15).join('<i></i>');b.insertBefore(l,b.firstChild);
-var t=document.createElement('div');t.className='trineo';t.textContent='✨ 🛷🎅 🦌🦌';b.appendChild(t);
+var t=document.createElement('div');t.className='cielo';t.innerHTML='<svg viewBox="0 0 360 150" xmlns="http://www.w3.org/2000/svg"><defs><g id="reno"><path d="M8 24L2 38M16 26L12 40M36 25L46 35M42 22L54 29" stroke="#7a4522" stroke-width="3.5" stroke-linecap="round" fill="none"/><ellipse cx="25" cy="20" rx="21" ry="10" fill="#b9713a"/><path d="M38 17L47 2L55 7L47 23Z" fill="#b9713a"/><ellipse cx="55" cy="4" rx="10" ry="7" fill="#c47d43"/><circle cx="64" cy="5" r="2.6" fill="#d11f3a"/><circle cx="56" cy="2" r="1.4" fill="#1b1008"/><path d="M50 -2L45 -18M47 -10L39 -13M46 -14L50 -21M55 -2L58 -17M57 -10L64 -15" stroke="#6b3a1c" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M4 16L-3 11L5 22Z" fill="#f3dcc0"/><path d="M37 13L43 28" stroke="#d11f3a" stroke-width="3.5"/><circle cx="41" cy="23" r="2.6" fill="#ffd43b"/></g></defs><circle cx="180" cy="72" r="66" fill="#fff" opacity=".12"/><circle cx="180" cy="72" r="56" fill="#dff6ff"/><circle cx="160" cy="50" r="10" fill="#c4e8f7"/><circle cx="205" cy="90" r="14" fill="#c4e8f7"/><circle cx="170" cy="103" r="6" fill="#c4e8f7"/><g fill="#fff"><circle cx="22" cy="24" r="1.6"/><circle cx="70" cy="12" r="1"/><circle cx="96" cy="128" r="1.4"/><circle cx="268" cy="18" r="1.6"/><circle cx="338" cy="60" r="1.2"/><circle cx="310" cy="132" r="1"/><path d="M52 40l2 7 7 2-7 2-2 7-2-7-7-2 7-2zM296 38l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></g><path d="M0 118q14-18 34-8 12-18 34-4 22-2 24 14H0zM262 138q12-18 32-10 14-20 36-4 24-4 30 14z" fill="#1d3b6e"/><g class="vuelo"><g class="flota"><path d="M58 80Q120 98 150 78T218 62" stroke="#d11f3a" stroke-width="1.8" fill="none"/><use href="#reno" transform="translate(130 66)"/><use href="#reno" transform="translate(200 48)"/><ellipse cx="20" cy="66" rx="14" ry="17" fill="#c9702f" transform="rotate(-20 20 66)"/><path d="M14 51l8-6 4 8z" fill="#c9702f"/><path d="M30 84Q30 58 46 58T60 84Z" fill="#d11f3a"/><path d="M45 72L60 79" stroke="#d11f3a" stroke-width="7" stroke-linecap="round"/><circle cx="61" cy="80" r="3.5" fill="#1b1008"/><circle cx="47" cy="50" r="9" fill="#f5c6a0"/><path d="M38 52Q40 72 50 68Q62 64 56 52Q48 58 38 52Z" fill="#fff"/><circle cx="50" cy="48" r="1.3" fill="#1b1008"/><circle cx="55" cy="51" r="2.2" fill="#e99a86"/><path d="M37 45Q42 28 58 43Z" fill="#d11f3a"/><path d="M37 45Q34 34 27 38" stroke="#d11f3a" stroke-width="6" fill="none" stroke-linecap="round"/><circle cx="26" cy="39" r="4" fill="#fff"/><rect x="36" y="42" width="23" height="6" rx="3" fill="#fff"/><path d="M6 70Q18 66 22 78H56Q60 70 70 70Q70 100 52 100H20Q6 96 6 70Z" fill="#b3122e" stroke="#ffc31f" stroke-width="3"/><path d="M22 100v8M50 100v8M8 108H62Q80 108 76 94" stroke="#ffc31f" stroke-width="3.5" fill="none" stroke-linecap="round"/></g></g></svg>';var r0=document.querySelector('.res');if(r0)r0.parentNode.insertBefore(t,r0);
 var p=new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',month:'numeric',day:'numeric'}).format(new Date()).split('/').map(Number),mes=p[0],dia=p[1];
 var txt=mes===12&&dia<24?'🎄 Faltan '+(25-dia)+' días para Navidad':mes===12&&dia===24?'🌟 ¡Hoy es Nochebuena! 🌟':mes===12&&dia===25?'🎅 ¡Feliz Navidad! 🎁':'🥂 ¡Felices fiestas!';
 var k=document.createElement('div');k.className='cuenta';k.textContent=txt;var res=document.querySelector('.res');if(res)res.parentNode.insertBefore(k,res);
 for(var i=0;i<28;i++){var c=document.createElement('span');c.className='copo';c.textContent=['❄','❅','•'][i%3];c.style.left=Math.random()*100+'%';c.style.fontSize=(9+Math.random()*13)+'px';c.style.animationDuration=(6+Math.random()*8)+'s';c.style.animationDelay=(-Math.random()*12)+'s';b.appendChild(c)}
 var logo=document.getElementById('logo');if(logo)logo.textContent='🎄';
-var cab=document.querySelector('.cab');if(cab){var g=document.createElement('span');g.className='gorro';g.textContent='🎅';cab.appendChild(g)}
 var m=document.getElementById('mus');if(!m)return;
 var B64='${audio}',AC=window.AudioContext||window.webkitAudioContext,ctx=null,buf=null,fuente=null,apagado=false;
 function datos(){var bin=atob(B64),u=new Uint8Array(bin.length),i;for(i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u.buffer}

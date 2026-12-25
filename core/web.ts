@@ -6,6 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { log, errMsg } from './logger.js'
+import { getProfile } from './profile.js'
+import { saveAccount } from './database.js'
 
 export const WEB_API = (process.env.MAMBO_ASSETS_URL || 'https://mamboweb.iamduvalin-43c.workers.dev').replace(/\/+$/, '')
 export const WEB_KEY = process.env.MAMBO_ASSETS_KEY || 'mb_3gsbwg3hxqfzr7y4vsqqwe66'
@@ -28,6 +30,24 @@ const CACHE_NO = 20_000 // no premium: solo 20 s, para que al reclamarlo en la p
 const cache = new Map<string, { at: number; v: EstadoPremium }>()
 
 export async function estadoPremium(numero: string, forzar = false): Promise<EstadoPremium> {
+  const web = await premiumDeLaPagina(numero, forzar)
+  // Premium regalado por el bot (canasta navideña): vale aunque la página no responda
+  const regalo = Number((await getProfile(cuentaDe(numero))).premiumRegalo) || 0
+  if (regalo <= Date.now()) return web
+  return { vinculado: web.vinculado, premium: true, hasta: Math.max(regalo, web.premium ? web.hasta : 0) }
+}
+
+const cuentaDe = (numero: string) => `${numero.replace(/\D/g, '')}@s.whatsapp.net`
+
+/** Regala premium desde el bot y devuelve hasta cuándo dura. */
+export async function regalarPremium(numero: string, ms: number): Promise<number> {
+  const p = await getProfile(cuentaDe(numero))
+  p.premiumRegalo = Math.max(Date.now(), Number(p.premiumRegalo) || 0) + ms
+  saveAccount(cuentaDe(numero))
+  return p.premiumRegalo
+}
+
+async function premiumDeLaPagina(numero: string, forzar: boolean): Promise<EstadoPremium> {
   const digitos = numero.replace(/\D/g, '')
   const hit = cache.get(digitos)
   if (!forzar && hit && Date.now() - hit.at < (hit.v.premium ? CACHE_SI : CACHE_NO)) return hit.v
