@@ -760,7 +760,7 @@ async function descartarIntentosIncompletos(numero: string) {
 }
 
 /** Crea el subbot de `numeroCrudo` y devuelve el código de vinculación (`codigo`) y, más tarde, si quedó conectado (`conectado`). */
-export async function solicitarCodigo(numeroCrudo: string, dueno: string) {
+export async function solicitarCodigo(numeroCrudo: string, dueno: string, prem = false) {
   const numero = canonico(numeroCrudo)
   if (!sesionesDisponibles()) throw new Error('sin_mongo')
   await descartarIntentosIncompletos(numero)
@@ -790,7 +790,7 @@ export async function solicitarCodigo(numeroCrudo: string, dueno: string) {
   G.subs.set(numero, entrada)
 
   try {
-    await guardarMetaSub(numero, { dueno })
+    await guardarMetaSub(numero, { dueno, ...(prem ? { prem: true } : {}) })
     G.cacheGuardados = null
     await conectar(numero)
   } catch (err) {
@@ -873,7 +873,8 @@ const codeCmd = {
   aliases: ['subbot'],
   description: 'Genera un código para convertir tu número en subbot',
   usage: '<tu número>',
-  async run({ sock, from, sender, text, msg, reply, account, save, isOwner, usedPrefix: p }: Ctx) {
+  async run({ sock, from, sender, text, msg, reply, account, save, isOwner, usedPrefix: p, cmd }: Ctx) {
+    const prem = cmd?.name === 'codeprem'
     if (!(await puedeUsarCode(sender, isOwner))) return reply(denied(`Por ahora *${p}code* solo lo pueden usar los usuarios con permiso. Pídeselo a un owner.`))
 
     // Acepta "+52 1 55 1234 5678", "(55) 1234-5678", 5215512345678, 525512345678…
@@ -895,16 +896,22 @@ const codeCmd = {
     let pedido: Awaited<ReturnType<typeof solicitarCodigo>>
     let codigo: string
     try {
-      pedido = await solicitarCodigo(numero, sender)
+      pedido = await solicitarCodigo(numero, sender, prem)
       codigo = await pedido.codigo
     } catch (err) {
       liberarEspera()
+      // Ya tenía subbot: .codeprem lo convierte en premium sin volver a vincular
+      const suyo = prem && errMsg(err) === 'ya_existe' ? await subDeUsuario(sender) : null
+      if (suyo && mismoNumero(suyo, numero)) {
+        await guardarMetaSub(suyo, { prem: true })
+        return reply('💎 Tu subbot ahora es premium: descargas ilimitadas mientras tu premium esté activo.')
+      }
       return reply(warn(ERRORES[errMsg(err)] || 'No se pudo generar el código. Verifica que el número esté bien escrito e intenta nuevamente.'))
     }
 
     const texto = card({
       emoji: '✨',
-      title: 'CODE - VINCULACIÓN',
+      title: prem ? 'CODE PREMIUM - VINCULACIÓN' : 'CODE - VINCULACIÓN',
       story: 'Sigue estos pasos para conectar tu socket a través de tu número.',
       lines: [
         `// Usa *${p}code* para crear un código y luego *copia el código.*`,
@@ -940,6 +947,16 @@ const codeCmd = {
       return sock.sendMessage(from, { text: final }).catch(() => {})
     })
   }
+} satisfies Plugin
+
+// ───────────── Comando .codeprem ─────────────
+// Igual que .code, pero el subbot queda sin límite de descargas mientras el premium siga activo.
+const codepremCmd = {
+  ...codeCmd,
+  name: 'codeprem',
+  aliases: ['subbotprem'],
+  premium: true,
+  description: 'Subbot premium con descargas ilimitadas (solo premium)'
 } satisfies Plugin
 
 // ───────────── Comando .stopsub ─────────────
@@ -1020,4 +1037,4 @@ const arranque = {
   }
 } satisfies Plugin
 
-export default [codeCmd, stopsubCmd, arranque] satisfies Plugin[]
+export default [codeCmd, codepremCmd, stopsubCmd, arranque] satisfies Plugin[]
