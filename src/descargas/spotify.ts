@@ -71,9 +71,9 @@ export async function downloadSpotify(link: string): Promise<Song> {
 // Enlace de Spotify de una canción por nombre. Se revisa la respuesta completa buscando el primer open.spotify.com/track/<id>.
 async function findSpotifyLink(text: string): Promise<string | null> {
   const q = encodeURIComponent(text)
-  const searchers: [string, string][] = [
+    const searchers: [string, string][] = [
     ['StellarWA', `https://api.stellarwa.xyz/search/spotify?query=${q}&key=${SPOTIFY_KEY}`],
-    ['Delirius', `https://api.delirius.online/search/spotify?q=${q}&limit=5`]
+    ['Delirius', `https://api.delirius.store/search/spotify?q=${q}&limit=5`]
   ]
   for (const [name, url] of searchers) {
     try {
