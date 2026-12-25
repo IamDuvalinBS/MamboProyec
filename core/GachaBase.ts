@@ -3,7 +3,7 @@
 // harem en HTML (plantilla, temas, miniaturas, botones), .rw/.c y la tienda de regalos.
 // Aquí vive la LÓGICA; los comandos (rw, c, harem, waifushop, waifucomprar, waifudar) están en src/gacha.ts.
 // Variables: HTML_BASE_URL · HTML_PORT · GACHA_HTML_SERVIDOR=0 · RENDER_EXTERNAL_URL. Miniaturas: npm i @napi-rs/canvas (opcional).
-import { decorarNavidad, esTemporadaNavidena } from './NavidadHtml.js'
+import { decorarNavidad, esTemporadaNavidena, TEMA_NAVIDAD } from './NavidadHtml.js'
 import http from 'node:http'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -1822,20 +1822,14 @@ async function enviarHtmlEmbebido({ sock, from, titulo, html, pestana = "ABRIR",
     return false;
   }
 }
-/**
- * Tarjeta con botón que abre un HTML publicado. Estilo Meta AI: texto corto + botón.
- * siguiente: texto del comando de la página siguiente, o null.
- */
-async function enviarBotonHtml({ sock, from, msg, texto, footer, titulo, url, siguiente }: {
-  sock: Sock; from: string; msg: Msg; texto: string; footer?: string; titulo?: string; url?: string | null; siguiente?: string | null
+/** Tarjeta con botón que abre un HTML publicado. Estilo Meta AI: texto corto + botón. */
+async function enviarBotonHtml({ sock, from, msg, texto, footer, titulo, url }: {
+  sock: Sock; from: string; msg: Msg; texto: string; footer?: string; titulo?: string; url?: string | null
 }): Promise<boolean> {
   if (!url) return false;
   const botones: BotonNativo[] = [
     { name: "cta_url", params: { display_text: "Abrir colección", url, merchant_url: url } }
   ];
-  if (siguiente) {
-    botones.push({ name: "quick_reply", params: { display_text: "Siguiente ▶", id: siguiente } });
-  }
   return enviarNativeFlow({ sock, from, msg, texto, footer: footer || titulo || "", botones });
 }
 
@@ -2080,7 +2074,7 @@ var CCH={'Tank':'#8e3b5a','Assassin':'#5a1fa8','Marksman':'#a85a0a','Sniper':'#a
 var RC={'Común':'#8d97a8','Rara':'#2fa36b','Súper rara':'#2d8cf0','Épica':'#9b4dea','Mítica':'#e0344f','Legendaria':'#f59e0b','Ultra legendaria':'#ec4899'};
 var FR=H?C.frH:C.fr;
 var EM=H?C.emH:C.em;
-var PER=9,fil='',pag=0,libro=false,BOC={},tb=0,sel=D.items.length?D.items[0].id:0;
+var PER=9,fil='',pag=D.pag||0,libro=false,BOC={},tb=0,sel=D.items.length?(D.items[pag*PER]||D.items[0]).id:0;
 var MX=null,WS='',seccionSellos=false;
 function $(i){return document.getElementById(i)}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
@@ -2116,7 +2110,7 @@ $('pb').style.width=Math.max(2,Math.round(D.n/D.total*100))+'%';
 $('pb').style.background='linear-gradient(90deg,var(--acc),var(--acc2))';
 $('pt').textContent=D.n+' / '+D.total;
 $('rar').innerHTML=(D.sellos?'<button class="rc sl'+(seccionSellos?' on':'')+'" data-sl="1">🔖 Sellos '+D.sellos.n+'</button>':'')+D.rarezas.map(function(r){return '<span class="rc" style="--c:'+rcol(r.n)+'">'+esc(r.n)+' '+r.c+'</span>'}).join('');
-$('pie').innerHTML=(D.partes>1?'Parte '+D.parte+' de '+D.partes+' · usa <b>'+C.cmd+' '+(D.parte%D.partes+1)+'</b> para ver otra<br>':'')+'__FIRMA__'}
+$('pie').innerHTML=(D.n>PER?'Usa <b>'+C.cmd+' &lt;página&gt;</b> para ir directo a otra<br>':'')+'__FIRMA__'}
 function filtros(){
 var c={},k,h='<button class="ch'+(fil?'':' on')+'" data-f="">Todos '+D.items.length+'</button>';
 D.items.forEach(function(it){var k=it.clase;if(!c[k])c[k]={n:it.claseN,c:0};c[k].c++});
@@ -2306,6 +2300,7 @@ async function miniaturaDe(c: Pick<Personaje, 'categoria' | 'id' | 'img' | 'nomb
 // ═════════ .harem ═════════
 const POR_PAGINA = 15
 const POR_PARTE_HTML = 36
+const POR_PAGINA_HTML = 9 // igual que PER en la plantilla
 const PRESUPUESTO_MINIATURAS_MS = Number(process.env.GACHA_T_MINIATURAS_MS) || 20_000
 
 function claseDe(c: PersonajeDeUsuario, categoria: string, series: Map<string, number>) {
@@ -2321,7 +2316,10 @@ async function enviarColeccionHtml({ sock, from, msg, categoria, dueno, p, pagin
 }): Promise<boolean> {
   const cat = CAT[categoria]
   const partes = Math.max(1, Math.ceil(todos.length / POR_PARTE_HTML))
-  const parte = Math.min(Math.max(1, pagina || 1), partes)
+  const totalPaginas = Math.max(1, Math.ceil(todos.length / POR_PAGINA_HTML))
+  const numPagina = Math.min(Math.max(1, pagina || 1), totalPaginas)
+  const porParte = POR_PARTE_HTML / POR_PAGINA_HTML
+  const parte = Math.ceil(numPagina / porParte)
   const trozo = todos.slice((parte - 1) * POR_PARTE_HTML, parte * POR_PARTE_HTML)
 
   const imagenes: string[] = new Array(trozo.length).fill('')
@@ -2340,9 +2338,12 @@ async function enviarColeccionHtml({ sock, from, msg, categoria, dueno, p, pagin
   const tema = TEMAS_COLECCION[categoria] || TEMAS_COLECCION.brawler
   const valorTxt = money(todos.reduce((a, c) => a + c.valor, 0))
 
+  const navidad = categoria === 'waifu' && esTemporadaNavidena()
+
   const datos = {
     halloween: false,
-    cfg: { ...tema, sinNivel: !conNivel },
+    pag: (numPagina - 1) % porParte,
+    cfg: { ...tema, ...(navidad ? TEMA_NAVIDAD : {}), sinNivel: !conNivel },
     nombre: msg?.pushName || arroba(dueno),
     n,
     total: Math.max(n, contarPersonajes(categoria)),
@@ -2369,25 +2370,15 @@ async function enviarColeccionHtml({ sock, from, msg, categoria, dueno, p, pagin
   }
 
   const base = htmlColeccionGeneral(datos)
-  const html = categoria === 'waifu' && esTemporadaNavidena() ? decorarNavidad(base) : base
+  const html = navidad ? decorarNavidad(base) : base
   const encabezadoCol = `${cat.emoji} ${titulo || cat.tituloColeccion}`
 
   // Igual que MaxiProyec: la colección se abre dentro del chat (HTML embebido), sin mandarte a una página web.
   // La página con el botón "Abrir colección" queda solo de respaldo si el HTML embebido falla.
   // Para volver al comportamiento de antes (primero la página): GACHA_HTML_PAGINA=1
   const embeber = () => enviarHtmlEmbebido({ sock, from, msg, titulo: encabezadoCol, html, pestana: 'MI COLECCIÓN' })
-  const siguiente = parte < partes && !ajena ? `${p}${cat.coleccionCmd} ${parte + 1}` : null
 
   if (!COLECCION_EN_PAGINA && await embeber()) {
-    // Con varias páginas: un botón "Siguiente" para pasar a la próxima sin escribir el comando
-    if (siguiente) {
-      await enviarNativeFlow({
-        sock, from, msg,
-        texto: `> Página ${parte} de ${partes}`,
-        footer: encabezadoCol,
-        botones: [{ name: 'quick_reply', params: { display_text: 'Siguiente ▶', id: siguiente } }]
-      }).catch(() => {})
-    }
     return true
   }
 
@@ -2396,7 +2387,7 @@ async function enviarColeccionHtml({ sock, from, msg, categoria, dueno, p, pagin
     const resumen = [
       `*${encabezadoCol}*`,
       `> ${n} ${n === 1 ? cat.unidad : cat.unidades} · ${valorTxt}`,
-      `> Página ${parte} de ${partes}`,
+      `> Página ${numPagina} de ${totalPaginas}`,
       ...(pista ? [`> ${pista}`] : [])
     ].join('\n')
     const enviado = await enviarBotonHtml({
@@ -2404,8 +2395,7 @@ async function enviarColeccionHtml({ sock, from, msg, categoria, dueno, p, pagin
       texto: resumen,
       footer: ajena ? 'Toca el botón para abrir su colección' : 'Toca el botón para abrir tu colección',
       titulo: encabezadoCol,
-      url,
-      siguiente
+      url
     })
     if (enviado) return true
   }
