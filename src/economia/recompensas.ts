@@ -1,6 +1,7 @@
 import { card, waitText } from '../../core/style.js'
 import { useCooldown } from '../../core/database.js'
 import { money, pick, rand } from '../../core/utils.js'
+import { ventajaPremium } from '../../core/web.js'
 import type { Plugin } from '../../core/types.js'
 
 // ═════════ Recompensas ═════════
@@ -39,6 +40,7 @@ const semanalCmd = {
 
 const DAY = 86_400_000
 const BONUS_CHANCE = 0.15
+const BONUS_CHANCE_PREMIUM = BONUS_CHANCE * 2
 
 const STORIES = [
   'Encontraste un cofre sellado en un almacén abandonado.',
@@ -52,17 +54,19 @@ const cofreCmd = {
   name: 'cofre',
   aliases: ['chest'],
   description: 'Abre un cofre misterioso (cada 24 horas)',
-  async run({ sender, account, save, reply }) {
+  async run({ sender, number, isOwner, account, save, reply }) {
+    const vip = await ventajaPremium(number, isOwner) // antes del cooldown
     const left = useCooldown(sender, account, 'cofre', DAY)
     if (left) return reply(waitText(left))
 
     const base = rand(500, 5000)
-    const bonus = Math.random() < BONUS_CHANCE ? rand(500, 2500) : 0
+    const bonus = Math.random() < (vip.premium ? BONUS_CHANCE_PREMIUM : BONUS_CHANCE) ? rand(500, 2500) : 0
     account.wallet += base + bonus
     save()
 
     const lines = [`🪙 *CONTENIDO::* +${money(base)}`]
     if (bonus) lines.push(`🌟 *BONUS ESPECIAL::* +${money(bonus)}`)
+    if (vip.premium) lines.push('💎 *PREMIUM::* doble probabilidad de bonus')
 
     await reply(
       card({

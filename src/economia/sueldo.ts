@@ -3,6 +3,7 @@ import { getProfile } from '../../core/profile.js'
 import { card } from '../../core/style.js'
 import { money } from '../../core/utils.js'
 import type { Plugin } from '../../core/types.js'
+import { ventajaPremium } from '../../core/web.js'
 
 // ═════════ Código compartido (c-carrera) ═════════
 // Carrera laboral: jornadas, racha de días, faltas, sueldo semanal y maestría de oficios.
@@ -216,7 +217,7 @@ export type CobroSueldo =
   | { ok: true; bruto: number; faltas: number; pct: number; descuento: number; neto: number; racha: number }
 
 /** Cobra el sueldo si ya pasaron 7 días desde el último cobro. */
-export async function cobrarSueldo(jid: string): Promise<CobroSueldo> {
+export async function cobrarSueldo(jid: string, factor = 1): Promise<CobroSueldo> {
   const u = await estadoDe(jid)
   if (!u) return { ok: false, motivo: 'sin_datos' }
   const hoy = numeroDeDia()
@@ -227,7 +228,7 @@ export async function cobrarSueldo(jid: string): Promise<CobroSueldo> {
   const bruto = u.acumulado
   const pct = descuentoFaltas(u.faltas)
   const descuento = Math.round((bruto * pct) / 100)
-  const neto = bruto - descuento
+  const neto = (bruto - descuento) * factor
   const resultado = { ok: true as const, bruto, faltas: u.faltas, pct, descuento, neto, racha: u.racha }
 
   if (neto > 0) await addCoins(jid, neto)
@@ -296,7 +297,7 @@ function vistaEstado(r: ResumenCarrera) {
   })
 }
 
-function vistaCobro(c: Extract<CobroSueldo, { ok: true }>) {
+function vistaCobro(c: Extract<CobroSueldo, { ok: true }>, doble = false) {
   if (c.bruto <= 0) {
     return card({
       emoji: '💼',
@@ -314,6 +315,7 @@ function vistaCobro(c: Extract<CobroSueldo, { ok: true }>) {
     lines: [
       `📄 *Sueldo bruto* ›› ${money(c.bruto)}`,
       c.faltas ? `🚫 *Faltas (${c.faltas})* ›› -${c.pct}% = -${money(c.descuento)}` : '✅ *Faltas* ›› ninguna, ¡sin descuentos!',
+      ...(doble ? ['💎 *Premium* ›› sueldo doble (x2)'] : []),
       `💵 *Cobraste* ›› +${money(c.neto)}`
     ],
     tip: 'Guarda tu dinero con *.dep* antes de arriesgarlo en apuestas.'
@@ -325,11 +327,14 @@ export default {
   aliases: ['salario', 'nomina'],
   description: 'Tu sueldo semanal: racha, faltas, esfuerzo y cobro (cada 7 días)',
   usage: '',
-  async run({ sender, reply }) {
+  async run({ sender, number, isOwner, reply }) {
     const r = await resumenCarrera(sender)
     if (r.puedeCobrar) {
-      const c = await cobrarSueldo(sender)
-      if (c.ok) return reply(vistaCobro(c))
+      const vip = await ventajaPremium(number, isOwner)
+      // Sin respuesta de la página no se cobra: el sueldo sigue guardado y así un premium no pierde su x2
+      if (vip.error) return reply('⚠️ No pude comprobar tu premium. Tu sueldo sigue guardado, intenta *.sueldo* en un momento.')
+      const c = await cobrarSueldo(sender, vip.premium ? 2 : 1)
+      if (c.ok) return reply(vistaCobro(c, vip.premium))
     }
     return reply(vistaEstado(r))
   }

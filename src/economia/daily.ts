@@ -3,9 +3,11 @@ import path from 'node:path'
 import { ROOT } from '../../core/config.js'
 import { getAccount, saveAccount, col, groupCfg, useCooldown } from '../../core/database.js'
 import { log, errMsg } from '../../core/logger.js'
+import { getProfile } from '../../core/profile.js'
 import type { Account, Plugin, Sock } from '../../core/types.js'
 import { card, waitText } from '../../core/style.js'
 import { formatTime, pause, tag, money, getTarget } from '../../core/utils.js'
+import { ventajaPremium } from '../../core/web.js'
 
 // ═════════ Daily y rachas ═════════
 // daily y el aviso de racha en riesgo (más el karma, que ya vivía aquí). .dailypara vive en src/owner/dailypara.ts.
@@ -393,6 +395,8 @@ const REWARD = 20_000
 const REWARD_MAX = 100_000
 const YEAR_BONUS = 2_000_000
 const DAY = 86_400_000
+const PREMIUM_DOBLE = 0.3 // probabilidad de que el daily salga doble con premium
+const FICHAS_PREMIUM = 4 // salvan la racha; se recargan con cada premium nuevo
 const WINDOW = 2 * DAY
 
 export const dailyCmd = {
@@ -400,7 +404,7 @@ export const dailyCmd = {
   aliases: ['diario'],
   description: 'Reclamar la recompensa diaria y mantener tu racha',
   usage: '| .daily pagar | .daily reiniciar',
-  async run({ sender, from, account, save, reply, args, usedPrefix: p }) {
+  async run({ sender, number: num, isOwner, from, account, save, reply, args, usedPrefix: p }) {
     await ensureKarma()
     const option = (args[0] || '').toLowerCase()
 
@@ -410,8 +414,25 @@ export const dailyCmd = {
     const { count, lost } = await streakState(sender, KEY, WINDOW)
     let restart = false
     let paid = 0
+    const vip = await ventajaPremium(num, isOwner)
 
-    if (lost) {
+    // Si la página no responde no se toca la racha: un premium no debe pagar por un fallo de conexión
+    if (lost && vip.error && !option) return reply('⚠️ No pude comprobar tu premium ahora mismo. Intenta *.daily* en un momento para no afectar tu racha.')
+
+    // Fichas: si la racha se perdió, se gasta una sola
+    let fichas = 0
+    let usoFicha = false
+    if (vip.premium) {
+      const perfil = await getProfile(sender)
+      if (perfil.fichas?.hasta !== vip.hasta) perfil.fichas = { hasta: vip.hasta, quedan: FICHAS_PREMIUM }
+      if (lost && perfil.fichas.quedan > 0) {
+        perfil.fichas.quedan--
+        usoFicha = true
+      }
+      fichas = perfil.fichas.quedan
+    }
+
+    if (lost && !usoFicha) {
       const cost = recoverCost(count)
       if (option === 'pagar') {
         if (account.wallet < cost) {
@@ -439,7 +460,8 @@ export const dailyCmd = {
     const level = levelOf(sender)
     const newStreak = Math.min(MAX_STREAK, (restart ? 0 : count) + 1)
     const bonus = Math.round(((REWARD_MAX - REWARD) * (newStreak - 1)) / (MAX_STREAK - 1) / 10) * 10
-    const reward = Math.round((REWARD + bonus) * level.daily)
+    const doble = vip.premium && Math.random() < PREMIUM_DOBLE
+    const reward = Math.round((REWARD + bonus) * level.daily) * (doble ? 2 : 1)
     account.wallet += reward
     const { count: streak, completedYear } = await registerClaim(sender, KEY, restart, from)
     if (completedYear) account.wallet += YEAR_BONUS
@@ -448,6 +470,9 @@ export const dailyCmd = {
     const lines = [`🪙 *GANADO::* +${money(reward)}`]
     if (bonus) lines.push(`🔥 *BONO DE RACHA (${daysText(newStreak)})::* +${money(bonus)} base`)
     if (level.daily !== 1) lines.push(`⭐ *KARMA ${level.emoji} ${level.name}::* x${level.daily} en tu daily`)
+    if (doble) lines.push('💎 *PREMIUM::* ¡recompensa doble!')
+    if (usoFicha) lines.push('🛡️ *FICHA USADA::* tu racha quedó protegida')
+    if (vip.premium) lines.push(`🎟️ *FICHAS DE RACHA::* ${fichas}/${FICHAS_PREMIUM}`)
     if (completedYear) lines.push(`🎁 *RACHA DE UN AÑO::* +${money(YEAR_BONUS)}`)
     if (paid) lines.push(`💸 *RACHA RECUPERADA::* -${money(paid)}`)
 
