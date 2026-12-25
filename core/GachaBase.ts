@@ -1827,12 +1827,12 @@ async function enviarHtmlEmbebido({ sock, from, titulo, html, pestana = "ABRIR",
   }
 }
 /** Tarjeta con botón que abre un HTML publicado. Estilo Meta AI: texto corto + botón. */
-async function enviarBotonHtml({ sock, from, msg, texto, footer, titulo, url }: {
-  sock: Sock; from: string; msg: Msg; texto: string; footer?: string; titulo?: string; url?: string | null
+async function enviarBotonHtml({ sock, from, msg, texto, footer, titulo, url, boton = "Abrir colección" }: {
+  sock: Sock; from: string; msg: Msg; texto: string; footer?: string; titulo?: string; url?: string | null; boton?: string
 }): Promise<boolean> {
   if (!url) return false;
   const botones: BotonNativo[] = [
-    { name: "cta_url", params: { display_text: "Abrir colección", url, merchant_url: url } }
+    { name: "cta_url", params: { display_text: boton, url, merchant_url: url } }
   ];
   return enviarNativeFlow({ sock, from, msg, texto, footer: footer || titulo || "", botones });
 }
@@ -2483,7 +2483,7 @@ async function mostrarColeccion({ sock, from, msg, categoria, sender, dueno: obj
 }
 
 // ═══════════ Exportaciones (las usan los comandos de src/gacha.ts) ═══════════
-export { gachaListo, mostrarColeccion, hacerRoll, ejecutarClaim, personajeAleatorio, COOLDOWN_TIRADA_MS, mostrarTienda, comprarRegalo, darRegalo, enviarHtmlEmbebido }
+export { gachaListo, mostrarColeccion, hacerRoll, ejecutarClaim, personajeAleatorio, COOLDOWN_TIRADA_MS, mostrarTienda, comprarRegalo, darRegalo, enviarHtmlEmbebido, enviarBotonHtml, COLECCION_EN_PAGINA }
 // Internos que usa core/GachaExtra.ts
 export {
   CAT, COL, encabezado, arroba, personajes, propiedad, duenos, cooldowns, NIVEL_INICIAL,
