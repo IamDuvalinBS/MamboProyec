@@ -118,7 +118,7 @@ export const POOL: MisionDef[] = [
 
 export const CLAVE_DIARIAS = 'misioneseco'
 /** Comandos que no cuentan como actividad (se comparan con el nombre principal). */
-export const COMANDOS_LOGROS = new Set(['tareas', 'hitos'])
+export const COMANDOS_LOGROS = new Set(['tareas', 'hitos', 'logros'])
 const CATEGORIAS_LOGROS = new Set(['economia', 'trabajos', 'apuestas', 'negocios', 'Pesca'])
 const CATEGORIAS_GANANCIA = new Set(['economia', 'trabajos', 'apuestas', 'Pesca'])
 const POOL_POR_ID = new Map(POOL.map(m => [m.id, m]))
