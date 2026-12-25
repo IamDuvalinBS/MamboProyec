@@ -1,7 +1,8 @@
 // Comandos del gacha de waifus. Toda la lógica vive en core/GachaBase.ts
 import { getTarget } from '../../core/utils.js'
-import { gachaListo, mostrarColeccion, hacerRoll, ejecutarClaim, personajeAleatorio, COOLDOWN_TIRADA_MS, mostrarTienda, comprarRegalo, darRegalo } from '../../core/GachaBase.js'
+import { gachaListo, mostrarColeccion, hacerRoll, ejecutarClaim, COOLDOWN_TIRADA_MS, mostrarTienda, comprarRegalo, darRegalo } from '../../core/GachaBase.js'
 import { mostrarTop, buscarPj, cimage, ginfo, usarTicket, regalar, regalarTodo, confirmarRegalo } from '../../core/GachaExtra.js'
+import { obtenerWaifu, verNavidad } from '../../core/Navidad.js'
 import type { Plugin } from '../../core/types.js'
 
 // category fija: el cargador usaría el nombre de la carpeta ("src")
@@ -14,7 +15,7 @@ export default [
       await gachaListo()
       await hacerRoll({
         categoria: 'waifu',
-        obtener: () => personajeAleatorio('waifu', { soloLibres: true }),
+        obtener: obtenerWaifu,
         reply, sender, from, p,
         cooldownMs: COOLDOWN_TIRADA_MS,
         textoVacio: `❌ Todavía no hay waifus en la base. Un owner tiene que usar *${p}yanderandom* para cargar algunas.`
@@ -29,6 +30,7 @@ export default [
       await mostrarColeccion({ sock, from, msg, categoria: 'waifu', sender, dueno: getTarget(msg, args), pagina: parseInt(args[0], 10) || 1, reply, p, titulo: 'Tu harem' })
     }
   },
+  { name: 'navidad', aliases: ['navideñas', 'rwnavidad'], category, description: 'Sección navideña del .rw', usage: '[página]', run: verNavidad },
   { name: 'waifushop', aliases: ['waifutienda'], category, description: 'Muestra la tienda de regalos para tus waifus con sus precios', run: ctx => mostrarTienda(ctx, 'waifu') },
   { name: 'waifucomprar', aliases: ['comprarregalo'], category, description: 'Compra regalos para tus waifus por su número', usage: '<número> [cantidad]', run: ctx => comprarRegalo(ctx, 'waifu') },
   { name: 'waifudar', aliases: ['darregalo'], category, description: 'Da un regalo a una waifu para subirla de nivel', usage: '<número> [ID] [cantidad]', run: ctx => darRegalo(ctx, 'waifu') },
