@@ -1,4 +1,4 @@
-// .repro <nombre o enlace> : reproductor HTML dentro del chat, con el audio buscado en YouTube.
+// .repro <nombre o enlace de Spotify> : reproductor HTML en el chat. Busca en Deezer, baja de Spotify y si falla, de YouTube.
 // El audio se sirve desde el servidor del bot en /audio/<token> (30 min). Necesita URL pública https
 // (RENDER_EXTERNAL_URL o HTML_BASE_URL); si no hay, manda el audio normal.
 import fs from 'node:fs'
@@ -6,7 +6,9 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import crypto from 'node:crypto'
-import { resolveLink, download, toWhatsAppAudio, react } from './play.js'
+import { react } from './play.js'
+import { fetchSong, downloadSpotify } from './spotify.js'
+import { gastarDescarga } from '../../core/descargasSub.js'
 import { publicarHtml } from '../../core/GachaBase.js'
 import * as Gacha from '../../core/GachaBase.js'
 import { log, errMsg } from '../../core/logger.js'
@@ -97,21 +99,37 @@ export default {
   name: 'repro',
   aliases: ['reproductor'],
   description: 'Busca una canción y la abre en un reproductor',
-  usage: '<nombre o enlace>',
-  async run({ sock, from, msg, text, reply }) {
+  usage: '<nombre o enlace de Spotify>',
+  async run({ sock, from, msg, text, reply, isOwner }) {
     const query = text.trim()
-    if (!query) return reply('Uso: .repro <nombre o enlace>')
+    if (!query) return reply('Uso: .repro <nombre o enlace de Spotify>')
+    const aviso = await gastarDescarga(sock, isOwner)
+    if (aviso) return reply(aviso)
     await react(sock, from, msg, '🔎')
     try {
-      const link = await resolveLink(query)
-      const id = new URL(link).searchParams.get('v')!
-      const info: any = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(link)}`, { signal: AbortSignal.timeout(15_000) })
-        .then(r => r.json()).catch(() => ({}))
-      const titulo = String(info.title || query)
-      const canal = String(info.author_name || '')
+      const id = query.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/([A-Za-z0-9]{22})/i)?.[1]
+      const json = (url: string) => fetch(url, { signal: AbortSignal.timeout(15_000) }).then(r => r.json() as Promise<any>)
+      let titulo = '', canal = '', portada = ''
+      let song: { audio: Buffer; title: string; mimetype?: string }
 
-      await react(sock, from, msg, '⏳')
-      const { audio, mimetype } = await toWhatsAppAudio(await download(link, 'audio'), { title: titulo, channel: canal })
+      if (id) {
+        const link = `https://open.spotify.com/track/${id}`
+        const info: any = await json(`https://open.spotify.com/oembed?url=${encodeURIComponent(link)}`).catch(() => ({}))
+        await react(sock, from, msg, '⏳')
+        song = await downloadSpotify(link)
+        titulo = info.title || song.title
+        portada = info.thumbnail_url || ''
+      } else {
+        const t = (await json(`https://api.deezer.com/search/track?limit=1&q=${encodeURIComponent(query)}`))?.data?.[0]
+        if (!t) throw new Error('No encontré esa canción')
+        titulo = t.title
+        canal = t.artist.name
+        portada = t.album?.cover_big || ''
+        await react(sock, from, msg, '⏳')
+        song = await fetchSong(canal, titulo, t.duration)
+      }
+      const audio = song.audio
+      const mimetype = song.mimetype || 'audio/mpeg'
 
       if (!BASE.startsWith('https://')) {
         await sock.sendMessage(from, { audio, mimetype }, { quoted: msg })
@@ -125,12 +143,12 @@ export default {
       while (audios.size > MAXIMO) borrar(audios.keys().next().value!)
       setTimeout(() => borrar(token), VIDA_MS).unref()
 
-      const html = pagina(titulo, canal, `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, `${BASE}/audio/${token}`)
+      const html = pagina(titulo, canal, portada, `${BASE}/audio/${token}`)
 
       // 1) reproductor dentro del chat
       const dentro = await (Gacha as any).enviarHtmlEmbebido({
         sock, from, msg, titulo: '🎵 Reproductor', html, pestana: 'ESCUCHAR',
-        fuentes: [new URL(BASE).host, 'i.ytimg.com']
+        fuentes: [new URL(BASE).host, ...(portada ? [new URL(portada).host] : [])]
       })
       // 2) botón que abre la misma página en el navegador (respaldo si dentro del chat no suena)
       const boton = await (Gacha as any).enviarBotonHtml({
