@@ -1,5 +1,6 @@
 // Comandos del gacha de waifus. Toda la lógica vive en core/GachaBase.ts
-import { getTarget } from '../../core/utils.js'
+import { getTarget, getContext } from '../../core/utils.js'
+import { jidNormalizedUser } from '../../core/baileys.js'
 import { gachaListo, mostrarColeccion, hacerRoll, ejecutarClaim, COOLDOWN_TIRADA_MS, mostrarTienda, comprarRegalo, darRegalo } from '../../core/GachaBase.js'
 import { mostrarTop, buscarPj, cimage, ginfo, usarTicket, regalar, regalarTodo, confirmarRegalo } from '../../core/GachaExtra.js'
 import { obtenerWaifu, verNavidad } from '../../core/Navidad.js'
@@ -7,6 +8,14 @@ import type { Plugin } from '../../core/types.js'
 
 // category fija: el cargador usaría el nombre de la carpeta ("src")
 const category = 'waifu'
+
+// Si respondes a un mensaje del bot (sin mencionar a nadie) se muestra TU harem, no el del bot.
+function duenoHarem(sock: any, msg: any, args: string[]) {
+  const dueno = getTarget(msg, args)
+  if (!dueno || getContext(msg).mentionedJid?.length) return dueno
+  const bot = [sock.user?.id, sock.user?.lid].filter(Boolean).map((j: string) => jidNormalizedUser(j))
+  return bot.includes(dueno) ? null : dueno
+}
 
 export default [
   {
@@ -27,7 +36,7 @@ export default [
     name: 'harem', aliases: ['miswaifus'], category, description: 'Muestra tu colección de waifus', usage: '[página] [@usuario]',
     async run({ sock, from, msg, sender, args, reply, usedPrefix: p }) {
       await gachaListo()
-      await mostrarColeccion({ sock, from, msg, categoria: 'waifu', sender, dueno: getTarget(msg, args), pagina: parseInt(args[0], 10) || 1, reply, p, titulo: 'Tu harem' })
+      await mostrarColeccion({ sock, from, msg, categoria: 'waifu', sender, dueno: duenoHarem(sock, msg, args), pagina: Number(args.find(a => /^\d{1,4}$/.test(a))) || 1, reply, p, titulo: 'Tu harem' })
     }
   },
   { name: 'navidad', aliases: ['navideñas', 'rwnavidad'], category, description: 'Sección navideña del .rw', usage: '[página]', run: verNavidad },
