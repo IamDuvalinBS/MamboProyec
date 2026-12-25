@@ -98,12 +98,23 @@ const RELIQUIAS: [string, string, string, string][] = [
 async function temporada(jid: string): Promise<Logro[]> {
   await Gacha.gachaListo()
   const pieza = (prefijo: string) => ([id, icono, nombre, desc]: [string, string, string, string]) =>
-    simple(icono, nombre, desc, Gacha.cantidadItem(jid, `${prefijo}:${id}`) > 0 ? 1 : 0, 1, { cerrado: true })
+    simple(icono, nombre, desc, Gacha.cantidadItem(jid, `${prefijo}:${id}`) > 0 ? 1 : 0, 1, { cerrado: true, estilo: 'hw' })
   return [...TEMPORADA.map(pieza('insignia')), ...RELIQUIAS.map(pieza('reliquia'))]
 }
 
+// La insignia de Navidad la entrega .canasta (se guarda en el perfil) hasta el 31 de diciembre de 2026
+const FIN_CANASTA = Date.parse('2027-01-01T00:00:00-06:00')
+
+async function navidad(jid: string): Promise<Logro[]> {
+  const p: any = await getProfile(jid)
+  const tiene = p.insigniaNavidad || p.canasta2026 ? 1 : 0
+  const cerrado = Date.now() >= FIN_CANASTA
+  return [simple('nieve', 'Felices Fiestas con Mambo 2026', 'Reclama tu canasta navideña. Disponible hasta el 31 de diciembre.', tiene, 1,
+    { estilo: 'nav', cerrado, como: '.canasta' })]
+}
+
 async function datosDe(jid: string, nombre: string): Promise<DatosLogros> {
-  const secciones = [
+  const secciones: DatosLogros['secciones'] = [
     { id: 'fortuna', titulo: 'Fortuna', logros: await fortuna(jid) },
     { id: 'metas', titulo: 'Metas', logros: await metas(jid) }
   ]
@@ -114,6 +125,7 @@ async function datosDe(jid: string, nombre: string): Promise<DatosLogros> {
   } catch (err) {
     log.warn('logros: sin colección:', errMsg(err))
   }
+  secciones.push({ id: 'navidad', titulo: 'Navidad', logros: await navidad(jid) })
   return { nombre, firma: FIRMA, secciones }
 }
 
@@ -147,7 +159,7 @@ async function enviarPanel({ sock, from, msg, html, resumen, ajeno }: { sock: an
 const logrosCmd: Plugin = {
   name: 'logros',
   aliases: ['achievements', 'vitrina'],
-  description: 'Tu vitrina de medallas: fortuna, metas, colección y Halloween',
+  description: 'Tu vitrina de medallas: fortuna, metas, colección, Halloween y Navidad',
   usage: '[@usuario]',
   async run({ sock, from, sender, msg, args, reply }) {
     const objetivo = getTarget(msg, args) || sender
