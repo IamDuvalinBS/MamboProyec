@@ -1,5 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -348,12 +350,13 @@ export default {
           } else {
             const r = await fetch(src.url, { headers: { 'User-Agent': UA, ...headers } })
             if (!r.ok) throw new Error(`HTTP ${r.status}`)
-            writeFileSync(archivo, Buffer.from(await r.arrayBuffer()))
+            if (!r.body) throw new Error('respuesta vacía')
+            await pipeline(Readable.fromWeb(r.body as any), createWriteStream(archivo)) // directo al disco
           }
 
           const peso = statSync(archivo).size
           const nombre = `${info.title} - EP ${ep.number}.mp4`
-          const media = readFileSync(archivo)
+          const media = { url: archivo } // se envía leyendo el archivo por partes, sin cargarlo entero en RAM
 
           if (peso > LIMITE_VIDEO) {
             await sock.sendMessage(from, {

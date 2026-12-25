@@ -12,7 +12,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { Innertube } from 'youtubei.js'
+import type { Innertube } from 'youtubei.js'
 import { rutaYtDlp, cookiesYtDlp, conCupo, repararMp4, ES_TERMUX } from './tiktok.js'
 import { log, errMsg } from '../../core/logger.js'
 import type { Plugin, Sock, Msg } from '../../core/types.js'
@@ -156,7 +156,7 @@ export async function resolveLink(query: string): Promise<string> {
   if (id) return watchUrl(id)
 
   try {
-    youtube ??= await Innertube.create({ retrieve_player: false })
+    youtube ??= await (await import('youtubei.js')).Innertube.create({ retrieve_player: false })
     const busqueda: any = await youtube.search(query, { type: 'video' })
     const found = [...(busqueda.videos || [])].map((v: any) => v.video_id || v.id || v.content_id).find((x: any) => /^[\w-]{11}$/.test(String(x)))
     if (found) return watchUrl(found)

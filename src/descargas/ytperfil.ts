@@ -1,6 +1,5 @@
 // .ytperfil: perfil de un canal de YouTube con un botón para bajar su último video.
 // Cada búsqueda puede dar ¥enes (con espera entre premios y una vez al día por canal).
-import { Innertube } from 'youtubei.js'
 import { card } from '../../core/style.js'
 import { money } from '../../core/utils.js'
 import { log, errMsg } from '../../core/logger.js'
@@ -21,7 +20,7 @@ interface Perfil {
 }
 
 let cliente: Promise<any> | null = null
-const obtenerCliente = () => (cliente ??= Innertube.create({ lang: 'es', location: 'MX' }).catch(err => { cliente = null; throw err }))
+const obtenerCliente = () => (cliente ??= import('youtubei.js').then(m => m.Innertube.create({ lang: 'es', location: 'MX' })).catch(err => { cliente = null; throw err }))
 
 const textoDe = (v: any): string | null => (v == null ? null : typeof v === 'string' ? v : typeof v.text === 'string' ? v.text : typeof v.simpleText === 'string' ? v.simpleText : null)
 

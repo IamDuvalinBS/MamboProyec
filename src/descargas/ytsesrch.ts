@@ -1,6 +1,6 @@
 // .ytsearch: resultados de YouTube en carrusel (tarjetas que se deslizan).
 import crypto from 'node:crypto'
-import { Innertube } from 'youtubei.js'
+import type { Innertube } from 'youtubei.js'
 import { log, errMsg } from '../../core/logger.js'
 import { cargarBaileys } from '../stickers/s.js'
 import type { Plugin } from '../../core/types.js'
@@ -22,7 +22,7 @@ export default {
     const query = String(text || '').trim()
     if (!query) return reply(`🔎 Usa: *${p}ytsearch <búsqueda>*`)
     try {
-      youtube ??= await Innertube.create({ retrieve_player: false })
+      youtube ??= await (await import('youtubei.js')).Innertube.create({ retrieve_player: false })
       const busqueda: any = await youtube.search(query, { type: 'video' })
       const videos = [...(busqueda.videos || [])]
         .map((v: any) => ({

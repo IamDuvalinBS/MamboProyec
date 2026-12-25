@@ -7,7 +7,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Plugin, Ctx } from '../../core/types.js'
@@ -191,15 +191,31 @@ function mp4Fragmentado(ruta: string): boolean {
   return false
 }
 
+// Ejecuta un programa SIN congelar el bot mientras termina (antes era spawnSync: nadie recibía respuesta hasta que acababa).
+function correr(bin: string, args: string[], timeout = 20000): Promise<{ ok: boolean; stderr: string }> {
+  return new Promise(resolve => {
+    let stderr = ''
+    try {
+      const p = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'], timeout, killSignal: 'SIGKILL' })
+      p.stderr.setEncoding('utf8')
+      p.stderr.on('data', (d: string) => { if (stderr.length < 1_000_000) stderr += d })
+      p.on('error', () => resolve({ ok: false, stderr }))
+      p.on('close', c => resolve({ ok: c === 0, stderr }))
+    } catch {
+      resolve({ ok: false, stderr })
+    }
+  })
+}
+
 // ffmpeg: el del sistema o, si no hay, el que trae el paquete @ffmpeg-installer/ffmpeg (se instala con npm install).
 let ffmpegListo: Promise<string | null> | null = null
 export function rutaFfmpeg(): Promise<string | null> {
   return (ffmpegListo ??= (async () => {
-    if (spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0) return 'ffmpeg'
+    if ((await correr('ffmpeg', ['-version'])).ok) return 'ffmpeg'
     try {
       const m: any = await import('@ffmpeg-installer/ffmpeg')
       const bin: string | undefined = m.default?.path || m.path
-      if (bin && spawnSync(bin, ['-version'], { stdio: 'ignore' }).status === 0) return bin
+      if (bin && (await correr(bin, ['-version'])).ok) return bin
     } catch {}
     return null
   })())
@@ -218,7 +234,7 @@ export async function inspeccionarVideo(ruta: string): Promise<string> {
   const partes = [`${Math.round(fs.statSync(ruta).size / 1024)} kB`, `tipo ${tipoDeArchivo(ruta)}`, `marca ${marca}`, mp4Fragmentado(ruta) ? 'FRAGMENTADO' : 'normal', mp4Completo(ruta) ? 'completo' : 'INCOMPLETO']
   const bin = await rutaFfmpeg()
   if (bin) {
-    const salida = String(spawnSync(bin, ['-hide_banner', '-i', ruta], { encoding: 'utf8', timeout: 20000 }).stderr || '')
+    const salida = (await correr(bin, ['-hide_banner', '-i', ruta])).stderr
     partes.push(`video ${salida.match(/Video: (.*?\d{2,5}x\d{2,5})/)?.[1]?.replace(/\s*\([^)]*0x[0-9a-f]+\)/i, '') || 'ninguno'}`, `audio ${salida.match(/Audio: ([^,\n]+)/)?.[1] || 'ninguno'}`)
   } else {
     partes.push('sin ffmpeg (no se ven los códecs)')
@@ -230,7 +246,7 @@ export async function inspeccionarVideo(ruta: string): Promise<string> {
 export async function datosVideo(ruta: string): Promise<{ codec: string; pix: string } | null> {
   const bin = await rutaFfmpeg()
   if (!bin) return null
-  const salida = String(spawnSync(bin, ['-hide_banner', '-i', ruta], { encoding: 'utf8', timeout: 20000 }).stderr || '')
+  const salida = (await correr(bin, ['-hide_banner', '-i', ruta])).stderr
   if (!/Input #0/.test(salida)) return null
   const linea = salida.split('\n').find(l => /Stream #.*Video:/.test(l) && !/attached pic/.test(l)) || ''
   return { codec: linea.match(/Video: (\w+)/)?.[1] || '', pix: linea.match(/Video: [^,]+, (\w+)/)?.[1] || '' }
@@ -339,7 +355,7 @@ async function resolverEnlaceTikTok(link: string): Promise<string> {
 
 // ───────────── yt-dlp: lo usan YouTube, TikTok, X e Instagram ─────────────
 // Se instala solo: si no está en el sistema (ni en YTDLP_BIN), se baja el binario oficial a ./bin (o a /tmp) y se renueva cada 3 días.
-const probarBin = (bin: string) => spawnSync(bin, ['--version'], { stdio: 'ignore', timeout: 20000 }).status === 0
+const probarBin = async (bin: string) => (await correr(bin, ['--version'])).ok
 let ytdlpListo: Promise<string> | null = null
 
 export function rutaYtDlp(): Promise<string> {
@@ -348,8 +364,8 @@ export function rutaYtDlp(): Promise<string> {
 
 async function resolverYtDlp(): Promise<string> {
   const pedido = process.env.YTDLP_BIN
-  if (pedido && probarBin(pedido)) return pedido
-  if (probarBin('yt-dlp')) return 'yt-dlp'
+  if (pedido && await probarBin(pedido)) return pedido
+  if (await probarBin('yt-dlp')) return 'yt-dlp'
   if (process.platform !== 'linux') throw new Error('yt-dlp no está instalado')
 
   const url = `https://github.com/yt-dlp/yt-dlp/releases/latest/download/${process.arch === 'arm64' ? 'yt-dlp_linux_aarch64' : 'yt-dlp_linux'}`
@@ -372,7 +388,7 @@ async function resolverYtDlp(): Promise<string> {
           if (!existe) throw e // si ya había uno viejo, se usa ese
         }
       }
-      if (probarBin(destino)) return destino
+      if (await probarBin(destino)) return destino
       throw new Error('el yt-dlp descargado no se pudo ejecutar aquí')
     } catch (e) {
       ultimo = e
