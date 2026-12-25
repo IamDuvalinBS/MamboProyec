@@ -383,6 +383,38 @@ function guardar(e: EstadoPesca, pez: Pez, valor: number) {
 }
 const esRaro = (p: Pez) => p.rareza !== 'comun' && p.rareza !== 'poco'
 
+// ───────────── Pez de la canasta navideña ─────────────
+const PEZ_CANASTA: [Rareza, number][] = [['comun', 40], ['poco', 27], ['raro', 17], ['epico', 10], ['legendario', 4.5], ['jefe', 1.5]]
+// Mutaciones de tiempo limitado: solo salen en la canasta
+const MUTANTE: Mutacion = { id: 'mutante', nombre: 'Mutante', emoji: '🧬', mult: 3, peso: 0 }
+const FIESTERO: Mutacion = { id: 'fiestero', nombre: 'Fiestero', emoji: '🎉', mult: 3.5, peso: 0 }
+
+/** 75% sin mutación · 16% Navideño · 6% Navideño + otra · 3% las tres. */
+function mutacionesCanasta(): Mutacion[] {
+  const t = Math.random()
+  if (t < 0.03) return [NAVIDENO, MUTANTE, FIESTERO]
+  if (t < 0.09) return [NAVIDENO, pick([MUTANTE, FIESTERO])]
+  if (t < 0.25) return [NAVIDENO]
+  return []
+}
+
+/** Entrega un pez según la suerte (de común a jefe) y lo guarda para vender. */
+export async function regalarPezCanasta(jid: string, cuenta: { wallet: number }): Promise<string[]> {
+  const e = await cargar(jid)
+  let t = Math.random() * PEZ_CANASTA.reduce((a, x) => a + x[1], 0)
+  const rareza = (PEZ_CANASTA.find(x => (t -= x[1]) < 0) || PEZ_CANASTA[0])[0]
+  const pez: Pez = pick(PECES.filter(p => p.rareza === rareza))
+  const muts = mutacionesCanasta()
+  const valor = Math.round(muts.reduce((v, m) => v * m.mult, rand(pez.min, pez.max)))
+  guardar(e, pez, valor)
+  if (pez.rareza === 'jefe') e.jefes++
+  const lineas = [`✦ ${pez.emoji} *${pez.nombre}* (${RAREZAS[pez.rareza].uno}) ≈ ${money(valor)}`]
+  for (const m of muts) registrarMutacion(e, m, cuenta, lineas)
+  revisarAcuario(e, cuenta, lineas)
+  saveAccount(jid)
+  return lineas
+}
+
 const pesca = crearTrabajo({
   clave: CLAVE,
   name: 'pesca',
