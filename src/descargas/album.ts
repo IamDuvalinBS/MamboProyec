@@ -1,3 +1,4 @@
+import { gastarDescarga } from '../../core/descargasSub.js'
 // .play2 / .album — busca un álbum y lo manda completo en un ZIP.
 // Los datos del álbum (artista, nombre, canciones) vienen de Deezer; el audio de cada canción se baja con el motor de YouTube de .play
 // (src/descargas/play.ts). El ZIP se arma en este mismo archivo, sin librerías extra. spotify.ts también usa sendAlbumZip().
@@ -322,7 +323,7 @@ export default {
   usage: '<álbum> [artista]',
 
   // Responder con el número del álbum (si los botones no se mostraron)
-  async before({ sock, from, sender, msg, body }) {
+  async before({ sock, from, sender, msg, body, isOwner, reply }) {
     const key = `${from}:${sender}`
     const wait = byUser.get(key)
     if (!wait) return
@@ -332,11 +333,13 @@ export default {
     const n = parseInt(t, 10)
     if (n < 1 || n > wait.albums.length) return
     byUser.delete(key)
+    const aviso = await gastarDescarga(sock, isOwner)
+    if (aviso) { await reply(aviso); return true }
     await sendAlbumZip({ sock, from, msg, album: wait.albums[n - 1] })
     return true
   },
 
-  async run({ sock, from, sender, msg, text, usedPrefix, reply }) {
+  async run({ sock, from, sender, msg, text, usedPrefix, reply, isOwner }) {
     const query = text.trim()
     if (!query) {
       return reply(card({
@@ -353,6 +356,8 @@ export default {
       const entry = byToken.get(pick[1])
       const album = entry && entry.expires > Date.now() ? entry.albums[Number(pick[2])] : null
       if (!album) return reply(`⌛ Este botón ya expiró. Vuelve a usar *${usedPrefix}play2*.`)
+      const aviso = await gastarDescarga(sock, isOwner)
+      if (aviso) return reply(aviso)
       return sendAlbumZip({ sock, from, msg, album })
     }
 

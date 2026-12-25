@@ -1,3 +1,4 @@
+import { gastarDescarga } from '../../core/descargasSub.js'
 // .spotify / .sp / .spdl — busca (Deezer) y descarga canciones de Spotify.
 //  · Con enlace de Spotify: baja el audio con StellarWA y, si falla, con Delirius.
 //  · Con nombre: muestra una lista (canciones y álbumes de Deezer); al elegir una canción se busca su enlace de Spotify y,
@@ -254,7 +255,7 @@ export default {
   usage: '<nombre o enlace>',
 
   // Responder con el número de la opción (solo si la lista no se pudo mostrar)
-  async before({ sock, from, sender, msg, body }) {
+  async before({ sock, from, sender, msg, body, isOwner, reply }) {
     const key = `${from}:${sender}`
     const wait = pending.get(key)
     if (!wait) return
@@ -265,21 +266,29 @@ export default {
     if (n < 1 || n > wait.options.length) return
     pending.delete(key)
     const op = wait.options[n - 1]
+    const aviso = await gastarDescarga(sock, isOwner)
+    if (aviso) { await reply(aviso); return true }
     await handleChoice(sock, from, msg, op.type, op.id)
     return true
   },
 
-  async run({ sock, from, sender, msg, text, usedPrefix, reply }) {
+  async run({ sock, from, sender, msg, text, usedPrefix, reply, isOwner }) {
     const query = text.trim()
     if (!query) return reply(`🎵 *SPOTIFY*\n\n> ${usedPrefix}spotify nombre de la canción\n> ${usedPrefix}spotify enlace de Spotify`)
 
     // Elección de la lista (el botón manda ".spotify #t123" / ".spotify #a123")
     const choice = query.match(/^#([ta])(\d+)$/i)
-    if (choice) return handleChoice(sock, from, msg, choice[1].toLowerCase() as 't' | 'a', choice[2])
+    if (choice) {
+      const aviso = await gastarDescarga(sock, isOwner)
+      if (aviso) return reply(aviso)
+      return handleChoice(sock, from, msg, choice[1].toLowerCase() as 't' | 'a', choice[2])
+    }
 
     const id = query.match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?track\/([A-Za-z0-9]+)/i)?.[1]
       || query.match(/spotify:track:([A-Za-z0-9]+)/i)?.[1]
     if (id) {
+      const aviso = await gastarDescarga(sock, isOwner)
+      if (aviso) return reply(aviso)
       try {
         await react(sock, from, msg, '⏳')
         await sendSong(sock, from, msg, await downloadSpotify(`https://open.spotify.com/track/${id}`))
