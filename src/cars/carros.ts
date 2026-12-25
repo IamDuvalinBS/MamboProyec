@@ -109,7 +109,32 @@ const fuerza = (account: Account, i: number) => Math.round([90, 180, 350, 650, 1
 
 const PREMIOS: Record<string, number> = { Antiguos: 120_000, Mexicanos: 100_000, Lamborghini: 60_000, Ferrari: 50_000, Tesla: 40_000, 'Hot Wheels': 30_000 }
 
+/** Entrega carros al azar (canasta navideña). Devuelve sus nombres. */
+export function regalarAleatorios(account: Account, n: number): string[] {
+  return Array.from({ length: n }, () => {
+    const i = sortear(GRATIS)
+    sumar(account, i)
+    return ficha(i)
+  })
+}
+
 const comandos: Plugin[] = [
+  {
+    name: 'darcarro',
+    description: 'Repone carros a un usuario (solo dueños)',
+    usage: '@usuario <número> [cantidad]',
+    dueno: true,
+    async run({ msg, args, reply, usedPrefix }) {
+      const destino = getTarget(msg, args)
+      const [num, cant = '1'] = args.filter(a => !a.startsWith('@') && !/^\+?\d{8,}$/.test(a))
+      const i = buscar(num || '')
+      const n = Number(cant)
+      if (!destino || i < 0 || !Number.isInteger(n) || n < 1 || n > 50) return reply(`Uso: *${usedPrefix}darcarro @usuario <número> [cantidad]*`)
+      sumar(await getAccount(destino), i, n)
+      saveAccount(destino)
+      return reply({ text: `✅ ${ficha(i)} x${n} para ${tag(destino)}.`, mentions: [destino] })
+    }
+  },
   {
     name: 'usarcarro',
     description: 'Elige el carro con el que corres',
@@ -191,7 +216,8 @@ const comandos: Plugin[] = [
     async run({ sender, account, reply, save }) {
       const falta = useCooldown(sender, account, 'carro', ESPERA)
       if (falta) return reply(waitText(falta))
-      const i = sortear(GRATIS)
+      // Suerte navideña: menos comunes, más raros y épicos
+      const i = sortear((account.profile?.suerteNavidad || 0) > Date.now() ? [50, 33, 14, 2, 1] : GRATIS)
       const repetido = tengo(account, i) > 0
       sumar(account, i)
       save()
