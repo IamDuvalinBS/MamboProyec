@@ -133,6 +133,7 @@ const perfilCmd: Plugin = {
       `. .┊◟♯ . / 𝑁𝑖𝑣𝑒𝑙 → ${p.level} (${p.xp || 0}/${p.level * 100} XP)`,
       `. .┊◟♯ . / 𝑃𝑢𝑒𝑠𝑡𝑜 → ${puesto}`,
       `. .┊◟♯ . / 𝐼𝑛𝑠𝑖𝑔𝑛𝑖𝑎𝑠 → ${eco.insignias}`,
+      ...((p as any).insigniaNavidad ? [`. .┊◟♯ . / ${(p as any).insigniaNavidad}`] : []),
       `. .┊◟♯ . / 𝑀𝑖𝑠𝑖𝑜𝑛𝑒𝑠 → ${eco.misiones} cobradas`,
       `. .┊◟♯ . / 𝐶𝑜𝑚𝑎𝑛𝑑𝑜𝑠 → ${(stats.comandos || 0).toLocaleString('es-MX')}`,
       `. .┊◟♯ . / 𝑈𝑠𝑎 𝑒𝑙 𝑏𝑜𝑡 𝑑𝑒𝑠𝑑𝑒 → ${stats.desde ? fechaCortaNum(stats.desde) : 'Sin registro'}`,
