@@ -15,13 +15,18 @@ export const TEMA_NAVIDAD = {
   fr: ['¡Feliz Navidad! 🎄', '¡Un regalo para mí! 🎁', '¡Qué rica galleta! 🍪', 'Abrígame… ⛄', '¡Jo, jo, jo! 🎅']
 }
 
+// Se turnan: cada .harem lleva el siguiente. Si falta un archivo, se usa el otro
+const CANCIONES = 2
+let turno = Math.floor(Math.random() * CANCIONES)
+
 function villancico(): string {
-  const n = 1 + Math.floor(Math.random() * 2)
-  try {
-    return fs.readFileSync(new URL(`../assets/villancico${n}.mp3`, import.meta.url)).toString('base64')
-  } catch {
-    return ''
+  for (let i = 0; i < CANCIONES; i++) {
+    const n = 1 + (turno++ % CANCIONES)
+    try {
+      return fs.readFileSync(new URL(`../assets/villancico${n}.mp3`, import.meta.url)).toString('base64')
+    } catch { /* probar el otro */ }
   }
+  return ''
 }
 
 const ESTILO = `<style>
