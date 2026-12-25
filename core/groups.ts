@@ -2,7 +2,7 @@
 import { jidNormalizedUser } from './baileys.js'
 import type { GroupMeta, Participant, Sock } from './types.js'
 
-const TTL = 60_000
+const TTL = 5 * 60_000 // los cambios del grupo (admins, miembros) la borran al momento con dropGroup
 const cache = new Map<string, { meta: GroupMeta; at: number }>()
 const pending = new Map<string, Promise<GroupMeta>>()
 

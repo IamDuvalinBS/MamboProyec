@@ -38,6 +38,28 @@ const userDevicesCache = {
   del: (k: string) => { devicesCache.delete(k) },
   flushAll: () => devicesCache.clear()
 }
+// Caché acotada de claves de cifrado (la de Baileys por defecto no tiene tope de tamaño). Lo que sale se vuelve a leer del disco.
+const CLAVES_MAX = Number(process.env.CACHE_CLAVES_MAX) || 1000
+const CLAVES_TTL = 5 * 60_000
+function cacheClaves() {
+  const mapa = new Map<string, { v: unknown; vence: number }>()
+  return {
+    get: (k: string) => {
+      const e = mapa.get(k)
+      if (!e) return undefined
+      if (Date.now() > e.vence) { mapa.delete(k); return undefined }
+      mapa.delete(k); mapa.set(k, e)
+      return e.v
+    },
+    set: (k: string, v: unknown) => {
+      mapa.delete(k)
+      mapa.set(k, { v, vence: Date.now() + CLAVES_TTL })
+      if (mapa.size > CLAVES_MAX) mapa.delete(mapa.keys().next().value as string)
+    },
+    del: (k: string) => { mapa.delete(k) },
+    flushAll: () => mapa.clear()
+  }
+}
 let aliasesLoaded = false
 let connecting = false
 let lastWipe = 0
@@ -76,7 +98,7 @@ export async function connect(): Promise<Sock | undefined> {
     logger: silent,
     auth: {
       creds: state.creds,
-      keys: makeCacheableSignalKeyStore ? makeCacheableSignalKeyStore(state.keys, silent) : state.keys
+      keys: makeCacheableSignalKeyStore ? makeCacheableSignalKeyStore(state.keys, silent, cacheClaves() as any) : state.keys
     },
     browser: Browsers?.ubuntu ? Browsers.ubuntu('Chrome') : ['Ubuntu', 'Chrome', '20.0.04'],
     printQRInTerminal: false,

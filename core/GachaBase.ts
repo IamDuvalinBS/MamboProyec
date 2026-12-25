@@ -977,8 +977,8 @@ const PROXIES = (process.env.GACHA_PROXIES ?? 'https://wsrv.nl/?url=,https://ima
   .split(',').map(x => x.trim()).filter(Boolean)
 
 // Caché en memoria (las más recientes). Así la imagen precargada sale al instante en la siguiente tirada.
-const CACHE_MAX_ENTRADAS = 60
-const CACHE_MAX_BYTES = 80 * 1024 * 1024
+const CACHE_MAX_ENTRADAS = Number(process.env.GACHA_CACHE_IMAGENES) || 30
+const CACHE_MAX_BYTES = (Number(process.env.GACHA_CACHE_MB) || 24) * 1024 * 1024
 const cache = new Map<string, Buffer>()
 let cacheBytes = 0
 
@@ -2296,7 +2296,7 @@ async function miniaturaDe(c: Pick<Personaje, 'categoria' | 'id' | 'img' | 'nomb
     log.warn(`[gacha] Miniatura omitida (${c.nombre}): ${errMsg(err)}`)
   }
   if (uri) {
-    if (enMemoria.size > 1500) enMemoria.delete(enMemoria.keys().next().value as string)
+    if (enMemoria.size > 600) enMemoria.delete(enMemoria.keys().next().value as string)
     enMemoria.set(clave, uri)
     guardarMiniatura(claveDisco, uri)
   }
