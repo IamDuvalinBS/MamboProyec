@@ -6,7 +6,7 @@ import { useCooldown } from '../../core/database.js'
 import { extraerMediaDeMensaje, ERROR_PREMIUM, MENSAJE_PREMIUM } from '../stickers/s.js'
 import type { Plugin } from '../../core/types.js'
 
-const API_KEY = 'PEGA_AQUI_TU_KEY'
+const API_KEY = 'cbk_5iEc3krG3Ijd8cXeOKQ8kIbmRbl2hPzgGR8bKHvK'
 const ESPERA = 3 * 60_000 // 1 imagen cada 3 min por persona, para repartir la cuota
 
 export default {
