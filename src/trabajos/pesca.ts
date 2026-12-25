@@ -478,7 +478,7 @@ const pesca = crearTrabajo({
       return { exito: true, victoria: false, monto: 0, xp: 1, pago: '🗑️ Basura (sin valor)', relato: pick(['Pescaste una bota vieja. Alguien la extrañará.', 'Sacaste una lata oxidada del fondo. El planeta te lo agradece.', 'Una bolsa de plástico se enredó en el anzuelo. Al menos la reciclaste.']), lineas, titulo: 'SOLO BASURA', emoji: '🥾' }
     }
 
-    const pez = elegirPez(e, z, cana, { premium, magica, extra: sigilo ? 2.5 : 0 })
+    const pez = elegirPez(e, z, cana, { premium, magica, extra: (sigilo ? 2.5 : 0) + (((cuenta as any).profile?.suerteNavidad || 0) > Date.now() ? 1.5 : 0) })
     // En el evento 6 de cada 10 peces se sueltan del anzuelo, sea cual sea su rareza
     if (eventoActivo() && Math.random() < ESCAPE_EVENTO) {
       saveAccount(sender)
@@ -637,7 +637,7 @@ const express = {
     gastar(e, cana)
     e.pescas++
     anotarEvento(sender, 'pescas')
-    const pez = elegirPez(e, z, cana, { extra: 0.6 })
+    const pez = elegirPez(e, z, cana, { extra: 0.6 + ((account.profile?.suerteNavidad || 0) > Date.now() ? 1.5 : 0) })
     const r = RAREZAS[pez.rareza]
     const { bono, valor: base } = valorDe(e, pez, z)
     const mut = mutacion() // en el evento también salen mutados
