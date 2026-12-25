@@ -37,7 +37,7 @@ interface EstadoPesca extends EstadoBase {
   mut: Record<string, number>
 }
 const inicial = () => ({ pescas: 0, capturas: {} as Record<string, number>, mejor: null, roturas: 0, stock: {} as Record<string, Stock>, acuario: {} as Record<string, boolean>, jefes: 0, escapados: 0, mut: {} as Record<string, number> })
-async function cargar(jid: string) {
+export async function cargar(jid: string) {
   const e = await estadoTrabajo<EstadoPesca>(jid, CLAVE, inicial)
   e.stock ||= {}; e.acuario ||= {}; e.jefes ??= 0; e.escapados ??= 0; e.mut ||= {} // cuentas de la versión anterior
   return e
