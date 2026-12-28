@@ -1,6 +1,6 @@
 import { col, flushAccounts, topAccounts } from '../../core/database.js'
 import { card } from '../../core/style.js'
-import { fmt, money, tag } from '../../core/utils.js'
+import { esBroma, fmt, money, tag } from '../../core/utils.js'
 import { log, errMsg } from '../../core/logger.js'
 import type { Plugin } from '../../core/types.js'
 
@@ -83,7 +83,7 @@ const topCmd: Plugin = {
   aliases: ['baltop', 'ranking'],
   description: 'Ver los usuarios con mayor patrimonio',
   async run({ reply, usedPrefix: p }) {
-    const ranking = await topMoney(10)
+    const ranking = esBroma() ? [] : await topMoney(10)
     if (!ranking.length) return reply('⚠️ Todavía no hay usuarios con patrimonio registrado.')
 
     await reply(
@@ -106,7 +106,7 @@ const xptopCmd: Plugin = {
   aliases: ['topxp', 'niveltop'],
   description: 'Ver los usuarios con más experiencia',
   async run({ reply, usedPrefix: p }) {
-    const ranking = await topXp(10)
+    const ranking = esBroma() ? [] : await topXp(10)
     if (!ranking.length) return reply('⚠️ Todavía no hay usuarios con experiencia registrada.')
 
     await reply(
@@ -129,7 +129,7 @@ const topusosCmd: Plugin = {
   aliases: ['topusuarios', 'topuso'],
   description: 'Ver los usuarios que más comandos han utilizado',
   async run({ reply, usedPrefix: p }) {
-    const ranking = await topUsos(10)
+    const ranking = esBroma() ? [] : await topUsos(10)
     if (!ranking.length) return reply('⚠️ Todavía no hay usuarios con comandos registrados.')
 
     await reply(
@@ -155,6 +155,8 @@ const alltopCmd: Plugin = {
   aliases: ['tops'],
   description: 'Ver los primeros puestos de todos los rankings en un solo mensaje',
   async run({ reply, usedPrefix: p }) {
+    if (esBroma()) return reply('⚠️ Todavía no hay usuarios en los rankings.')
+
     const [money$, xp, uses] = await Promise.all([topMoney(TOP), topXp(TOP), topUsos(TOP)])
     const sections = [
       { emoji: '🏆', title: 'PATRIMONIO', rows: money$.map(u => ({ jid: u._id, text: money(u.total) })) },
