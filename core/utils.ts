@@ -20,6 +20,9 @@ export const money = (n: number) => `${fmt(n)} ${config.currency}`
 export const moneySigned = (n: number) => `${n < 0 ? '-' : '+'}${money(Math.abs(n))}`
 export const pause = sleep
 
+// Broma del Día de los Inocentes: solo cambia lo que se muestra. Se apaga sola al terminar el 28 (hora de CDMX).
+export const esBroma = () => Date.now() < Date.parse('2026-12-29T00:00:00-06:00')
+
 export const number = (jid?: string | null) => String(jid || '').split('@')[0].split(':')[0]
 export const tag = (jid: string) => `@${number(jid)}`
 
