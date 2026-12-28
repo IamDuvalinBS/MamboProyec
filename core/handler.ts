@@ -228,7 +228,7 @@ export async function handleMessage(sock: Sock, msg: Msg): Promise<void> {
   if (cmd.group && !isGroup) return reply(denied('Este comando solo funciona en grupos.'))
   if (cmd.private && isGroup) return reply(denied('Este comando solo funciona en privado.'))
   // Comandos premium (+18, etc.): los owners siempre pueden; los demás necesitan premium activo en la página
-  if (cmd.premium && !ctx.isOwner) {
+  if (cmd.premium && !ctx.isDueno) {
     const estado = await estadoPremium(ctx.number)
     if (!estado.premium) return reply(denied(avisoPremium(estado, ctx.usedPrefix, config.webLink)))
   }
