@@ -6,7 +6,7 @@ import { ROOT } from '../../core/config.js'
 import { col } from '../../core/database.js'
 import { getProfile } from '../../core/profile.js'
 import { log, errMsg } from '../../core/logger.js'
-import { getTarget, tag, number } from '../../core/utils.js'
+import { getTarget, tag, number, esBroma } from '../../core/utils.js'
 import { hitosDe, ecoDe } from '../economia/logros.js'
 import { topXp } from '../economia/tops.js'
 import { getConyuge, nombreGenero, terminacionDe, terminacionPareja, textoCumple, pfpPath } from './ajustes.js'
@@ -122,6 +122,8 @@ const perfilCmd: Plugin = {
     const estado = cursiva(await terminacionDe(target, 'x'))
     const parejaPlural = cursiva(conyuge ? await terminacionPareja(target, conyuge, 'x') : (await terminacionDe(target, 'x')) + 's')
 
+    const broma = esBroma()
+
     const texto = [
       `✦₊˚ 𓂃★ ⸝ *${NOMBRE_BOT}*⸝ ✦₊˚`,
       '',
@@ -130,13 +132,13 @@ const perfilCmd: Plugin = {
       '. .╭━∪━∪━⋅𖥔⋅ ━━✶━━━ ⋅𖥔⋅ ━╮',
       `. .┊ ◟﹫ 𝑁𝑜𝑚𝑏𝑟𝑒 → ${p.name || number(target)} ! ꨄ`,
       '     · · ───── ·✶· ───── · ·‧₊˚✧',
-      `. .┊◟♯ . / 𝑁𝑖𝑣𝑒𝑙 → ${p.level} (${p.xp || 0}/${p.level * 100} XP)`,
-      `. .┊◟♯ . / 𝑃𝑢𝑒𝑠𝑡𝑜 → ${puesto}`,
-      `. .┊◟♯ . / 𝐼𝑛𝑠𝑖𝑔𝑛𝑖𝑎𝑠 → ${eco.insignias}`,
-      ...((p as any).insigniaNavidad ? [`. .┊◟♯ . / ${(p as any).insigniaNavidad}`] : []),
-      `. .┊◟♯ . / 𝑀𝑖𝑠𝑖𝑜𝑛𝑒𝑠 → ${eco.misiones} cobradas`,
-      `. .┊◟♯ . / 𝐶𝑜𝑚𝑎𝑛𝑑𝑜𝑠 → ${(stats.comandos || 0).toLocaleString('es-MX')}`,
-      `. .┊◟♯ . / 𝑈𝑠𝑎 𝑒𝑙 𝑏𝑜𝑡 𝑑𝑒𝑠𝑑𝑒 → ${stats.desde ? fechaCortaNum(stats.desde) : 'Sin registro'}`,
+      `. .┊◟♯ . / 𝑁𝑖𝑣𝑒𝑙 → ${broma ? '0 (0/0 XP)' : `${p.level} (${p.xp || 0}/${p.level * 100} XP)`}`,
+      `. .┊◟♯ . / 𝑃𝑢𝑒𝑠𝑡𝑜 → ${broma ? 0 : puesto}`,
+      `. .┊◟♯ . / 𝐼𝑛𝑠𝑖𝑔𝑛𝑖𝑎𝑠 → ${broma ? 0 : eco.insignias}`,
+      ...(!broma && (p as any).insigniaNavidad ? [`. .┊◟♯ . / ${(p as any).insigniaNavidad}`] : []),
+      `. .┊◟♯ . / 𝑀𝑖𝑠𝑖𝑜𝑛𝑒𝑠 → ${broma ? 0 : eco.misiones} cobradas`,
+      `. .┊◟♯ . / 𝐶𝑜𝑚𝑎𝑛𝑑𝑜𝑠 → ${broma ? 0 : (stats.comandos || 0).toLocaleString('es-MX')}`,
+      `. .┊◟♯ . / 𝑈𝑠𝑎 𝑒𝑙 𝑏𝑜𝑡 𝑑𝑒𝑠𝑑𝑒 → ${broma ? 0 : stats.desde ? fechaCortaNum(stats.desde) : 'Sin registro'}`,
       '',
       '> ── - ̗̀ ᯠ _ ̫ _ᯄ੭ ¡ 𝑆𝑜𝑏𝑟𝑒 𝑚𝑖 !',
       '',
