@@ -12,8 +12,11 @@ const UA_WEB =
 const FORM = 'https://www.whatsapp.com/contact/noclient/'
 const TIMEOUT = 15_000
 
-// El servidor exige este campo; si vuelve bad_param aquí, probá 'smba'.
-const PLATFORM = 'android'
+// WhatsApp no documenta el campo `platform` ni sus valores válidos.
+// Se descubren una vez y se cachean; si el servidor los cambia, se re-resuelve.
+const CAMPOS = ['platform', 'plat', 'device_platform', 'platform_type', 'device']
+const VALORES = ['android', 'ANDROID', 'ios', 'smba', 'smbi', 'smb', 'web', 'desktop', 'chrome', '1', '10', '11']
+const CACHE_MS = 6 * 60 * 60 * 1000
 
 // Si WhatsApp cambia el formulario, se ajusta aquí.
 const CAMPOS_FORM = {
@@ -31,21 +34,17 @@ const TEXTO_DEF =
 
 // ─────────────────────────── Tipos ───────────────────────────
 
-interface WaExist {
-  status?: string
-  exists?: boolean
-  wa_old?: boolean
-  reason?: string
-  param?: string | { code?: string; token?: string }
-}
-
-interface WaCode {
+interface WaResp {
   status?: string
   reason?: string
   retry_after?: number
+  exists?: boolean
+  wa_old?: boolean
   ban_info?: string
   param?: string | { code?: string; token?: string }
 }
+
+type Plataforma = { campo: string; valor: string }
 
 type Estado =
   | { tipo: 'no_registrado' }
@@ -120,16 +119,16 @@ function partirNumero(bruto: string): { cc: string; phone: string } | null {
 
 const bonito = (p: { cc: string; phone: string }) => `+${p.cc} ${p.phone}`
 
-// Normaliza el campo `param`, que puede venir como string o como objeto.
-const objParam = (p: WaCode['param']) =>
-  p && typeof p === 'object' ? p : undefined
+const objParam = (p: WaResp['param']) => (p && typeof p === 'object' ? p : undefined)
 
 // Cualquiera de estas tres señales implica bloqueo confirmado.
-function senalBan(rq: WaCode): { baneado: boolean; infraccion?: string; token?: string } {
+function senalBan(rq: WaResp): { baneado: boolean; infraccion?: string; token?: string } {
   const p = objParam(rq.param)
   const baneado = rq.reason === 'blocked' || !!p?.token || !!rq.ban_info
   return { baneado, infraccion: p?.code ?? rq.ban_info, token: p?.token }
 }
+
+const esBadParamDe = (r: WaResp, campo: string) => r.reason === 'bad_param' && r.param === campo
 
 async function pedir(url: string, init: RequestInit = {}) {
   const ctrl = new AbortController()
@@ -141,9 +140,71 @@ async function pedir(url: string, init: RequestInit = {}) {
   }
 }
 
+// ─────────────── Resolución del campo `platform` ─────────────
+
+let cachePlat: Plataforma | null = null
+let cacheFecha = 0
+let ultimoFallo: string | undefined
+
+function recordarFallo(r: WaResp) {
+  if (r.reason === 'bad_param' && typeof r.param === 'string') ultimoFallo = r.param
+}
+
+async function pedirExist(p: { cc: string; phone: string }, plat: Plataforma): Promise<WaResp> {
+  return (await (
+    await pedir(
+      `https://v.whatsapp.net/v2/exist?cc=${p.cc}&in=${p.phone}&lg=es&lc=${lcDe(p.cc)}` +
+        `&id=${rand(16)}&token=${encodeURIComponent(randToken())}&mistyped=6` +
+        `&network_radio_type=2&simnum=1&simulator=0&autoconf_type=1` +
+        `&${plat.campo}=${encodeURIComponent(plat.valor)}`,
+      { headers: { 'User-Agent': UA_WA } }
+    )
+  ).json()) as WaResp
+}
+
+// El campo pasó si el servidor no lo marca como bad_param.
+const campoAceptado = (r: WaResp, campo: string) =>
+  r.status === 'ok' || r.reason === 'blocked' || (!!r.reason && !esBadParamDe(r, campo))
+
+async function resolverPlataforma(
+  p: { cc: string; phone: string },
+  volcar?: (o: unknown) => void
+): Promise<Plataforma | null> {
+  if (cachePlat && Date.now() - cacheFecha < CACHE_MS) return cachePlat
+
+  const probar = async (plat: Plataforma): Promise<Plataforma | null> => {
+    const r = await pedirExist(p, plat)
+    volcar?.({ [plat.campo]: plat.valor, respuesta: r })
+    recordarFallo(r)
+    return campoAceptado(r, plat.campo) ? plat : null
+  }
+
+  for (const valor of VALORES) {
+    const ok = await probar({ campo: 'platform', valor })
+    if (ok) {
+      cachePlat = ok
+      cacheFecha = Date.now()
+      return ok
+    }
+    await sleep(400)
+  }
+
+  for (const campo of CAMPOS.filter(c => c !== 'platform')) {
+    const ok = await probar({ campo, valor: 'android' })
+    if (ok) {
+      cachePlat = ok
+      cacheFecha = Date.now()
+      return ok
+    }
+    await sleep(400)
+  }
+
+  return null
+}
+
 // ─────────────────────── Consultas a WhatsApp ────────────────
 
-async function pedirCodigo(p: { cc: string; phone: string }): Promise<WaCode> {
+async function pedirCodigo(p: { cc: string; phone: string }, plat: Plataforma): Promise<WaResp> {
   return (await (
     await pedir('https://v.whatsapp.net/v2/code', {
       method: 'POST',
@@ -163,40 +224,66 @@ async function pedirCodigo(p: { cc: string; phone: string }): Promise<WaCode> {
         hasinrc: '1',
         rc: '0',
         pid: rand(12),
-        platform: PLATFORM,
+        [plat.campo]: plat.valor,
         method: 'sms',
         backup_token: '',
         backup_token_type: ''
       })
     })
-  ).json()) as WaCode
+  ).json()) as WaResp
 }
 
-async function consultarEstado(numero: string, volcar?: (o: unknown) => void): Promise<Estado> {
+async function consultarEstado(
+  numero: string,
+  volcar?: (o: unknown) => void,
+  forzada?: Plataforma
+): Promise<Estado> {
   const p = partirNumero(numero)
   if (!p) return { tipo: 'no_registrado' }
 
-  const ex = (await (
-    await pedir(
-      `https://v.whatsapp.net/v2/exist?cc=${p.cc}&in=${p.phone}&lg=es&lc=${lcDe(p.cc)}` +
-        `&id=${rand(16)}&token=${encodeURIComponent(randToken())}&mistyped=6` +
-        `&network_radio_type=2&simnum=1&simulator=0&autoconf_type=1&platform=${PLATFORM}`,
-      { headers: { 'User-Agent': UA_WA } }
-    )
-  ).json()) as WaExist
+  if (forzada) {
+    cachePlat = forzada
+    cacheFecha = Date.now()
+  }
+
+  let plat = await resolverPlataforma(p, volcar)
+  if (!plat) {
+    return {
+      tipo: 'indeterminado',
+      motivo: `${MOTIVOS.bad_param}${ultimoFallo ? ` — el servidor exige "${ultimoFallo}"` : ''}`
+    }
+  }
+
+  const ex = await pedirExist(p, plat)
   volcar?.({ exist: ex })
 
   if (ex.status === 'ok' && ex.exists === false && !ex.wa_old) return { tipo: 'no_registrado' }
 
   await sleep(1300)
 
-  let rq = await pedirCodigo(p)
+  let rq = await pedirCodigo(p, plat)
   volcar?.({ code: rq })
+
+  // El servidor cambió el campo: se invalida el caché y se re-resuelve una vez.
+  if (esBadParamDe(rq, plat.campo)) {
+    recordarFallo(rq)
+    cachePlat = null
+    const plat2 = await resolverPlataforma(p, volcar)
+    if (!plat2) {
+      return {
+        tipo: 'indeterminado',
+        motivo: `${MOTIVOS.bad_param}${ultimoFallo ? ` — el servidor exige "${ultimoFallo}"` : ''}`
+      }
+    }
+    await sleep(1300)
+    rq = await pedirCodigo(p, plat2)
+    volcar?.({ codeReintentoCampo: rq })
+  }
 
   // Un solo reintento cuando nos frenan por ritmo
   if (rq.reason === 'too_recent' || rq.reason === 'too_many') {
     await sleep(Math.min(rq.retry_after ?? 8, 20) * 1000)
-    rq = await pedirCodigo(p)
+    rq = await pedirCodigo(p, cachePlat ?? plat)
     volcar?.({ codeReintento: rq })
   }
 
@@ -249,6 +336,14 @@ function parsearEntrada(args: string[]): Entrada {
   }
 }
 
+// Override manual: --plat=valor y --campo=nombre
+function plataformaForzada(args: string[]): Plataforma | undefined {
+  const v = args.join(' ').match(/--plat=(\S+)/)?.[1]
+  if (!v) return undefined
+  const c = args.join(' ').match(/--campo=(\S+)/)?.[1] ?? 'platform'
+  return { campo: c, valor: v }
+}
+
 // Cooldowns: checkban gasta SMS, appeal gasta token.
 const ultimoUso = new Map<string, number>()
 
@@ -264,11 +359,15 @@ const checkbanCmd = {
   name: 'checkban',
   aliases: ['bancheck', 'estadonum'],
   description: 'Consulta si un número está activo o suspendido en WhatsApp',
-  usage: '[--raw] <número con código de país>',
+  usage: '[--raw] [--plat=valor] [--campo=nombre] <número con código de país>',
   dueno: false,
   async run({ msg, args, reply, usedPrefix: p }) {
     const crudo = args.includes('--raw')
-    const entrada = args.filter(a => a !== '--raw').join(' ').trim()
+    const forzada = plataformaForzada(args)
+    const entrada = args
+      .filter(a => a !== '--raw' && !a.startsWith('--plat=') && !a.startsWith('--campo='))
+      .join(' ')
+      .trim()
 
     if (!entrada) {
       return reply(
@@ -287,7 +386,7 @@ const checkbanCmd = {
     const volcados: unknown[] = []
     let estado: Estado
     try {
-      estado = await consultarEstado(entrada, o => volcados.push(o))
+      estado = await consultarEstado(entrada, o => volcados.push(o), forzada)
     } catch (e) {
       return reply(`⚠️ Falló la consulta: *${(e as Error).message}*`)
     }
@@ -328,7 +427,7 @@ const checkbanCmd = {
           subtitle: bonito(p2),
           lines: [`⌗ *MOTIVO::* ${estado.motivo}`],
           tip:
-            'WhatsApp no confirmó ni bloqueo ni actividad. Reintenta en unos minutos con *--raw* para ver la respuesta real, o apela con el token que ya tengas.'
+            'WhatsApp no confirmó ni bloqueo ni actividad. Reintenta en unos minutos con *--raw*, o fuerza el campo con *--plat=android --campo=platform*.'
         }) + raw
       )
     }
