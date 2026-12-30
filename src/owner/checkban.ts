@@ -44,6 +44,7 @@ type Estado =
   | { tipo: 'no_registrado' }
   | { tipo: 'activo'; retryAfter?: number }
   | { tipo: 'bloqueado'; infraccion?: string; token: string }
+  | { tipo: 'indeterminado'; motivo: string; retryAfter?: number }
 
 interface Entrada {
   numero: string
@@ -69,6 +70,25 @@ const CC = new Set([
   '853', '855', '856', '880', '886', '960', '961', '962', '963', '964', '965', '966', '967', '968',
   '970', '971', '972', '973', '974', '975', '976', '977', '992', '993', '994', '995', '996', '998'
 ])
+
+const LC: Record<string, string> = {
+  '52': 'MX', '54': 'AR', '57': 'CO', '56': 'CL', '51': 'PE', '55': 'BR', '53': 'CU',
+  '58': 'VE', '591': 'BO', '593': 'EC', '595': 'PY', '598': 'UY', '34': 'ES', '1': 'US',
+  '39': 'IT', '44': 'GB', '49': 'DE', '33': 'FR', '7': 'RU', '20': 'EG', '27': 'ZA',
+  '60': 'MY', '62': 'ID', '63': 'PH', '65': 'SG', '66': 'TH', '84': 'VN', '86': 'CN',
+  '90': 'TR', '91': 'IN', '92': 'PK', '212': 'MA', '213': 'DZ', '216': 'TN', '234': 'NG',
+  '254': 'KE', '966': 'SA', '971': 'AE'
+}
+const lcDe = (cc: string) => LC[cc] ?? 'US'
+
+const MOTIVOS: Record<string, string> = {
+  too_recent: 'WhatsApp pidió código hace poco',
+  too_many: 'Demasiadas solicitudes seguidas',
+  invalid_number: 'Número inválido para ese país',
+  missing_param: 'Petición incompleta',
+  fail: 'Rechazo genérico del servidor',
+  '': 'Sin motivo en la respuesta'
+}
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 
@@ -98,24 +118,8 @@ async function pedir(url: string, init: RequestInit = {}) {
 
 // ─────────────────────── Consultas a WhatsApp ────────────────
 
-async function consultarEstado(numero: string): Promise<Estado> {
-  const p = partirNumero(numero)
-  if (!p) return { tipo: 'no_registrado' }
-
-  const ex: WaExist = await (
-    await pedir(
-      `https://v.whatsapp.net/v2/exist?cc=${p.cc}&in=${p.phone}&lg=es&lc=MX` +
-        `&id=${rand(16)}&token=${encodeURIComponent(randToken())}&mistyped=6` +
-        `&network_radio_type=2&simnum=1&simulator=0&autoconf_type=1`,
-      { headers: { 'User-Agent': UA_WA } }
-    )
-  ).json()
-
-  if (ex.status === 'ok' && ex.exists === false && !ex.wa_old) return { tipo: 'no_registrado' }
-
-  await sleep(1300)
-
-  const rq: WaCode = await (
+async function pedirCodigo(p: { cc: string; phone: string }): Promise<WaCode> {
+  return (await (
     await pedir('https://v.whatsapp.net/v2/code', {
       method: 'POST',
       headers: { 'User-Agent': UA_WA, 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -123,7 +127,7 @@ async function consultarEstado(numero: string): Promise<Estado> {
         cc: p.cc,
         in: p.phone,
         lg: 'es',
-        lc: 'MX',
+        lc: lcDe(p.cc),
         id: rand(16),
         token: randToken(),
         mistyped: '6',
@@ -139,10 +143,47 @@ async function consultarEstado(numero: string): Promise<Estado> {
         backup_token_type: ''
       })
     })
-  ).json()
+  ).json()) as WaCode
+}
 
-  if (rq.reason !== 'blocked') return { tipo: 'activo', retryAfter: rq.retry_after }
-  return { tipo: 'bloqueado', infraccion: rq.param?.code, token: rq.param?.token ?? '' }
+async function consultarEstado(numero: string, volcar?: (o: unknown) => void): Promise<Estado> {
+  const p = partirNumero(numero)
+  if (!p) return { tipo: 'no_registrado' }
+
+  const ex = (await (
+    await pedir(
+      `https://v.whatsapp.net/v2/exist?cc=${p.cc}&in=${p.phone}&lg=es&lc=${lcDe(p.cc)}` +
+        `&id=${rand(16)}&token=${encodeURIComponent(randToken())}&mistyped=6` +
+        `&network_radio_type=2&simnum=1&simulator=0&autoconf_type=1`,
+      { headers: { 'User-Agent': UA_WA } }
+    )
+  ).json()) as WaExist
+  volcar?.({ exist: ex })
+
+  if (ex.status === 'ok' && ex.exists === false && !ex.wa_old) return { tipo: 'no_registrado' }
+
+  await sleep(1300)
+
+  let rq = await pedirCodigo(p)
+  volcar?.({ code: rq })
+
+  // Un solo reintento cuando nos frenan por ritmo
+  if (rq.reason === 'too_recent' || rq.reason === 'too_many') {
+    await sleep(Math.min(rq.retry_after ?? 8, 20) * 1000)
+    rq = await pedirCodigo(p)
+    volcar?.({ codeReintento: rq })
+  }
+
+  if (rq.reason === 'blocked') {
+    return { tipo: 'bloqueado', infraccion: rq.param?.code, token: rq.param?.token ?? '' }
+  }
+  if (rq.status === 'ok') return { tipo: 'activo', retryAfter: rq.retry_after }
+
+  return {
+    tipo: 'indeterminado',
+    motivo: MOTIVOS[rq.reason ?? ''] ?? rq.reason ?? 'desconocido',
+    retryAfter: rq.retry_after
+  }
 }
 
 async function enviarApelacion(p: { cc: string; phone: string }, token: string, texto: string) {
@@ -195,13 +236,15 @@ const checkbanCmd = {
   name: 'checkban',
   aliases: ['bancheck', 'estadonum'],
   description: 'Consulta si un número está activo o suspendido en WhatsApp',
-  usage: '<número con código de país>',
+  usage: '[--raw] <número con código de país>',
   dueno: false,
   async run({ msg, args, reply, usedPrefix: p }) {
-    const entrada = args.join(' ').trim()
+    const crudo = args.includes('--raw')
+    const entrada = args.filter(a => a !== '--raw').join(' ').trim()
+
     if (!entrada) {
       return reply(
-        `⚠️ Uso correcto: *${p}checkban +52 55 1234 5678*\n\n> Devuelve estado, código de infracción y token de apelación si está suspendido.`
+        `⚠️ Uso correcto: *${p}checkban +52 55 1234 5678*\n\n> Devuelve estado, código de infracción y token de apelación si está suspendido. Añade *--raw* para ver la respuesta del servidor.`
       )
     }
 
@@ -213,12 +256,15 @@ const checkbanCmd = {
     if (!p2) return reply('⚠️ Ese número no parece válido. Incluye el código de país.')
     ultimoUso.set(clave, Date.now())
 
+    const volcados: unknown[] = []
     let estado: Estado
     try {
-      estado = await consultarEstado(entrada)
+      estado = await consultarEstado(entrada, o => volcados.push(o))
     } catch (e) {
       return reply(`⚠️ Falló la consulta: *${(e as Error).message}*`)
     }
+
+    const raw = crudo ? `\n\n\`\`\`${JSON.stringify(volcados, null, 1).slice(0, 1200)}\`\`\`` : ''
 
     if (estado.tipo === 'no_registrado') {
       return reply(
@@ -228,7 +274,7 @@ const checkbanCmd = {
           subtitle: bonito(p2),
           lines: ['⌗ *ESTADO::* Sin cuenta de WhatsApp'],
           tip: 'Ese número no tiene una cuenta asociada.'
-        })
+        }) + raw
       )
     }
 
@@ -242,7 +288,19 @@ const checkbanCmd = {
           tip: estado.retryAfter
             ? `Último código pedido hace ${estado.retryAfter}s.`
             : 'La cuenta está operativa.'
-        })
+        }) + raw
+      )
+    }
+
+    if (estado.tipo === 'indeterminado') {
+      return reply(
+        card({
+          emoji: '❔',
+          title: 'ESTADO INDETERMINADO',
+          subtitle: bonito(p2),
+          lines: [`⌗ *MOTIVO::* ${estado.motivo}`],
+          tip: 'WhatsApp no confirmó ni bloqueo ni actividad. Reintenta en unos minutos o apela con el token que ya tengas.'
+        }) + raw
       )
     }
 
@@ -261,7 +319,7 @@ const checkbanCmd = {
         tip: estado.token
           ? `Apela con *${p}appeal --t=${estado.token} ${bonito(p2)}*`
           : 'Sin token. Usa el modo manual de appeal.'
-      })
+      }) + raw
     )
   }
 } satisfies Plugin
@@ -304,6 +362,11 @@ const appealCmd = {
       }
       if (estado.tipo === 'activo') {
         return reply(`✅ *${bonito(p2)}* está activo, no hay nada que apelar.`)
+      }
+      if (estado.tipo === 'indeterminado') {
+        return reply(
+          `❔ No pude confirmar el estado de *${bonito(p2)}* (${estado.motivo}).\n\n> Si ya tienes token, usa: *${p}appeal --t=TOKEN ${bonito(p2)}*`
+        )
       }
       if (!estado.token) {
         return reply(
