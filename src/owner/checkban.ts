@@ -12,6 +12,9 @@ const UA_WEB =
 const FORM = 'https://www.whatsapp.com/contact/noclient/'
 const TIMEOUT = 15_000
 
+// El servidor exige este campo; si vuelve bad_param aquí, probá 'smba'.
+const PLATFORM = 'android'
+
 // Si WhatsApp cambia el formulario, se ajusta aquí.
 const CAMPOS_FORM = {
   locale: 'es',
@@ -23,7 +26,8 @@ const CAMPOS_FORM = {
 
 const TEXTO_DEF =
   'Mi cuenta fue suspendida y me gustaría solicitar una revisión. El número se usa de forma ' +
-  'personal, desde un solo dispositivo, y no he realizado envíos masivos ni usado clientes no oficiales.'
+  'personal, desde un solo dispositivo, y no he realizado envíos masivos ni usado clientes no oficiales. ' +
+  'El teléfono recibe SMS con normalidad y la cuenta estaba vinculada a la app oficial de WhatsApp.'
 
 // ─────────────────────────── Tipos ───────────────────────────
 
@@ -31,13 +35,16 @@ interface WaExist {
   status?: string
   exists?: boolean
   wa_old?: boolean
+  reason?: string
+  param?: string | { code?: string; token?: string }
 }
 
 interface WaCode {
   status?: string
   reason?: string
   retry_after?: number
-  param?: { code?: string; token?: string }
+  ban_info?: string
+  param?: string | { code?: string; token?: string }
 }
 
 type Estado =
@@ -86,6 +93,7 @@ const MOTIVOS: Record<string, string> = {
   too_many: 'Demasiadas solicitudes seguidas',
   invalid_number: 'Número inválido para ese país',
   missing_param: 'Petición incompleta',
+  bad_param: 'Falta o sobra un parámetro en la petición',
   fail: 'Rechazo genérico del servidor',
   '': 'Sin motivo en la respuesta'
 }
@@ -107,13 +115,30 @@ function partirNumero(bruto: string): { cc: string; phone: string } | null {
     const cc = d.slice(0, len)
     if (CC.has(cc) && d.length - len >= 7) return { cc, phone: d.slice(len) }
   }
-  return { cc: d.slice(0, 2), phone: d.slice(2) }
+  return null
 }
 
 const bonito = (p: { cc: string; phone: string }) => `+${p.cc} ${p.phone}`
 
+// Normaliza el campo `param`, que puede venir como string o como objeto.
+const objParam = (p: WaCode['param']) =>
+  p && typeof p === 'object' ? p : undefined
+
+// Cualquiera de estas tres señales implica bloqueo confirmado.
+function senalBan(rq: WaCode): { baneado: boolean; infraccion?: string; token?: string } {
+  const p = objParam(rq.param)
+  const baneado = rq.reason === 'blocked' || !!p?.token || !!rq.ban_info
+  return { baneado, infraccion: p?.code ?? rq.ban_info, token: p?.token }
+}
+
 async function pedir(url: string, init: RequestInit = {}) {
-  return fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT) })
+  const ctrl = new AbortController()
+  const t = setTimeout(() => ctrl.abort(), TIMEOUT)
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal })
+  } finally {
+    clearTimeout(t)
+  }
 }
 
 // ─────────────────────── Consultas a WhatsApp ────────────────
@@ -138,6 +163,7 @@ async function pedirCodigo(p: { cc: string; phone: string }): Promise<WaCode> {
         hasinrc: '1',
         rc: '0',
         pid: rand(12),
+        platform: PLATFORM,
         method: 'sms',
         backup_token: '',
         backup_token_type: ''
@@ -154,7 +180,7 @@ async function consultarEstado(numero: string, volcar?: (o: unknown) => void): P
     await pedir(
       `https://v.whatsapp.net/v2/exist?cc=${p.cc}&in=${p.phone}&lg=es&lc=${lcDe(p.cc)}` +
         `&id=${rand(16)}&token=${encodeURIComponent(randToken())}&mistyped=6` +
-        `&network_radio_type=2&simnum=1&simulator=0&autoconf_type=1`,
+        `&network_radio_type=2&simnum=1&simulator=0&autoconf_type=1&platform=${PLATFORM}`,
       { headers: { 'User-Agent': UA_WA } }
     )
   ).json()) as WaExist
@@ -174,9 +200,11 @@ async function consultarEstado(numero: string, volcar?: (o: unknown) => void): P
     volcar?.({ codeReintento: rq })
   }
 
-  if (rq.reason === 'blocked') {
-    return { tipo: 'bloqueado', infraccion: rq.param?.code, token: rq.param?.token ?? '' }
+  const ban = senalBan(rq)
+  if (ban.baneado) {
+    return { tipo: 'bloqueado', infraccion: ban.infraccion, token: ban.token ?? '' }
   }
+
   if (rq.status === 'ok') return { tipo: 'activo', retryAfter: rq.retry_after }
 
   return {
@@ -248,8 +276,8 @@ const checkbanCmd = {
       )
     }
 
-    const clave = `check:${msg.sender}`
-    const espera = enEspera(clave, 8)
+    const clave = `check:${msg.sender ?? msg.chat}`
+    const espera = enEspera(clave, 20)
     if (espera) return reply(`⏳ Espera *${espera}s* antes de consultar otro número.`)
 
     const p2 = partirNumero(entrada)
@@ -287,7 +315,7 @@ const checkbanCmd = {
           lines: ['⌗ *ESTADO::* Activo, sin bloqueos'],
           tip: estado.retryAfter
             ? `Último código pedido hace ${estado.retryAfter}s.`
-            : 'La cuenta está operativa.'
+            : 'SMS encolado. "ok" confirma entregabilidad, no descarta un ban reciente.'
         }) + raw
       )
     }
@@ -299,7 +327,8 @@ const checkbanCmd = {
           title: 'ESTADO INDETERMINADO',
           subtitle: bonito(p2),
           lines: [`⌗ *MOTIVO::* ${estado.motivo}`],
-          tip: 'WhatsApp no confirmó ni bloqueo ni actividad. Reintenta en unos minutos o apela con el token que ya tengas.'
+          tip:
+            'WhatsApp no confirmó ni bloqueo ni actividad. Reintenta en unos minutos con *--raw* para ver la respuesta real, o apela con el token que ya tengas.'
         }) + raw
       )
     }
@@ -338,7 +367,7 @@ const appealCmd = {
       )
     }
 
-    const clave = `appeal:${msg.sender}`
+    const clave = `appeal:${msg.sender ?? msg.chat}`
     const espera = enEspera(clave, 30)
     if (espera) return reply(`⏳ Espera *${espera}s* antes de enviar otra apelación.`)
 
