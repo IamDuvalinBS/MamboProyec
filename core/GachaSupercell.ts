@@ -4,9 +4,9 @@
 // y solo entran a la base cuando salen en una tirada. Una fuente que no responde, o que bloquea al bot, se ignora sola.
 // Variables: GACHA_SUPERCELL_ESPERA_MS (espera máxima por tirada, 8000) · GACHA_CLASH_FUENTES (URLs de cartas, separadas por coma).
 import { log, errMsg } from './logger.js'
-import { filasPersonajes, personajePorClave, crearPersonajeNuevo } from './GachaBase.js'
+import { filasPersonajes, personajePorClave, crearPersonajeNuevo, disponible } from './GachaBase.js'
 
-export const CATEGORIA = 'supercell'
+export const CATEGORIA = 'waifu' // el gacha es uno solo; Supercell se distingue por meta.juego
 export const JUEGO_BRAWL = 'Brawl Stars'
 export const JUEGO_CLASH_ROYALE = 'Clash Royale'
 
@@ -414,7 +414,7 @@ async function conPresupuesto(promesas: Promise<unknown>[], ms: number) {
 }
 
 // ═════════ API pública ═════════
-const filasDeJuego = (juego: string) => filasPersonajes(CATEGORIA).filter(f => f.meta?.juego === juego)
+const filasDeJuego = (juego: string) => filasPersonajes(CATEGORIA).filter(f => f.meta?.juego === juego && disponible(f))
 export const contarJuego = (juego: string) => filasDeJuego(juego).length
 
 async function asegurarBase() {
@@ -456,11 +456,18 @@ function personajeDeBase(juego: string) {
   return filas.length ? personajePorClave(CATEGORIA, elegir(filas as any[]).clave) : null
 }
 
-/** Personaje al azar: primero se elige un juego entre los que responden y luego un personaje de ese juego. */
+/** Cuántos personajes tiene un juego (guardados o disponibles en su wiki). */
+const tamano = (juego: string, id: string) => Math.max(contarJuego(juego), estado.get(id)?.personajes.length || 0)
+
+export const totalSupercell = () => [...JUEGOS_BASE, ...FUENTES_WIKI].reduce((a, j) => a + tamano(j.juego, j.id), 0)
+
+/** Personaje al azar: todos los personajes de todos los juegos tienen la misma probabilidad. */
 export async function supercellAleatorio({ filtro = null }: { filtro?: JuegoInfo | null } = {}) {
   const pendientes = [...(await juegosDisponibles(filtro))]
   while (pendientes.length) {
-    const [juego] = pendientes.splice(Math.floor(Math.random() * pendientes.length), 1)
+    let x = Math.random() * pendientes.reduce((a, j) => a + tamano(j.juego, j.id), 0)
+    const i = Math.max(0, pendientes.findIndex(j => (x -= tamano(j.juego, j.id)) < 0))
+    const [juego] = pendientes.splice(i, 1)
     try {
       const p = juego.tipo === 'wiki' ? await personajeDeWiki(juego.id) : personajeDeBase(juego.juego)
       if (p) return p

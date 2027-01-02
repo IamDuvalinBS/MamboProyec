@@ -89,7 +89,7 @@ export async function obtenerWaifu() {
       if (libres.length) return { ...libres[Math.floor(Math.random() * libres.length)] }
     }
   }
-  return personajeAleatorio('waifu', { soloLibres: true })
+  return personajeAleatorio('waifu', { soloLibres: true, origen: 'anime' })
 }
 
 /** Canasta navideña: entrega hasta `n` waifus navideñas libres y devuelve las que sí pudo dar. */

@@ -15,6 +15,7 @@ import { col } from './database.js'
 import { fmt, money, getContext, formatTime, getTarget } from './utils.js'
 import { generateWAMessageFromContent, prepareWAMessageMedia } from './baileys.js'
 import type { Ctx, Msg, Sock, Plugin } from './types.js'
+import { pngDeSnake } from './GachaSnake.js'
 
 // ═══════════ gacha-base.ts (antes core/gacha-base.ts) ═══════════
 // Base del gacha (UN solo archivo en core; no hace falta editar ningún otro archivo de core).
@@ -98,8 +99,8 @@ if (BASE_PROPIA && process.env.GACHA_HTML_SERVIDOR !== '0' && PUERTO !== config.
 //   gacha_niveles_log -> historial de niveles
 // Todo se carga a memoria una vez y se guarda en lote (igual que el motor de Maxi).
 
-/** Categorías que este bot tiene activas. Al portar pokemon/brawler/etc. se agregan aquí y en CAT (reglas.ts). */
-const CATEGORIAS_ACTIVAS = ['waifu', 'supercell']
+/** Todos los gachas viven en una sola categoría ('waifu'). El tipo de cada personaje lo dice origenDe(). */
+const CATEGORIAS_ACTIVAS = ['waifu']
 
 const COL = {
   personajes: 'gacha_personajes',
@@ -335,8 +336,19 @@ function personajePorId(id: number | string) {
   return copia(personajes.get(Number(id)))
 }
 
-function personajeAleatorio(categoria: string, { soloLibres = false } = {}) {
-  const lista = porCategoria.get(categoria)
+/** anime | supercell | pokemon | minecraft | snake | cod | dragon */
+const origenDe = (p: { meta?: any }): string => p.meta?.origen || (p.meta?.juego ? 'supercell' : 'anime')
+const NOMBRES_ORIGEN: Record<string, string> = { anime: 'Anime', supercell: 'Supercell', pokemon: 'Pokémon', minecraft: 'Minecraft', snake: 'Snake', cod: 'Call of Duty', dragon: 'Dragón' }
+
+// Personajes cuya imagen falló hace poco: no salen durante 30 minutos
+const imagenRota = new Map<number, number>()
+const disponible = (f: { id: number; img: string; meta?: any }) =>
+  !!f.img && origenDe(f) !== 'dragon' && (imagenRota.get(f.id) || 0) < Date.now()
+const marcarRota = (id: number) => void imagenRota.set(id, Date.now() + 30 * 60_000)
+
+function personajeAleatorio(categoria: string, { soloLibres = false, origen = null as string | null } = {}) {
+  let lista = porCategoria.get(categoria)?.filter(disponible)
+  if (origen) lista = lista?.filter(f => origenDe(f) === origen)
   if (!lista || !lista.length) return null
   const libre = (f: Personaje) => !duenos.has(f.id)
   const azar = () => lista[Math.floor(Math.random() * lista.length)]
@@ -355,7 +367,7 @@ function personajeAleatorioMinRareza(categoria: string, rangoMinimo: number, { s
   const lista = porCategoria.get(categoria)
   if (!lista || !lista.length) return null
   const candidatos = lista.filter(f => {
-    if (rangoDeRareza(f.rareza) < rangoMinimo) return false
+    if (!disponible(f) || rangoDeRareza(f.rareza) < rangoMinimo) return false
     if (soloLibres && duenos.has(f.id)) return false
     if (excluirDe && propiedad.get(excluirDe)?.has(f.id)) return false
     return true
@@ -546,28 +558,18 @@ interface Categoria {
 
 const CAT: Record<string, Categoria> = {
   waifu: {
-    clave: 'waifu', unidad: 'waifu', mejorado: 'WAIFU MEJORADA', emoji: '🌸', titulo: 'WAIFU', singular: 'waifu', indef: 'una waifu',
-    art: 'la', de: 'de la', al: 'a la', plural: 'waifus', unidades: 'waifus', reclamado: 'WAIFU RECLAMADA',
+    clave: 'waifu', unidad: 'personaje', mejorado: 'PERSONAJE MEJORADO', emoji: '🎴', titulo: 'GACHA', singular: 'personaje', indef: 'un personaje',
+    art: 'el', de: 'del', al: 'al', plural: 'personajes', unidades: 'personajes', reclamado: 'PERSONAJE RECLAMADO',
     rollCmd: 'rw', claimCmd: 'c', coleccionCmd: 'harem', topCmd: 'waifutop', ticketCmd: 'ticket',
-    tituloColeccion: 'TU HAREM', etiquetaTotal: 'Total de tus waifus', etiquetaTickets: 'Tickets de waifus', tituloLista: 'WAIFUS - DATOS',
+    tituloColeccion: 'TU HAREM', etiquetaTotal: 'Total de tus personajes', etiquetaTickets: 'Tickets del gacha', tituloLista: 'PERSONAJES - DATOS',
     emojiTotal: '💖', emojiValor: '💎', emojiLista: '📜',
-    descripcionColeccion: p => `Aquí aparecen todas las waifus que has reclamado. Para conseguir más usa *${p}rw*.`,
-    subirNivel: p => `Para subirlas de nivel usa *${p}waifushop* y *${p}waifudar <número> <ID>*.`
-  },
-  supercell: {
-    clave: 'supercell', unidad: 'personaje de Supercell', mejorado: 'PERSONAJE MEJORADO', emoji: '🌟', titulo: 'SUPERCELL',
-    singular: 'personaje de Supercell', indef: 'un personaje de Supercell', art: 'el', de: 'del', al: 'al',
-    plural: 'personajes de Supercell', unidades: 'personajes de Supercell', reclamado: 'PERSONAJE RECLUTADO',
-    rollCmd: 'supercell', claimCmd: 'reclutar', coleccionCmd: 'missupercell', topCmd: 'supertop', ticketCmd: 'ticketsc',
-    tituloColeccion: 'TUS PERSONAJES SUPERCELL', etiquetaTotal: 'Total de tus personajes', etiquetaTickets: 'Tickets de Supercell', tituloLista: 'SUPERCELL - DATOS',
-    emojiTotal: '🎮', emojiValor: '💰', emojiLista: '⚔️',
-    descripcionColeccion: p => `Aquí aparecen los personajes de Brawl Stars, Clash Royale y del resto del mundo Supercell que has reclutado. Para conseguir más usa *${p}supercell*.`,
-    subirNivel: p => `Para subirlos de nivel usa *${p}supertienda* y *${p}supermejorar <número> <ID>*.`
+    descripcionColeccion: p => `Aquí aparecen todos los personajes que has reclamado. Para conseguir más usa *${p}rw*.`,
+    subirNivel: p => `Para subirlos de nivel usa *${p}waifushop* y *${p}waifudar <número> <ID>*.`
   }
 }
 
 // ═════════ Niveles y estadísticas ═════════
-const NIVEL_MAX: Record<string, number> = { waifu: 50, supercell: 30 }
+const NIVEL_MAX: Record<string, number> = { waifu: 50 }
 const TIENE_NIVELES = (categoria: string) => categoria in NIVEL_MAX
 const NIVEL_INICIAL = 0
 
@@ -745,7 +747,7 @@ async function destacadoDe(categoria: string) {
     const vigente = personajePorId(guardado.id)
     if (vigente) return vigente
   }
-  const todos = filasPersonajes(categoria)
+  const todos = filasPersonajes(categoria).filter(disponible)
   if (!todos.length) return null
   const buenos = todos.filter(f => rangoDeRareza(f.rareza) >= 3)
   const base = [...(buenos.length ? buenos : todos)].sort((a, b) => b.valor - a.valor || a.id - b.id)
@@ -822,23 +824,13 @@ interface Tienda {
 
 const TIENDAS: Record<string, Tienda> = {
   waifu: {
-    titulo: 'REGALOS WAIFU', emoji: '🎁', nombre: 'regalo', plural: 'regalos',
+    titulo: 'REGALOS', emoji: '🎁', nombre: 'regalo', plural: 'regalos',
     comandoTienda: 'waifushop', comandoComprar: 'waifucomprar', comandoDar: 'waifudar',
     items: [
       { nombre: 'Chocolate', emoji: '🍫', precio: 1200, niveles: 1 },
       { nombre: 'Peluche', emoji: '🧸', precio: 4000, niveles: 4 },
       { nombre: 'Ramo de Flores', emoji: '💐', precio: 11000, niveles: 8 },
       { nombre: 'Anillo de Joya', emoji: '💍', precio: 32000, niveles: 15 }
-    ]
-  },
-  supercell: {
-    titulo: 'SUPERCELL COFRES', emoji: '💰', nombre: 'cofre', plural: 'cofres',
-    comandoTienda: 'supertienda', comandoComprar: 'supercomprar', comandoDar: 'supermejorar',
-    items: [
-      { nombre: 'Bolsa de Oro', emoji: '👝', precio: 1200, niveles: 1 },
-      { nombre: 'Cofre de Plata', emoji: '🥈', precio: 4500, niveles: 2 },
-      { nombre: 'Cofre Dorado', emoji: '🥇', precio: 12000, niveles: 4 },
-      { nombre: 'Cofre Mágico', emoji: '🔮', precio: 32000, niveles: 7 }
     ]
   }
 }
@@ -895,7 +887,7 @@ const monto = money
 const encabezado = (emoji: string, titulo: string) => `⧼${emoji}⧽ \`\`\`##\`\`\` *${titulo}*`
 
 function fuenteDe(p: Pick<Personaje, 'categoria' | 'serie'>) {
-  if (p.categoria === 'waifu' || p.categoria === 'supercell') return p.serie || 'Desconocida'
+  if (p.categoria === 'waifu') return p.serie || 'Desconocida'
   return 'Desconocida'
 }
 
@@ -968,10 +960,10 @@ function repartirBloques(bloques: string[], limite = LIMITE_CAPTION) {
 const UA = 'Mozilla/5.0 (compatible; MamboBot/1.0)'
 const LIMITE_BYTES = 15 * 1024 * 1024
 const MAX_DESCARGAS_SIMULTANEAS = Number(process.env.GACHA_DESCARGAS_SIMULTANEAS) || 5
-const ESCALONADO_MS = Number(process.env.GACHA_T_ESCALONADO_MS) || 2500
-const TIEMPO_RESPUESTA_MS = Number(process.env.GACHA_T_RESPUESTA_MS) || 12_000
-const TIEMPO_INACTIVIDAD_MS = Number(process.env.GACHA_T_INACTIVIDAD_MS) || 15_000
-const PRESUPUESTO_IMAGEN_MS = Number(process.env.GACHA_T_PRESUPUESTO_MS) || 75_000
+const ESCALONADO_MS = Number(process.env.GACHA_T_ESCALONADO_MS) || 1200
+const TIEMPO_RESPUESTA_MS = Number(process.env.GACHA_T_RESPUESTA_MS) || 7000
+const TIEMPO_INACTIVIDAD_MS = Number(process.env.GACHA_T_INACTIVIDAD_MS) || 8000
+const PRESUPUESTO_IMAGEN_MS = Number(process.env.GACHA_T_PRESUPUESTO_MS) || 20_000
 const VIGENCIA_PREFERENCIA_MS = 30 * 60 * 1000
 const PROXIES = (process.env.GACHA_PROXIES ?? 'https://wsrv.nl/?url=,https://images.weserv.nl/?url=')
   .split(',').map(x => x.trim()).filter(Boolean)
@@ -1032,7 +1024,7 @@ interface Fuente { indice: number; url: string; nombre: string }
 function fuentesDeDescarga(url: string): Fuente[] {
   const fuentes: Fuente[] = [{ indice: 0, url, nombre: 'directa' }]
   PROXIES.forEach((base, i) => {
-    fuentes.push({ indice: i + 1, url: `${base}${encodeURIComponent(url)}&q=100`, nombre: base.replace(/^https?:\/\//, '').split('/')[0] })
+    fuentes.push({ indice: i + 1, url: `${base}${encodeURIComponent(url)}&w=1000&h=1400&fit=inside&we&q=90`, nombre: base.replace(/^https?:\/\//, '').split('/')[0] })
   })
   if (preferencia.indice > 0 && Date.now() < preferencia.hasta) {
     const preferida = fuentes.find(f => f.indice === preferencia.indice)
@@ -1151,6 +1143,8 @@ function descargaCompartida(url: string, limite: number): Promise<Buffer> {
 
 /** Devuelve la imagen de la primera URL que funcione (en caché o descargándola). */
 function prepararImagen(urls: (string | null | undefined)[], tipo: TipoCupo = 'tirada'): Promise<Buffer> {
+  const snake = urls.find(u => u?.startsWith('snake:'))
+  if (snake) return Promise.resolve().then(() => pngDeSnake(snake))
   return conCupo(async () => {
     let ultimoError = new Error('sin imágenes')
     const limite = Date.now() + PRESUPUESTO_IMAGEN_MS
@@ -1323,31 +1317,39 @@ function tarjetaTicket(sender: string, cat: (typeof CAT)[string], p: string) {
 // ═════════ Precarga: mientras esperas, el bot ya prepara tu siguiente tirada ═════════
 const COLECCION_EN_PAGINA = process.env.GACHA_HTML_PAGINA === '1'
 const PRECARGA_ACTIVA = process.env.GACHA_PRECARGA !== '0'
-const precargas = new Map<string, Personaje>()
+const RESERVA_MAX = Number(process.env.GACHA_RESERVA) || 5
+const reserva: Personaje[] = []
+let llenando = false
 
-function tomarPrecarga(clave: string): Personaje | null {
-  const guardado = precargas.get(clave)
-  precargas.delete(clave)
-  if (!guardado) return null
-  const vigente = personajePorId(guardado.id)
-  if (!vigente) return null
-  if (propietarios(vigente.id).length) return null
-  return vigente
+function tomarReserva(): Personaje | null {
+  while (reserva.length) {
+    const guardado = reserva.shift()!
+    const vigente = personajePorId(guardado.id)
+    if (vigente && disponible(vigente) && !propietarios(vigente.id).length) return vigente
+  }
+  return null
 }
 
-function programarPrecarga({ clave, categoria, obtener }: { clave: string; categoria: string; obtener: () => Promise<Personaje | null> | Personaje | null }) {
-  if (!PRECARGA_ACTIVA) return
-  setTimeout(async () => {
-    try {
+/** Deja listos unos cuantos personajes (elegidos al azar, igual que en la tirada) para que .rw responda al instante. */
+async function llenarReserva(obtener: () => Promise<Personaje | null> | Personaje | null) {
+  if (!PRECARGA_ACTIVA || llenando) return
+  llenando = true
+  try {
+    for (let i = 0; i < RESERVA_MAX * 3 && reserva.length < RESERVA_MAX; i++) {
       const personaje = await obtener()
-      if (!personaje) return
-      precargas.set(clave, personaje)
-      if (precargas.size > 500) precargas.delete(precargas.keys().next().value as string)
-      await prepararImagen([personaje.img, ...(personaje.meta?.alt || [])])
-    } catch (err) {
-      log.warn(`[gacha] Precarga omitida (${categoria}): ${errMsg(err)}`)
+      if (!personaje || !disponible(personaje) || reserva.some(x => x.id === personaje.id)) continue
+      try {
+        await prepararImagen([personaje.img, ...(personaje.meta?.alt || [])])
+        reserva.push(personaje)
+      } catch {
+        marcarRota(personaje.id)
+      }
     }
-  }, 3000).unref()
+  } catch (err) {
+    log.warn(`[gacha] Reserva omitida: ${errMsg(err)}`)
+  } finally {
+    llenando = false
+  }
 }
 
 // ═════════ .rw ═════════
@@ -1384,11 +1386,12 @@ async function hacerRoll({ categoria, obtener, reply, sender, from, p, cooldownM
 
   let exito = false
   try {
-    const INTENTOS = 2
+    const INTENTOS = 6
     for (let intento = 0; intento < INTENTOS; intento++) {
-      const previo = intento === 0 ? tomarPrecarga(clave) : null
+      const previo = intento === 0 ? tomarReserva() : null
       const { personaje: base, via } = await elegirConGarantia({ categoria, sender, obtener, previo })
       if (!base) return reply({ text: textoVacio })
+      if (!disponible(base)) continue
       const personaje: PersonajeTirada = { ...base, nivelInicial: NIVEL_INICIAL }
 
       const duenos = propietarios(personaje.id)
@@ -1413,7 +1416,7 @@ async function hacerRoll({ categoria, obtener, reply, sender, from, p, cooldownM
       if (requiereSello(categoria)) extra.push(`${EMOJI_SELLO} ${NOMBRE_SELLOS} ›› *${Math.max(0, sellosDe(sender) - 1)}*`)
 
       try {
-        const enviado = await enviarPersonaje({ reply, personaje, titulo, lineasExtra: extra, mentions, permitirSinImagen: intento === INTENTOS - 1 })
+        const enviado = await enviarPersonaje({ reply, personaje, titulo, lineasExtra: extra, mentions, permitirSinImagen: false })
         if ((!duenos.length || esMio) && enviado?.key?.id) registrarPendiente(enviado.key.id, from, personaje, sender)
         exito = true
         registrarTirada(sender, categoria, personaje)
@@ -1426,10 +1429,11 @@ async function hacerRoll({ categoria, obtener, reply, sender, from, p, cooldownM
           await reply({ text: tarjetaTicket(sender, cat, p), mentions: [sender] })
         }
         await ganchos.actividad({ reply, sender, eventos: [{ tipo: 'tirada', categoria }] })
-        programarPrecarga({ clave, categoria, obtener })
+        setTimeout(() => void llenarReserva(obtener), 500).unref()
         return
       } catch (err) {
         if (!(err instanceof ErrorDeImagen)) throw err
+        marcarRota(personaje.id)
         log.warn(`[gacha] No se pudo preparar la imagen de "${personaje.nombre}" (${categoria}): ${err.message}`)
       }
     }
@@ -1443,7 +1447,7 @@ async function hacerRoll({ categoria, obtener, reply, sender, from, p, cooldownM
 const FIRMA_CLAIM = 'ByDuvalinBS'
 const PREFIJO_CLAIM = '✿ '
 const TEXTO_CLAIM_BASE = '{user} reclamó a {personaje} para seguir con su colección de {variante} ✨'
-const VARIANTES: Record<string, string> = { waifu: 'Waifus', supercell: 'Supercell' }
+const VARIANTES: Record<string, string> = { waifu: 'Gacha' }
 
 function textoTiempoReclamo(ms: number) {
 const segundos = Math.max(0, ms) / 1000
@@ -1886,16 +1890,16 @@ const TEMAS_COLECCION: Record<string, any> = {
   waifu: {
     ...COMUN,
     logo: "🌸", logoH: "🧙‍♀️",
-    sub: "Tu harem", subH: "Harem de la bruja",
-    regl: "Registradas", reglH: "Almas hechizadas",
-    cmd: ".harem", u1: "waifu", u2: "waifus",
+    sub: "Tu harem", subH: "Colección embrujada",
+    regl: "Registrados", reglH: "Almas hechizadas",
+    cmd: ".harem", u1: "personaje", u2: "personajes",
     marca: ["💖", "🤍"], marcaH: ["🔮", "🕸️"],
     pag: "🌙", bats: ["🦇", "🌙", "🦇"], colg: "🧹",
-    fr: ["¡Kyaa! 💖", "¡Qué linda! 🌸", "¡Gracias por cuidarme!", "¡Sigamos juntas!", "¡Eres el mejor!"],
+    fr: ["¡Kyaa! 💖", "¡Qué bien! 🌸", "¡Gracias por cuidarme!", "¡Sigamos juntos!", "¡Eres el mejor!"],
     em: ["💖", "🌸", "✨"],
     frH: ["¡Hechizo listo! 🔮", "Mi escoba te espera 🧹", "Un beso embrujado 💋", "¡Luna llena! 🌕", "¡Eres mi aprendiz! 🧙‍♀️"],
     emH: ["🔮", "🧙‍♀️", "🕯️"], invH: "🔮 Lanzar un hechizo",
-    cmdTxt: "Súbela de nivel de verdad: <b>.waifushop</b> y <b>.waifudar # ID</b><br>Arma tu equipo: <b>.equipo waifu</b> · <b>.poderes waifu</b>",
+    cmdTxt: "Súbelo de nivel de verdad: <b>.waifushop</b> y <b>.waifudar # ID</b><br>Arma tu equipo: <b>.equipo waifu</b> · <b>.poderes waifu</b>",
     varsN: normal("#ff7eb6", "#a8227a", "#ffd0e6", "#ff5aa5"),
     varsH: marco("#1a0b2e", "#08020f", "#2a1245", "#f472b6", "#f9a8d4", "#c084fc", "#3b1a5c")
   },
@@ -2277,7 +2281,7 @@ async function miniaturaDe(c: Pick<Personaje, 'categoria' | 'id' | 'img' | 'nomb
   try {
     const fuentes = [c.img, ...(c.meta?.alt || [])].filter(Boolean) as string[]
     let buf: Buffer | null = null
-    for (const u of fuentes.slice(0, 2)) { buf = await bajarChica(u); if (buf) break }
+    for (const u of fuentes.slice(0, 2)) { if (u.startsWith('snake:')) continue; buf = await bajarChica(u); if (buf) break }
     if (!buf) buf = await prepararImagen(fuentes, 'miniaturas')
     const origen = await lib.loadImage(buf)
     const lado = 128
@@ -2309,10 +2313,8 @@ const POR_PARTE_HTML = 36
 const POR_PAGINA_HTML = 9 // igual que PER en la plantilla
 const PRESUPUESTO_MINIATURAS_MS = Number(process.env.GACHA_T_MINIATURAS_MS) || 20_000
 
-function claseDe(c: PersonajeDeUsuario, categoria: string, series: Map<string, number>) {
-  if (categoria === 'waifu') return (series.get(c.serie || 'Desconocida') || 0) >= 2 ? (c.serie || 'Desconocida') : 'Otras'
-  if (categoria === 'supercell') return c.meta?.juego || c.meta?.tipo || c.rareza
-  return c.meta?.tipo || c.rareza
+function claseDe(c: PersonajeDeUsuario) {
+  return NOMBRES_ORIGEN[origenDe(c)] || 'Otros'
 }
 
 /** Colección en HTML. Devuelve true si se envió (botón con URL, HTML embebido o sock.sendHtml). */
@@ -2335,10 +2337,8 @@ async function enviarColeccionHtml({ sock, from, msg, categoria, dueno, p, pagin
   clearTimeout(temporizador)
 
   const conteo = new Map<string, number>()
-  const series = new Map<string, number>()
   for (const c of todos) {
     conteo.set(c.rareza, (conteo.get(c.rareza) || 0) + 1)
-    if (categoria === 'waifu') series.set(c.serie || 'Desconocida', (series.get(c.serie || 'Desconocida') || 0) + 1)
   }
   const conNivel = TIENE_NIVELES(categoria)
   const tema = TEMAS_COLECCION[categoria] || TEMAS_COLECCION.brawler
@@ -2363,7 +2363,7 @@ async function enviarColeccionHtml({ sock, from, msg, categoria, dueno, p, pagin
       ? { n: sellosDe(dueno), max: SELLOS_MAXIMOS, prob: Math.round(probabilidadSelloDe(dueno) * 100), nombre: NOMBRE_SELLOS, cmd: `${p}${cat.rollCmd}` }
       : null,
     items: trozo.map((c, i) => {
-      const clase = claseDe(c, categoria, series)
+      const clase = claseDe(c)
       const item: Record<string, any> = { id: c.id, nombre: c.nombre, clase, claseN: clase, serie: fuenteDe(c), rareza: c.rareza, valorTxt: money(c.valor), img: imagenes[i] }
       if (conNivel) {
         const st = statsEfectivas(c, c.nivel)
@@ -2485,7 +2485,7 @@ async function mostrarColeccion({ sock, from, msg, categoria, sender, dueno: obj
 }
 
 // ═══════════ Exportaciones (las usan los comandos de src/gacha.ts) ═══════════
-export { gachaListo, mostrarColeccion, hacerRoll, ejecutarClaim, personajeAleatorio, COOLDOWN_TIRADA_MS, mostrarTienda, comprarRegalo, darRegalo, enviarHtmlEmbebido, enviarBotonHtml, COLECCION_EN_PAGINA }
+export { gachaListo, mostrarColeccion, hacerRoll, ejecutarClaim, personajeAleatorio, origenDe, disponible, llenarReserva, COOLDOWN_TIRADA_MS, mostrarTienda, comprarRegalo, darRegalo, enviarHtmlEmbebido, enviarBotonHtml, COLECCION_EN_PAGINA }
 // Internos que usa core/GachaExtra.ts
 export {
   CAT, COL, encabezado, arroba, personajes, propiedad, duenos, cooldowns, NIVEL_INICIAL,

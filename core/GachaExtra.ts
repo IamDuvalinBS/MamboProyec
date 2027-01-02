@@ -106,7 +106,7 @@ export async function buscarPj({ reply, args, usedPrefix: p }: Ctx, CATEGORIA = 
     return reply({ text: `⚙️ Uso: *${p}buscarpj <nombre>*\nEjemplo: ${p}buscarpj Rem` })
   }
   const encontrados = buscarWaifus(consulta, 6, CATEGORIA)
-  if (!encontrados.length) return reply({ text: `🔎 No encontré ${CATEGORIA === 'waifu' ? 'ninguna waifu' : 'ningún personaje'} parecid${CATEGORIA === 'waifu' ? 'a' : 'o'} a *${consulta}*.` })
+  if (!encontrados.length) return reply({ text: `🔎 No encontré ningún personaje parecido a *${consulta}*.` })
 
   const cat = CAT[CATEGORIA]
   const { p: mejor } = encontrados[0]
@@ -114,7 +114,7 @@ export async function buscarPj({ reply, args, usedPrefix: p }: Ctx, CATEGORIA = 
   await enviarPersonaje({
     reply,
     personaje: mejor,
-    titulo: `${cat.titulo} - ${CATEGORIA === 'waifu' ? 'ENCONTRADA' : 'ENCONTRADO'}`,
+    titulo: `${cat.titulo} - ENCONTRADO`,
     lineasExtra: [
       `🆔 *ID* ›› #${mejor.id}`,
       duenosDe.length ? `👤 *Dueño* ›› ${arroba(duenosDe[0])}` : '👤 *Dueño* ›› Libre',
@@ -139,9 +139,9 @@ export async function cimage({ reply, args, usedPrefix: p }: Ctx, CATEGORIA = 'w
   if (palabras(consulta).join('').length < 2) {
     return reply({
       text: [
-        `⚙️ Uso: *${p}cimage <nombre de la waifu>*`,
+        `⚙️ Uso: *${p}cimage <nombre del personaje>*`,
         '',
-        '> Muestra una foto de la waifu con su nombre, género y serie. Cada vez que lo uses puede salir una foto distinta.',
+        '> Muestra una foto del personaje con su nombre, género y serie. Cada vez que lo uses puede salir una foto distinta.',
         `> Para ver una foto en concreto agrega su número: *${p}cimage <nombre> <número>*.`,
         '',
         `Ejemplo: ${p}cimage Rem`
@@ -150,7 +150,7 @@ export async function cimage({ reply, args, usedPrefix: p }: Ctx, CATEGORIA = 'w
   }
 
   const encontrados = buscarWaifus(consulta, 5, CATEGORIA)
-  if (!encontrados.length) return reply({ text: `🔎 No encontré ninguna waifu parecida a *${consulta}*.` })
+  if (!encontrados.length) return reply({ text: `🔎 No encontré ningún personaje parecido a *${consulta}*.` })
 
   const { p: w, s } = encontrados[0]
   const galeria = galeriaDe(w)
@@ -166,7 +166,7 @@ export async function cimage({ reply, args, usedPrefix: p }: Ctx, CATEGORIA = 'w
     `✦ Valor » *${fmt(w.valor)}*`,
     `❒ Foto » *${indice + 1}/${galeria.length}*`
   ]
-  if (numero && numero > galeria.length) lineas.push(`> Esta waifu solo tiene ${galeria.length} ${galeria.length === 1 ? 'foto' : 'fotos'}, así que te muestro una al azar.`)
+  if (numero && numero > galeria.length) lineas.push(`> Este personaje solo tiene ${galeria.length} ${galeria.length === 1 ? 'foto' : 'fotos'}, así que te muestro una al azar.`)
   const parecidas = encontrados.slice(1).filter(x => x.s <= s + 0.5 && x.p.id !== w.id)
   if (parecidas.length) lineas.push('', `> También coinciden: ${parecidas.map(x => `${x.p.nombre} (${x.p.serie || 'Desconocida'})`).join(', ')}.`)
   const caption = lineas.join('\n')
@@ -218,7 +218,7 @@ export async function usarTicket(ctx: Ctx, CATEGORIA = 'waifu') {
         `🎟️ *Tus tickets* ›› ${tickets}`,
         '',
         `> Uso *${p}${cat.ticketCmd} <ID>*`,
-        `> Busca el ID con *${p}${CATEGORIA === 'waifu' ? 'buscarpj' : 'buscarsuper'} <nombre>*.`
+        `> Busca el ID con *${p}buscarpj <nombre>*.`
       ].join('\n')
     })
   }
@@ -266,8 +266,8 @@ export async function darTicket({ reply, msg, args, usedPrefix: p }: Ctx, CATEGO
       text: [
         encabezado('🎟️', 'ENTREGAR TICKETS'),
         '',
-        `✱ *Uso* ›› ${p}${CATEGORIA === 'waifu' ? 'darticket' : 'darticketsc'} <cantidad> @usuario`,
-        `✿ *Ejemplo* ›› ${p}${CATEGORIA === 'waifu' ? 'darticket' : 'darticketsc'} 1 @usuario`,
+        `✱ *Uso* ›› ${p}darticket <cantidad> @usuario`,
+        `✿ *Ejemplo* ›› ${p}darticket 1 @usuario`,
         '',
         '> También puedes responder al mensaje de la persona en lugar de mencionarla.'
       ].join('\n')
@@ -318,9 +318,9 @@ export async function regalar({ reply, sender, msg, args, usedPrefix: p }: Ctx) 
   if (!idTexto || !destino) {
     return reply({
       text: [
-        encabezado('🎁', 'REGALAR WAIFU'),
+        encabezado('🎁', 'REGALAR PERSONAJE'),
         '',
-        '> Regala una de tus waifus a otro usuario. La waifu conserva su nivel.',
+        '> Regala uno de tus personajes a otro usuario. Conserva su nivel.',
         '',
         `✱ *Uso* ›› ${p}regalar <ID> @usuario`,
         `✿ *Ejemplo* ›› ${p}regalar 25 @usuario`,
@@ -333,8 +333,8 @@ export async function regalar({ reply, sender, msg, args, usedPrefix: p }: Ctx) 
 
   const charId = parseInt(idTexto.replace('#', ''), 10)
   const personaje = personajePorId(charId)
-  if (destino === sender) return reply({ text: '❌ No puedes regalarte una waifu a ti mismo.' })
-  if (!personaje || personaje.categoria !== CATEGORIA) return reply({ text: `❌ No existe una waifu con el ID #${charId}.` })
+  if (destino === sender) return reply({ text: '❌ No puedes regalarte un personaje a ti mismo.' })
+  if (!personaje || personaje.categoria !== CATEGORIA) return reply({ text: `❌ No existe un personaje con el ID #${charId}.` })
   if (!leTiene(sender, charId)) return reply({ text: `❌ No tienes a *${personaje.nombre}* (#${charId}) en tu colección.` })
 
   const r = transferir(sender, destino, charId)
@@ -344,7 +344,7 @@ export async function regalar({ reply, sender, msg, args, usedPrefix: p }: Ctx) 
     text: [
       encabezado('🎁', 'REGALO ENTREGADO'),
       '',
-      `> ${arroba(sender)} le regaló una waifu a ${arroba(destino)}.`,
+      `> ${arroba(sender)} le regaló un personaje a ${arroba(destino)}.`,
       '',
       `🆔 *ID* :: #${personaje.id}`,
       `✍🏻 *Nombre* ›› ${personaje.nombre}`,
@@ -367,11 +367,11 @@ export async function regalarTodo({ reply, from, sender, msg, args, usedPrefix: 
       text: [
         encabezado('🎁', 'REGALAR COLECCIÓN'),
         '',
-        '> Regala todas tus waifus a otro usuario. Antes de entregarlas se te pedirá una confirmación.',
+        '> Regala todos tus personajes a otro usuario. Antes de entregarlos se te pedirá una confirmación.',
         '',
         `✱ *Uso* ›› ${p}regalartodo @usuario`,
         '',
-        '> Las waifus que esa persona ya tenga se quedan contigo.'
+        '> Los personajes que esa persona ya tenga se quedan contigo.'
       ].join('\n')
     })
   }
@@ -387,7 +387,7 @@ export async function regalarTodo({ reply, from, sender, msg, args, usedPrefix: 
       '',
       `> Vas a regalar *toda* tu colección de ${cat.unidades} a ${arroba(destino)}.`,
       '',
-      `🎴 *Waifus* ›› ${fmt(n)}`,
+      `🎴 *Personajes* ›› ${fmt(n)}`,
       '',
       '> Esta acción no se puede deshacer.',
       `> Para continuar escribe *${p}confirmarregalo* en los próximos 60 segundos. Si no lo haces, no se entregará nada.`
@@ -417,9 +417,9 @@ export async function confirmarRegalo({ reply, from, sender, usedPrefix: p }: Ct
       '',
       `> ${arroba(sender)} regaló su colección de ${cat.unidades} a ${arroba(plan.destino)}.`,
       '',
-      `🎴 *Entregadas* ›› ${fmt(transferidas)} ${transferidas === 1 ? cat.unidad : cat.unidades}`,
+      `🎴 *Entregados* ›› ${fmt(transferidas)} ${transferidas === 1 ? cat.unidad : cat.unidades}`,
       `💎 *Valor entregado* ›› ${fmt(valor)}`,
-      ...(omitidas ? [`📦 *Ya las tenía* ›› ${fmt(omitidas)} (se quedaron contigo)`] : [])
+      ...(omitidas ? [`📦 *Ya los tenía* ›› ${fmt(omitidas)} (se quedaron contigo)`] : [])
     ].join('\n'),
     mentions: [sender, plan.destino]
   })
