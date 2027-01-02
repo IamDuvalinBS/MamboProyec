@@ -1,19 +1,18 @@
-// Misiones diarias del gacha (waifu y Supercell). El avance se guarda en el inventario del gacha.
+// Misiones diarias del gacha (todo junto en .rw). El avance se guarda en el inventario del gacha.
 import { gachaListo, CAT, encabezado, arroba, itemTicket, sumarItem, ganchos, cantidadItem, darFragmentos, darSellos, NOMBRE_SELLOS } from '../../core/GachaBase.js'
 import { log, errMsg } from '../../core/logger.js'
 import { money, formatTime, pick } from '../../core/utils.js'
 import type { Ctx, Plugin } from '../../core/types.js'
 
 const ZONA = process.env.GACHA_ZONA || 'America/Mexico_City'
-const CATEGORIAS = ['waifu', 'supercell']
+const CATEGORIAS = ['waifu']
 const SELLOS_BONO = 3
 
 const TIPOS: Record<string, { texto: (n: number) => string; rango: [number, number]; dinero: number; fragmentos: number; sellos: number }> = {
   tirada: { texto: n => `Haz ${n} tiradas en el gacha`, rango: [3, 6], dinero: 2500, fragmentos: 0, sellos: 1 },
   reclamar: { texto: n => `Reclama ${n} ${n === 1 ? 'personaje' : 'personajes'}`, rango: [1, 3], dinero: 4000, fragmentos: 1, sellos: 1 },
   mejorar: { texto: n => `Sube ${n} niveles a tus personajes`, rango: [3, 8], dinero: 1500, fragmentos: 0, sellos: 1 },
-  tienda: { texto: n => `Compra ${n} ${n === 1 ? 'artículo' : 'artículos'} en las tiendas del gacha`, rango: [2, 4], dinero: 2000, fragmentos: 0, sellos: 1 },
-  variedad: { texto: () => 'Haz tiradas en waifus y en Supercell', rango: [2, 2], dinero: 3000, fragmentos: 1, sellos: 2 }
+  tienda: { texto: n => `Compra ${n} ${n === 1 ? 'artículo' : 'artículos'} en las tiendas del gacha`, rango: [2, 4], dinero: 2000, fragmentos: 0, sellos: 1 }
 }
 
 const fecha = () => new Intl.DateTimeFormat('en-CA', { timeZone: ZONA }).format(new Date())
@@ -33,7 +32,6 @@ function reiniciarSiEsOtroDia(user: string) {
   const dia = Number(fecha().replace(/-/g, ''))
   if (cantidadItem(user, 'mis:dia') === dia) return
   for (const t of Object.keys(TIPOS)) { fijar(user, `mis:a:${t}`, 0); fijar(user, `mis:c:${t}`, 0) }
-  for (const c of CATEGORIAS) fijar(user, `mis:v:${c}`, 0)
   fijar(user, 'mis:bono', 0)
   fijar(user, 'mis:dia', dia)
 }
@@ -60,8 +58,7 @@ function asignadas(user: string) {
   })
 }
 
-const avanceDe = (user: string, tipo: string) =>
-  tipo === 'variedad' ? CATEGORIAS.filter(c => cantidadItem(user, `mis:v:${c}`)).length : cantidadItem(user, `mis:a:${tipo}`)
+const avanceDe = (user: string, tipo: string) => cantidadItem(user, `mis:a:${tipo}`)
 
 function misionesDe(user: string) {
   reiniciarSiEsOtroDia(user)
@@ -76,7 +73,6 @@ ganchos.actividad = async ({ reply, sender, eventos }) => {
     const antes = misionesDe(sender)
     for (const e of eventos) {
       sumarItem(sender, `mis:a:${e.tipo}`, e.cantidad ?? 1)
-      if (e.tipo === 'tirada' && CATEGORIAS.includes(e.categoria)) fijar(sender, `mis:v:${e.categoria}`, 1)
     }
     const nuevas = misionesDe(sender).filter((m, i) => m.completa && !antes[i].completa)
     if (!nuevas.length) return
