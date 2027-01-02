@@ -53,15 +53,15 @@ async function metas(jid: string): Promise<Logro[]> {
 
 async function coleccion(jid: string): Promise<Logro[]> {
   await Gacha.gachaListo()
-  const filas = ['waifu', 'supercell'].flatMap(cat => Gacha.filasDe(jid, cat))
+  const filas = Gacha.filasDe(jid, 'waifu')
   const total = filas.length
   const valor = filas.reduce((a, f) => a + f.p.valor, 0)
   const estrellas = filas.reduce((a, f) => Math.max(a, f.prop.estrellas || 0), 0)
   const legendarios = filas.filter(f => /legendaria/i.test(f.p.rareza)).length
-  const gachas = new Set(filas.map(f => f.p.categoria)).size
+  const gachas = new Set(filas.map(f => Gacha.origenDe(f.p))).size
   return [
     {
-      icono: 'cartas', nombre: 'Coleccionista', desc: 'Reúne personajes en tu harem y en Supercell.',
+      icono: 'cartas', nombre: 'Coleccionista', desc: 'Reúne personajes en tu harem.',
       valor: total, nivel: [10, 50, 200].filter(n => total >= n).length, niveles: 3,
       meta: [10, 50, 200].find(n => total < n) ?? 200, como: '.rw y .c'
     },
@@ -69,7 +69,7 @@ async function coleccion(jid: string): Promise<Logro[]> {
     simple('corona', 'Cazaleyendas', 'Consigue un personaje de rareza legendaria.', legendarios, 1),
     simple('estrella', 'Ascendido', 'Asciende un personaje por primera vez.', estrellas, 1),
     simple('estrella', 'Constelación', 'Lleva un personaje a 5 estrellas.', estrellas, 5),
-    simple('cartas', 'Dos mundos', 'Ten al menos un personaje de cada gacha.', gachas, 2)
+    simple('cartas', 'Dos mundos', 'Ten al menos un personaje de dos tipos distintos.', gachas, 2)
   ]
 }
 

@@ -50,7 +50,7 @@ function darNormales(sender: string, p: any) {
   const lineas: string[] = []
   let tiene = p.canastaNormales || 0
   for (let n = 0; n < 200 && tiene < WAIFUS_CANASTA; n++) {
-    const w: any = Gacha.personajeAleatorio('waifu', { soloLibres: true })
+    const w: any = Gacha.personajeAleatorio('waifu', { soloLibres: true, origen: 'anime' })
     if (w && !w.meta?.navidad && Gacha.reclamar(sender, w) === 'ok') {
       tiene++
       lineas.push(`✦ Waifu: ${w.nombre} (${w.serie || 'Original'}) · ID #${w.id}`)
@@ -64,15 +64,14 @@ const seccion = (emoji: string, titulo: string, lineas: string[]) => lineas.leng
 
 // Premios agregados después: tickets, sellos, pez y premium por sorteo. `previos` = tickets Supercell ya entregados
 async function darExtras(sender: string, account: any, previos: number) {
-  Gacha.sumarItem(sender, Gacha.itemTicket('supercell'), 5 - previos)
-  Gacha.sumarItem(sender, Gacha.itemTicket('waifu'), 5)
+  Gacha.sumarItem(sender, Gacha.itemTicket('waifu'), 10 - previos)
   const sellos = Gacha.darSellos(sender, 10)
   const pez = await regalarPezCanasta(sender, account)
   const premium = await darPremium(sender)
   return {
     pez,
     premium,
-    basicos: [`✦ ${5 - previos} tickets de Supercell`, '✦ 5 tickets de Waifus', `✦ ${sellos.agregados} ${Gacha.NOMBRE_SELLOS} (tienes ${sellos.total})`]
+    basicos: [`✦ ${10 - previos} tickets del gacha`, `✦ ${sellos.agregados} ${Gacha.NOMBRE_SELLOS} (tienes ${sellos.total})`]
   }
 }
 
@@ -116,7 +115,7 @@ export default {
     account.wallet += 7000
     const personajes: string[] = []
     for (let n = 0; n < 200 && personajes.length < 5; n++) {
-      const x: any = Gacha.personajeAleatorio('supercell', { soloLibres: true })
+      const x: any = Gacha.personajeAleatorio('waifu', { soloLibres: true, origen: 'supercell' })
       if (x && Gacha.reclamar(sender, x, Gacha.NIVEL_INICIAL) === 'ok') personajes.push(`✦ Personaje: ${x.nombre} (${x.serie || 'Supercell'})`)
     }
     const normales = darNormales(sender, p)
